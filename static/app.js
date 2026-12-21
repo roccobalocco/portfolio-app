@@ -1,0 +1,507 @@
+{
+// ====================================================================== helpers
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const nf = (d = 2) => new Intl.NumberFormat('it-IT', {minimumFractionDigits: d, maximumFractionDigits: d});
+const eur = (x, d = 2) => x == null ? '–' : nf(d).format(x) + ' €';
+const num = (x, d = 2) => x == null ? '–' : nf(d).format(x);
+const pct = (x, d = 2, sign = true) => x == null ? '–' : (sign && x > 0 ? '+' : '') + nf(d).format(x * 100) + '%';
+const sgn = x => x == null ? '' : x > 0 ? 'pos' : x < 0 ? 'neg' : '';
+const eurS = (x, d = 2) => x == null ? '–' : (x > 0 ? '+' : '') + eur(x, d);
+const localISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fmtDate = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '–';
+
+async function api(path, opt = {}) {
+  const r = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...opt,
+    body: opt.body && typeof opt.body !== 'string' ? JSON.stringify(opt.body) : opt.body});
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m } catch {} throw new Error(m) }
+  return r.json();
+}
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600) }
+function busy(el, on) { el && el.classList.toggle('loading', on) }
+
+// resolved theme colours (CSS light-dark() → rgb) for Plotly
+function cssColor(v) {
+  const p = document.createElement('span'); p.style.color = `var(${v})`; p.style.display = 'none';
+  document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c;
+}
+let C = {};
+function readColors() {
+  C = {ink: cssColor('--ink'), muted: cssColor('--muted'), line: cssColor('--line'), panel: cssColor('--panel'),
+       pos: cssColor('--pos'), neg: cssColor('--neg'), other: cssColor('--other'),
+       dneg: cssColor('--div-neg'), dmid: cssColor('--div-mid'), dpos: cssColor('--div-pos'),
+       s: [1, 2, 3, 4, 5, 6, 7, 8].map(i => cssColor('--s' + i))};
+}
+// colour follows the entity: Attuale = 1, Laboratorio = 2, benchmark i = 3+i, custom = grey
+let BENCH = [];
+function colorFor(name) {
+  if (name === 'Attuale') return C.s[0];
+  if (name === 'Laboratorio') return C.s[1];
+  const i = BENCH.findIndex(b => b.name === name);
+  return i >= 0 && i < 6 ? C.s[2 + i] : C.other;
+}
+const baseLayout = (extra = {}) => ({
+  paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+  font: {family: 'Manrope, system-ui, sans-serif', color: C.ink, size: 12},
+  margin: {l: 56, r: 16, t: 8, b: 36}, hovermode: 'x unified',
+  hoverlabel: {bgcolor: C.panel, bordercolor: C.line, font: {color: C.ink}},
+  xaxis: {gridcolor: C.line, linecolor: C.line, zeroline: false},
+  yaxis: {gridcolor: C.line, linecolor: C.line, zerolinecolor: C.muted, tickformat: ',.0f'},
+  legend: {orientation: 'h', y: -0.15, font: {size: 12}},
+  separators: ',.', ...extra,
+});
+const PCFG = {displaylogo: false, responsive: true, modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d']};
+const plot = (id, data, layout) => Plotly.react($(id), data, baseLayout(layout), PCFG);
+
+// ====================================================================== routing
+const VIEWS = ['dashboard', 'andamento', 'analisi', 'simulazioni', 'movimenti'];
+const loaded = {};
+function route() {
+  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
+  VIEWS.forEach(x => $('v-' + x).classList.toggle('on', x === v));
+  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.hash === '#' + v));
+  if (!loaded[v]) { loaded[v] = true; ({andamento: loadPerf, analisi: loadBacktest, simulazioni: initSim, movimenti: loadMov}[v] || (() => {}))() }
+  setTimeout(() => document.querySelectorAll('#v-' + v + ' .js-plotly-plot').forEach(p => Plotly.Plots.resize(p)), 30);
+}
+
+// ====================================================================== dashboard
+let PF = null, sortKey = 'value', sortDir = -1;
+async function loadPortfolio(force = false) {
+  try {
+    PF = force ? await api('/api/refresh', {method: 'POST'}) : await api('/api/portfolio');
+    renderDashboard();
+    $('updated').textContent = 'Aggiornato ' + new Date().toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'});
+  } catch (e) { $('updated').textContent = 'Errore: ' + e.message }
+}
+function renderDashboard() {
+  const t = PF.totals;
+  $('h-value').textContent = eur(t.value);
+  $('h-pnl').textContent = `${eurS(t.pnl)} (${pct(t.pnl_pct)})`;
+  $('h-day').textContent = `${eurS(t.day_change)} (${pct(t.day_change_pct)})`;
+  const k = [
+    ['Valore di carico', eur(t.cost), ''],
+    ['Rateo maturato', eur(t.accrued), 'escluso dal valore'],
+    ['Valore con rateo', eur(t.value + t.accrued), ''],
+    ['Plusvalenze realizzate', eurS(t.realized), '', sgn(t.realized)],
+    ['Dividendi e cedole', eur(t.income), ''],
+    ['Posizioni aperte', t.n_positions, ''],
+  ];
+  $('kpis').innerHTML = k.map(([l, v, d, c]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v ${c || ''}">${esc(v)}</div><div class="d muted">${esc(d)}</div></div>`).join('');
+  renderPosTable();
+  const bars = (id, arr) => {
+    $(id).innerHTML = arr.map((a, i) => `<div class="r"><span title="${esc(a.label)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.label)}</span>
+      <div class="t" title="${esc(eur(a.value))}"><div class="f" style="width:${(a.weight * 100).toFixed(2)}%;background:${C.s[0]}"></div></div>
+      <span class="num">${pct(a.weight, 1, false)}</span></div>`).join('');
+  };
+  bars('al-area', PF.allocation.area);
+  bars('al-region', PF.allocation.region);
+  bars('al-class', PF.allocation.asset_class);
+  bars('al-instr', PF.allocation.instrument);
+}
+const POS_COLS = [
+  ['name', 'Titolo'], ['qty', 'Quantità', 1], ['avg_price', 'P.zo medio', 1], ['last', 'Prezzo', 1],
+  ['day_change_pct', 'Oggi', 1], ['cost', 'Carico €', 1], ['value', 'Valore €', 1], ['pnl', 'Var €', 1],
+  ['pnl_pct', 'Var %', 1], ['weight', 'Peso', 1], ['accrued', 'Rateo', 1]];
+function renderPosTable() {
+  const rows = PF.positions.filter(p => p.qty > 0).sort((a, b) => {
+    const x = a[sortKey], y = b[sortKey];
+    return typeof x === 'string' ? sortDir * x.localeCompare(y) : sortDir * ((x ?? -1e18) - (y ?? -1e18));
+  });
+  const maxW = Math.max(...rows.map(r => r.weight), 0.0001);
+  const head = `<thead><tr>${POS_COLS.map(([k, l, n]) => `<th class="sort ${n ? 'num' : ''}" data-k="${k}">${esc(l)}${sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>`;
+  const body = rows.map(r => {
+    const d = r.price_mult === 0.01 ? 2 : (r.last < 20 ? 3 : 2);
+    return `<tr>
+    <td class="name"><b title="${esc(r.name)}">${esc(r.name)}</b><small>${esc(r.symbol ? r.symbol.replace('BIT:', 'Borsa Italiana ') : 'prezzo manuale')} · ${esc(r.isin || '')}</small></td>
+    <td class="num">${num(r.qty, r.qty % 1 ? 3 : 0)}</td>
+    <td class="num">${num(r.avg_price, d + 1)}</td>
+    <td class="num">${num(r.last, d)}</td>
+    <td class="num ${sgn(r.day_change_pct)}">${pct(r.day_change_pct)}</td>
+    <td class="num">${num(r.cost)}</td>
+    <td class="num"><b>${num(r.value)}</b></td>
+    <td class="num ${sgn(r.pnl)}">${eurS(r.pnl)}</td>
+    <td class="num ${sgn(r.pnl_pct)}">${pct(r.pnl_pct)}</td>
+    <td class="num" style="min-width:90px"><div style="display:flex;gap:6px;align-items:center;justify-content:flex-end">${pct(r.weight, 1, false)}<div class="wbar" style="width:${(r.weight / maxW * 40).toFixed(1)}px"></div></div></td>
+    <td class="num">${r.accrued ? num(r.accrued) : ''}</td></tr>`;
+  }).join('');
+  const t = PF.totals;
+  const foot = `<tfoot><tr><td><b>Totale</b></td><td></td><td></td><td></td><td class="num ${sgn(t.day_change_pct)}">${pct(t.day_change_pct)}</td>
+    <td class="num"><b>${num(t.cost)}</b></td><td class="num"><b>${num(t.value)}</b></td><td class="num ${sgn(t.pnl)}"><b>${eurS(t.pnl)}</b></td>
+    <td class="num ${sgn(t.pnl_pct)}"><b>${pct(t.pnl_pct)}</b></td><td class="num">100%</td><td class="num">${num(t.accrued)}</td></tr></tfoot>`;
+  $('pos-table').innerHTML = head + '<tbody>' + body + '</tbody>' + foot;
+  $('pos-table').querySelectorAll('th.sort').forEach(th => th.onclick = () => {
+    const k = th.dataset.k; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = k === 'name' ? 1 : -1 }
+    renderPosTable();
+  });
+}
+
+// ====================================================================== andamento
+const PERIODS = [['1M', 'Un mese'], ['3M', '3 mesi'], ['6M', '6 mesi'], ['YTD', 'Da inizio anno'], ['1A', 'Un anno'], ['3A', '3 anni'], ['MAX', 'Tutto']];
+let period = 'YTD';
+function periodStart(p) {
+  const d = new Date();
+  if (p === 'YTD') return `${d.getFullYear()}-01-01`;
+  if (p === 'MAX') return '';
+  const m = {'1M': 1, '3M': 3, '6M': 6, '1A': 12, '3A': 36}[p];
+  d.setMonth(d.getMonth() - m); return localISO(d);
+}
+function initPerfControls() {
+  $('p-chips').innerHTML = PERIODS.map(([k, l]) => `<button data-p="${k}" title="${esc(l)}" class="${k === period ? 'on' : ''}">${k === '1A' ? '1 anno' : k === '3A' ? '3 anni' : k === 'MAX' ? 'Tutto' : k}</button>`).join('');
+  $('p-chips').querySelectorAll('button').forEach(b => b.onclick = () => {
+    period = b.dataset.p; $('p-start').value = periodStart(period); $('p-end').value = '';
+    $('p-chips').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); loadPerf();
+  });
+  $('p-start').value = periodStart(period);
+  $('p-go').onclick = () => { $('p-chips').querySelectorAll('button').forEach(x => x.classList.remove('on')); loadPerf() };
+}
+async function loadPerf() {
+  const v = $('v-andamento'); busy(v, true);
+  try {
+    const q = new URLSearchParams();
+    if ($('p-start').value) q.set('start', $('p-start').value);
+    if ($('p-end').value) q.set('end', $('p-end').value);
+    if ($('p-bench').value) q.set('benchmark', $('p-bench').value);
+    const r = await api('/api/performance?' + q);
+    if (r.empty) { $('p-warn').innerHTML = '<div class="warn">Nessun movimento nel periodo.</div>'; return }
+    renderPerf(r);
+  } catch (e) { $('p-warn').innerHTML = `<div class="warn err">${esc(e.message)}</div>` } finally { busy(v, false) }
+}
+function renderPerf(r) {
+  const k = r.kpi;
+  const short = (new Date(r.end) - new Date(r.first_date)) / 864e5 < 30;
+  $('p-warn').innerHTML = short ? `<div class="warn">Il primo movimento registrato è del ${fmtDate(r.first_date)}, quindi lo storico reale è ancora corto. Se i titoli li hai comprati prima, correggi le date in "Titoli e movimenti" (lo storico si ricostruisce da solo). Intanto la sezione "Analisi e benchmark" mostra come sarebbe andato negli anni il portafoglio attuale.</div>` : '';
+  $('p-kpis').innerHTML = [
+    ['Periodo', `${fmtDate(r.start)} – ${fmtDate(r.end)}`, ''],
+    ['Valore iniziale', eur(k.start_value), ''], ['Valore finale', eur(k.end_value), ''],
+    ['Versato netto', eurS(k.flows), ''], ['Guadagno €', eurS(k.gain), sgn(k.gain)],
+    ['TWR', pct(k.twr), sgn(k.twr)], ['Annualizzato', k.annualized == null ? '–' : pct(k.annualized), sgn(k.annualized)],
+    ['Max drawdown', pct(k.max_drawdown), sgn(k.max_drawdown)],
+  ].map(([l, v, c]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v ${c}" style="font-size:19px">${esc(v)}</div></div>`).join('');
+  const s = r.series;
+  plot('p-value', [
+    {x: s.dates, y: s.value, name: 'Valore', type: 'scatter', mode: 'lines', line: {color: C.s[0], width: 2}, hovertemplate: '%{y:,.2f} €'},
+    {x: s.dates, y: s.invested, name: 'Capitale versato', type: 'scatter', mode: 'lines', line: {color: C.muted, width: 2, dash: 'dot', shape: 'hv'}, hovertemplate: '%{y:,.2f} €'},
+  ], {});
+  const tr = [{x: s.dates, y: s.twr, name: 'Portafoglio', type: 'scatter', mode: 'lines', line: {color: C.s[0], width: 2}, hovertemplate: '%{y:+.2%}'}];
+  if (r.benchmark) tr.push({x: s.dates, y: r.benchmark.values, name: r.benchmark.symbol, type: 'scatter', mode: 'lines', line: {color: C.s[2], width: 2}, hovertemplate: '%{y:+.2%}'});
+  plot('p-ret', tr, {yaxis: {gridcolor: C.line, tickformat: '+.1%', zerolinecolor: C.muted}, showlegend: tr.length > 1});
+  // per asset
+  $('p-assets').innerHTML = `<thead><tr><th>Titolo</th><th class="num">Valore inizio</th><th class="num">Versato netto</th><th class="num">Valore fine</th><th class="num">Guadagno €</th><th class="num">Rendimento</th><th class="num hide-sm">Contributo</th></tr></thead><tbody>` +
+    r.per_asset.map(a => `<tr><td class="name"><b>${esc(a.name)}</b><small>${esc(a.symbol || 'manuale')}</small></td><td class="num">${num(a.start_value)}</td><td class="num">${num(a.flows)}</td><td class="num">${num(a.end_value)}</td>
+      <td class="num ${sgn(a.gain)}">${eurS(a.gain)}</td><td class="num ${sgn(a.return)}">${pct(a.return)}</td><td class="num hide-sm ${sgn(a.contribution)}">${pct(a.contribution)}</td></tr>`).join('') + '</tbody>';
+  // monthly heat
+  const byY = {};
+  r.monthly.forEach(m => { const [y, mo] = m.month.split('-'); (byY[y] = byY[y] || {})[+mo] = m });
+  const yr = {}; r.yearly.forEach(y => yr[y.year] = y);
+  const mn = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
+  $('p-heat').innerHTML = `<thead><tr><th>Anno</th>${mn.map(m => `<th>${m}</th>`).join('')}<th>Anno</th></tr></thead><tbody>` +
+    Object.keys(byY).sort().reverse().map(y => `<tr><th>${y}</th>${mn.map((_, i) => { const m = byY[y][i + 1]; return heatCell(m?.return, m ? `${m.month}: ${eurS(m.gain)}` : '') }).join('')}${heatCell(yr[y]?.return, '', true)}</tr>`).join('') + '</tbody>';
+  $('p-years').innerHTML = `<thead><tr><th>Anno</th><th class="num">Valore a fine anno</th><th class="num">Versato netto</th><th class="num">Guadagno €</th><th class="num">TWR</th></tr></thead><tbody>` +
+    r.yearly.slice().reverse().map(y => `<tr><td>${y.year}</td><td class="num">${eur(y.value)}</td><td class="num">${eurS(y.flows)}</td><td class="num ${sgn(y.gain)}">${eurS(y.gain)}</td><td class="num ${sgn(y.return)}">${pct(y.return)}</td></tr>`).join('') + '</tbody>';
+}
+// diverging cell: red ← grey → blue, intensity capped at ±8% per month
+function mix(a, b, t) {
+  const p = s => s.match(/\d+(\.\d+)?/g).map(Number);
+  const x = p(a), y = p(b); return `rgb(${x.slice(0, 3).map((v, i) => Math.round(v + (y[i] - v) * t)).join(',')})`;
+}
+function heatCell(v, title, bold) {
+  if (v == null) return '<td></td>';
+  const t = Math.min(Math.abs(v) / (bold ? 0.25 : 0.08), 1);
+  const bg = mix(C.dmid, v >= 0 ? C.dpos : C.dneg, t);
+  const ink = t > 0.55 ? '#fff' : C.ink;
+  return `<td title="${esc(title)}" style="background:${bg};color:${ink};${bold ? 'font-weight:700' : ''}">${pct(v, 1)}</td>`;
+}
+
+// ====================================================================== analisi
+let COMPONENTS = [], lastBT = null;
+function initBenchChecks() {
+  const pre = ['world', '6040'];
+  $('b-benchs').innerHTML = BENCH.map((b, i) => `<label><input type="checkbox" value="${esc(b.id)}" ${pre.includes(b.id) ? 'checked' : ''}><span class="sw" style="background:${colorFor(b.name)}"></span>${esc(b.name)}</label>`).join('');
+  $('p-bench').innerHTML = '<option value="">nessuno</option>' + ['IWDA.AS', 'VWCE.DE', 'EIMI.MI', 'CSSPX.MI', 'XGLE.DE', 'IITB.MI'].map(s => `<option>${s}</option>`).join('');
+}
+async function loadBacktest() {
+  const v = $('v-analisi'); busy(v, true); $('b-warn').innerHTML = '';
+  try {
+    COMPONENTS = await api('/api/components');
+    const ports = [{name: 'Attuale', components: COMPONENTS.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))}];
+    const sel = [...$('b-benchs').querySelectorAll('input:checked')].map(i => i.value);
+    BENCH.filter(b => sel.includes(b.id)).forEach(b => ports.push({name: b.name, components: b.components, is_benchmark: true}));
+    const cust = $('b-custom').value.trim().toUpperCase();
+    if (cust) ports.push({name: cust, components: [{chain: [cust], weight: 1}], is_benchmark: true});
+    const r = await api('/api/backtest', {method: 'POST', body: {portfolios: ports, start: $('b-start').value || null, end: $('b-end').value || null, rebalance: $('b-reb').value, rf: (+$('b-rf').value || 0) / 100}});
+    if (r.error) throw new Error(r.error);
+    lastBT = r; renderBacktest(r);
+    api('/api/correlation' + ($('b-start').value ? '?start=' + $('b-start').value : '')).then(renderCorr).catch(() => {});
+  } catch (e) { $('b-warn').innerHTML = `<div class="warn err">${esc(e.message)}</div>` } finally { busy(v, false) }
+}
+function proxyNote(r) {
+  const px = (r.proxies || []).filter(x => x.portfolio === 'Attuale' || x.portfolio === 'Laboratorio');
+  if (!px.length) return '';
+  return `<details class="note" style="margin:6px 0 10px"><summary>Storico allungato con le alternative più vicine: ${px.length} tratti con proxy (clic per i dettagli)</summary>
+    <div class="scroll"><table><thead><tr><th>Titolo</th><th>Proxy usato</th><th>Dal</th><th>Al</th></tr></thead><tbody>${px.map(x =>
+      `<tr><td class="name"><b>${esc(x.asset)}</b></td><td>${esc(x.proxy)}</td><td>${fmtDate(x.from)}</td><td>${fmtDate(x.to)}</td></tr>`).join('')}</tbody></table></div></details>`;
+}
+function renderBacktest(r) {
+  $('b-warn').innerHTML = (r.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join('') + proxyNote(r);
+  const log = $('b-log').checked;
+  const lines = (key, fmt, scale = 1) => r.results.map(s => ({x: s.dates, y: s[key].map(v => v == null ? null : v * scale), name: s.name, type: 'scatter', mode: 'lines',
+    line: {color: colorFor(s.name), width: s.name === 'Attuale' ? 2.5 : 2}, hovertemplate: fmt}));
+  plot('b-growth', lines('index', '%{y:,.0f} €', 10000), {yaxis: {type: log ? 'log' : 'linear', gridcolor: C.line, tickformat: ',.0f'}});
+  plot('b-dd', lines('drawdown', '%{y:.1%}'), {yaxis: {gridcolor: C.line, tickformat: '.0%', zerolinecolor: C.muted}});
+  plot('b-roll', lines('rolling_1y', '%{y:+.1%}'), {yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}});
+  plot('b-years', r.results.map(s => ({x: s.yearly.map(y => String(y.year)), y: s.yearly.map(y => y.return), name: s.name, type: 'bar',
+    marker: {color: colorFor(s.name), line: {color: C.panel, width: 1}}, hovertemplate: '%{y:+.1%}'})),
+    {barmode: 'group', bargap: 0.25, bargroupgap: 0.08, yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}, xaxis: {type: 'category', gridcolor: 'rgba(0,0,0,0)'}});
+  const M = [['Rendimento totale', 'total', pct], ['CAGR', 'cagr', pct], ['Volatilità annua', 'vol', v => pct(v, 1, false)],
+    ['Sharpe', 'sharpe', v => num(v)], ['Sortino', 'sortino', v => num(v)], ['Max drawdown', 'max_dd', pct],
+    ['Dal picco del', 'dd_peak', fmtDate], ['Al minimo del', 'dd_trough', fmtDate], ['Recuperato il', 'dd_recovery', v => v ? fmtDate(v) : 'non ancora'],
+    ['Calmar', 'calmar', v => num(v)], ['Mese migliore', 'best_month', pct], ['Mese peggiore', 'worst_month', pct],
+    ['Mesi positivi', 'pos_months', v => pct(v, 0, false)], ['Anno migliore', 'best_year', pct], ['Anno peggiore', 'worst_year', pct],
+    ['Beta', 'beta', v => num(v)], ['Correlazione', 'corr', v => num(v)], ['Tracking error', 'tracking_error', v => pct(v, 1, false)],
+    ['Extra rendimento annuo', 'excess_cagr', pct], ['Information ratio', 'info_ratio', v => num(v)]];
+  const signed = new Set(['total', 'cagr', 'max_dd', 'best_month', 'worst_month', 'best_year', 'worst_year', 'excess_cagr']);
+  $('b-metrics').innerHTML = `<thead><tr><th>Metrica</th>${r.results.map(s => `<th class="num"><span class="sw" style="background:${colorFor(s.name)}"></span>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
+    M.map(([l, k, f]) => `<tr><td>${esc(l)}</td>${r.results.map(s => `<td class="num ${signed.has(k) ? sgn(s.metrics[k]) : ''}">${esc(s.metrics[k] == null ? '–' : f(s.metrics[k]))}</td>`).join('')}</tr>`).join('') + '</tbody>';
+  const vs = r.results.find(s => s.vs)?.vs;
+  $('b-note').textContent = `Periodo ${fmtDate(r.start)} – ${fmtDate(r.end)}. ` + (vs ? `Beta, correlazione, tracking error ed extra rendimento sono calcolati rispetto a ${vs}, su rendimenti settimanali.` : 'Seleziona un benchmark per avere beta e correlazione.');
+  const sc = r.results[0].scenarios;
+  $('b-scen').innerHTML = `<thead><tr><th>Scenario</th>${r.results.map(s => `<th class="num">${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
+    sc.map((x, i) => `<tr><td><b>${esc(x.name)}</b><br><small class="muted">${fmtDate(x.from)} – ${fmtDate(x.to)}</small></td>${r.results.map(s => { const v = s.scenarios[i].return; return `<td class="num ${sgn(v)}">${v == null ? 'n.d.' : pct(v, 1)}</td>` }).join('')}</tr>`).join('') + '</tbody>';
+}
+function renderCorr(c) {
+  if (!c.matrix || !c.matrix.length) { $('b-corr-note').textContent = 'Storico comune insufficiente.'; return }
+  const short = c.labels.map(l => l.replace(/UCITS ETF|USD|EUR|\(Acc\)|\(Dist\)|Swap|Screened|1C|iShares|Xtrackers|Amundi IS|Amundi|Core/g, '').replace(/\s+/g, ' ').trim());
+  Plotly.react($('b-corr'), [{z: c.matrix, x: short, y: short, type: 'heatmap', zmin: -1, zmax: 1,
+    colorscale: [[0, C.dneg], [0.5, C.dmid], [1, C.dpos]], xgap: 2, ygap: 2,
+    text: c.matrix.map(r => r.map(v => v == null ? '' : v.toFixed(2))), texttemplate: '%{text}', textfont: {size: 11},
+    hovertemplate: '%{y} · %{x}: %{z:.2f}<extra></extra>', colorbar: {thickness: 10, outlinewidth: 0}}],
+    baseLayout({margin: {l: 170, r: 16, t: 8, b: 130}, hovermode: 'closest', xaxis: {tickangle: -35, gridcolor: 'rgba(0,0,0,0)'}, yaxis: {autorange: 'reversed', gridcolor: 'rgba(0,0,0,0)'}}), PCFG);
+  $('b-corr-note').textContent = `${c.months} mesi, da ${c.from} a ${c.to}. Vicino a 1 = si muovono insieme (poca diversificazione); vicino a 0 o negativo = diversificano.`;
+}
+
+// ====================================================================== simulazioni
+let LAB = null;
+const LAB_KEY = 'portafoglio.lab.v1';
+async function initSim() {
+  if (!COMPONENTS.length) COMPONENTS = await api('/api/components');
+  try { LAB = JSON.parse(localStorage.getItem(LAB_KEY) || 'null') } catch { LAB = null }
+  if (!LAB) resetLab();
+  renderLab();
+  if (PF) $('mc-init').value = Math.round(PF.totals.value);
+  runLab(); runMC();
+}
+function resetLab() { LAB = COMPONENTS.map(c => ({label: c.label, chain: c.chain, w: +(c.weight * 100).toFixed(2), cur: +(c.weight * 100).toFixed(2)})); saveLab() }
+function saveLab() { try { localStorage.setItem(LAB_KEY, JSON.stringify(LAB)) } catch {} }
+function renderLab() {
+  const sum = LAB.reduce((a, b) => a + (+b.w || 0), 0);
+  $('lab-table').innerHTML = `<thead><tr><th>Titolo</th><th class="num">Attuale</th><th class="num">Nuovo %</th><th></th></tr></thead><tbody>` +
+    LAB.map((r, i) => `<tr><td class="name"><b title="${esc(r.label)}">${esc(r.label)}</b><small>${esc(r.chain.join(' → '))}</small></td><td class="num">${r.cur == null ? '–' : num(r.cur, 1)}</td>
+      <td class="num"><input type="number" step="0.5" min="0" data-i="${i}" value="${r.w}" style="width:90px" aria-label="Peso ${esc(r.label)}"></td>
+      <td><button class="ghost danger" data-del="${i}" title="Rimuovi" aria-label="Rimuovi">✕</button></td></tr>`).join('') + '</tbody>';
+  $('lab-sum').innerHTML = `Totale: <b class="${Math.abs(sum - 100) > 0.05 ? 'neg' : ''}">${num(sum, 1)}%</b>. Se non è 100 i pesi vengono normalizzati nel calcolo.`;
+  $('lab-table').querySelectorAll('input').forEach(inp => inp.oninput = () => { LAB[+inp.dataset.i].w = +inp.value; saveLab(); renderLabSum() });
+  $('lab-table').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { LAB.splice(+b.dataset.del, 1); saveLab(); renderLab() });
+}
+function renderLabSum() { const sum = LAB.reduce((a, b) => a + (+b.w || 0), 0); $('lab-sum').innerHTML = `Totale: <b class="${Math.abs(sum - 100) > 0.05 ? 'neg' : ''}">${num(sum, 1)}%</b>. Se non è 100 i pesi vengono normalizzati nel calcolo.` }
+const labComponents = () => LAB.filter(r => +r.w > 0).map(r => ({chain: r.chain, weight: +r.w, label: r.label}));
+async function runLab() {
+  const card = $('lab-plot').parentElement; busy(card, true);
+  try {
+    const r = await api('/api/backtest', {method: 'POST', body: {portfolios: [
+      {name: 'Attuale', components: COMPONENTS.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))},
+      {name: 'Laboratorio', components: labComponents()}], rebalance: 'Y'}});
+    if (r.error) throw new Error(r.error);
+    plot('lab-plot', r.results.map(s => ({x: s.dates, y: s.index.map(v => v * 10000), name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), width: 2}, hovertemplate: '%{y:,.0f} €'})), {margin: {l: 56, r: 16, t: 8, b: 30}});
+    const M = [['CAGR', 'cagr', pct], ['Volatilità', 'vol', v => pct(v, 1, false)], ['Sharpe', 'sharpe', v => num(v)], ['Max drawdown', 'max_dd', pct], ['Anno peggiore', 'worst_year', pct]];
+    $('lab-metrics').innerHTML = `<thead><tr><th></th>${r.results.map(s => `<th class="num"><span class="sw" style="background:${colorFor(s.name)}"></span>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
+      M.map(([l, k, f]) => `<tr><td>${l}</td>${r.results.map(s => `<td class="num">${esc(s.metrics[k] == null ? '–' : f(s.metrics[k]))}</td>`).join('')}</tr>`).join('') +
+      `<tr><td colspan="${r.results.length + 1}" class="small muted">Dal ${fmtDate(r.start)}, ribilanciamento annuale${r.warnings?.length ? ' · ' + esc(r.warnings.join('; ')) : ''}${r.proxies?.length ? ' · storico allungato con proxy per ' + new Set(r.proxies.map(x => x.asset)).size + ' titoli' : ''}</td></tr></tbody>`;
+  } catch (e) { $('lab-metrics').innerHTML = `<tr><td class="err">${esc(e.message)}</td></tr>` } finally { busy(card, false) }
+}
+async function runMC() {
+  const v = $('mc-fan').closest('.grid'); busy(v, true);
+  try {
+    const body = {years: +$('mc-years').value || 10, monthly: +$('mc-month').value || 0, method: $('mc-method').value,
+      initial: $('mc-init').value ? +$('mc-init').value : null, inflation: (+$('mc-infl').value || 0) / 100, n: 5000,
+      exp_return: $('mc-ret').value === '' ? null : +$('mc-ret').value / 100, exp_vol: $('mc-vol').value === '' ? null : +$('mc-vol').value / 100};
+    if ($('mc-alloc').value === 'lab') body.components = labComponents();
+    const r = await api('/api/montecarlo', {method: 'POST', body});
+    if (r.error) throw new Error(r.error);
+    const now = new Date(); const xs = Array.from({length: r.months + 1}, (_, i) => localISO(new Date(now.getFullYear(), now.getMonth() + i, 1)));
+    const b = r.bands, band = C.s[0];
+    const fill = a => band.replace('rgb', 'rgba').replace(')', `,${a})`);
+    plot('mc-fan', [
+      {x: xs, y: b['95'], line: {width: 0}, hoverinfo: 'skip', showlegend: false, type: 'scatter'},
+      {x: xs, y: b['5'], fill: 'tonexty', fillcolor: fill(0.15), line: {width: 0}, name: '5–95° percentile', type: 'scatter', hovertemplate: '%{y:,.0f} €'},
+      {x: xs, y: b['75'], line: {width: 0}, hoverinfo: 'skip', showlegend: false, type: 'scatter'},
+      {x: xs, y: b['25'], fill: 'tonexty', fillcolor: fill(0.3), line: {width: 0}, name: '25–75° percentile', type: 'scatter', hovertemplate: '%{y:,.0f} €'},
+      {x: xs, y: b['50'], line: {color: band, width: 2.5}, name: 'Mediana', type: 'scatter', hovertemplate: '%{y:,.0f} €'},
+      {x: xs, y: r.invested, line: {color: C.muted, width: 2, dash: 'dot'}, name: 'Versato', type: 'scatter', hovertemplate: '%{y:,.0f} €'},
+      {x: xs, y: b['95'], line: {width: 0}, name: '95°', type: 'scatter', showlegend: false, hovertemplate: '%{y:,.0f} €'},
+    ], {});
+    const e = r.histogram.edges, mids = e.slice(0, -1).map((x, i) => (x + e[i + 1]) / 2);
+    plot('mc-hist', [{x: mids, y: r.histogram.counts.map(c => c / r.n), type: 'bar', marker: {color: band, line: {color: C.panel, width: 1}}, name: 'Probabilità', hovertemplate: '%{x:,.0f} €: %{y:.1%}<extra></extra>'}],
+      {hovermode: 'closest', bargap: 0.05, yaxis: {gridcolor: C.line, tickformat: '.0%'}, xaxis: {gridcolor: C.line, tickformat: ',.0f'}, showlegend: false,
+       shapes: [{type: 'line', x0: r.invested.at(-1), x1: r.invested.at(-1), yref: 'paper', y0: 0, y1: 1, line: {color: C.muted, dash: 'dot', width: 2}}],
+       annotations: [{x: r.invested.at(-1), yref: 'paper', y: 1, text: 'versato', showarrow: false, xanchor: 'left', font: {color: C.muted}}]});
+    const f = r.final;
+    $('mc-kpis').innerHTML = [
+      ['Mediana finale', eur(f['50'], 0), ''], ['Scenario sfavorevole (5%)', eur(f['5'], 0), ''], ['Scenario favorevole (95%)', eur(f['95'], 0), ''],
+      ['Versato totale', eur(r.invested.at(-1), 0), ''], ['Probabilità di perdere', pct(r.prob_loss, 1, false), ''],
+      ['Probabilità di raddoppiare', pct(r.prob_double, 1, false), ''], ['Drawdown tipico lungo il percorso', pct(r.worst_path_dd, 1), 'neg'],
+    ].map(([l, v, c]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v ${c}" style="font-size:19px">${esc(v)}</div></div>`).join('');
+    $('mc-note').textContent = `${num(r.n, 0)} simulazioni su ${r.months} mesi. Metodo: ${r.method === 'bootstrap' ? 'blocchi di 6 mesi estratti a caso dallo storico' : 'rendimenti lognormali'} (${r.history_months} mesi di storico dal ${fmtDate(r.history_from)}: CAGR ${pct(r.hist_cagr)}, volatilità ${pct(r.hist_vol, 1, false)}).` +
+      (r.inflation ? ` Valori in euro di oggi, al netto di un'inflazione del ${num(r.inflation * 100, 1)}%.` : '') + ' Il passato non garantisce i rendimenti futuri.';
+  } catch (e) { $('mc-note').innerHTML = `<span class="err">${esc(e.message)}</span>` } finally { busy(v, false) }
+}
+
+// ====================================================================== movimenti
+let ASSETS = [], TXS = [];
+async function loadMov() {
+  [ASSETS, TXS] = await Promise.all([api('/api/assets'), api('/api/transactions')]);
+  const pos = {}; (PF?.positions || []).forEach(p => pos[p.id] = p);
+  $('a-table').innerHTML = `<thead><tr><th>Titolo</th><th>Simbolo</th><th class="hide-sm">Proxy storico</th><th>Classe / area</th><th class="num">Quantità</th><th class="num">Prezzo</th><th></th></tr></thead><tbody>` +
+    ASSETS.map(a => `<tr><td class="name"><b title="${esc(a.name)}">${esc(a.name)}</b><small>${esc(a.isin)}</small></td><td>${esc(a.price_source === 'manual' ? 'manuale' : (a.symbol || '').replace('BIT:', 'Borsa It. '))}</td>
+      <td class="hide-sm small">${esc(a.proxy_symbol || '')}</td><td class="small">${esc(a.asset_class)} · ${esc(a.area)}<br><span class="muted">${esc(a.region)}</span></td>
+      <td class="num">${num(pos[a.id]?.qty ?? 0, 0)}</td><td class="num">${num(pos[a.id]?.last, 3)}</td>
+      <td><button class="ghost" data-edit="${a.id}">Modifica</button></td></tr>`).join('') + '</tbody>';
+  $('a-table').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openAsset(ASSETS.find(a => a.id === +b.dataset.edit)));
+  $('tx-asset').innerHTML = ASSETS.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  const kind = {BUY: 'Acquisto', SELL: 'Vendita', DIV: 'Dividendo/cedola'};
+  $('tx-table').innerHTML = `<thead><tr><th>Data</th><th>Titolo</th><th>Tipo</th><th class="num">Quantità</th><th class="num">Prezzo / importo</th><th class="num hide-sm">Commissioni</th><th class="hide-sm">Nota</th><th></th></tr></thead><tbody>` +
+    TXS.map(t => `<tr><td>${fmtDate(t.date)}</td><td class="name"><b>${esc(t.asset_name)}</b></td><td>${kind[t.kind] || esc(t.kind)}</td>
+      <td class="num">${t.kind === 'DIV' ? '' : num(t.quantity, t.quantity % 1 ? 3 : 0)}</td><td class="num">${num(t.price, 4)}</td><td class="num hide-sm">${num(t.fees)}</td>
+      <td class="hide-sm small">${esc(t.note)}</td><td style="white-space:nowrap"><button class="ghost" data-tx="${t.id}">Modifica</button><button class="ghost danger" data-txd="${t.id}" aria-label="Elimina">✕</button></td></tr>`).join('') + '</tbody>';
+  $('tx-table').querySelectorAll('[data-tx]').forEach(b => b.onclick = () => editTx(TXS.find(t => t.id === +b.dataset.tx)));
+  $('tx-table').querySelectorAll('[data-txd]').forEach(b => b.onclick = () => confirmBtn(b, async () => { await api('/api/transactions/' + b.dataset.txd, {method: 'DELETE'}); toast('Movimento eliminato'); afterChange() }));
+}
+// two-step confirm on the button itself (confirm() is not used)
+function confirmBtn(b, fn) {
+  if (b.dataset.armed) { fn(); return }
+  const old = b.textContent; b.dataset.armed = 1; b.textContent = 'Conferma?';
+  setTimeout(() => { delete b.dataset.armed; b.textContent = old }, 3000);
+}
+function editTx(t) {
+  $('tx-id').value = t.id; $('tx-asset').value = t.asset_id; $('tx-date').value = t.date; $('tx-kind').value = t.kind;
+  $('tx-qty').value = t.quantity; $('tx-price').value = t.price; $('tx-fees').value = t.fees; $('tx-note').value = t.note || '';
+  $('tx-save').textContent = 'Salva modifica'; $('tx-cancel').style.display = ''; kindChanged();
+  $('tx-form').scrollIntoView({behavior: 'smooth', block: 'center'});
+}
+function resetTx() { $('tx-form').reset(); $('tx-id').value = ''; $('tx-date').value = localISO(); $('tx-save').textContent = 'Aggiungi'; $('tx-cancel').style.display = 'none'; kindChanged() }
+function kindChanged() { $('tx-price-l').firstChild.textContent = $('tx-kind').value === 'DIV' ? 'Importo €' : 'Prezzo' }
+async function afterChange() {
+  await loadPortfolio(); await loadMov();
+  loaded.andamento = loaded.analisi = false; COMPONENTS = []; LAB = null; try { localStorage.removeItem(LAB_KEY) } catch {}
+  loaded.simulazioni = false;
+}
+let editingAsset = null;
+async function openAsset(a) {
+  editingAsset = a || null;
+  $('asset-title').textContent = a ? 'Modifica titolo' : 'Nuovo titolo';
+  const f = {name: 'name', isin: 'isin', symbol: 'symbol', proxy: 'proxy_symbol', source: 'price_source', mult: 'price_mult', mprice: 'manual_price',
+             accrued: 'accrued', class: 'asset_class', area: 'area', region: 'region', instr: 'instrument', cur: 'currency', notes: 'notes'};
+  const d = a || {price_source: 'yahoo', price_mult: 1, asset_class: 'Azionario', area: 'Sviluppati', instrument: 'ETF', currency: 'EUR', accrued: 0};
+  Object.entries(f).forEach(([k, v]) => $('af-' + k).value = d[v] ?? '');
+  $('af-mult').value = String(d.price_mult ?? 1);
+  $('af-search').value = a?.isin || ''; $('af-cands').innerHTML = '';
+  $('af-del').style.display = a ? '' : 'none';
+  $('af-mprices').innerHTML = '';
+  if (a && (a.price_source === 'manual' || (a.price_mult ?? 1) !== 1)) {
+    const mp = await api(`/api/assets/${a.id}/prices`);
+    $('af-mprices').innerHTML = `<h3 style="margin-top:6px">Prezzi manuali registrati</h3>
+      <div class="controls"><label>Data<input type="date" id="mp-date" value="${localISO()}"></label><label>Prezzo<input type="number" step="any" id="mp-price"></label><label>Rateo €<input type="number" step="any" id="mp-acc" value="${a.accrued ?? ''}"></label><button type="button" id="mp-add">Registra prezzo</button></div>
+      <div class="scroll" style="max-height:180px"><table><tbody>${mp.slice().reverse().map(p => `<tr><td>${fmtDate(p.date)}</td><td class="num">${num(p.price, 3)}</td><td><button type="button" class="ghost danger" data-mpd="${esc(p.date)}">✕</button></td></tr>`).join('')}</tbody></table></div>`;
+    $('mp-add').onclick = async () => {
+      if (!$('mp-price').value) return;
+      await api(`/api/assets/${a.id}/price`, {method: 'POST', body: {date: $('mp-date').value, price: +$('mp-price').value, accrued: $('mp-acc').value === '' ? null : +$('mp-acc').value}});
+      toast('Prezzo registrato'); $('dlg-asset').close(); afterChange();
+    };
+    $('af-mprices').querySelectorAll('[data-mpd]').forEach(b => b.onclick = () => confirmBtn(b, async () => { await api(`/api/assets/${a.id}/prices/${b.dataset.mpd}`, {method: 'DELETE'}); $('dlg-asset').close(); afterChange() }));
+  }
+  $('dlg-asset').showModal();
+}
+
+// ====================================================================== wiring
+async function boot() {
+  readColors();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readColors(); PF && renderDashboard(); lastBT && renderBacktest(lastBT) });
+  BENCH = await api('/api/benchmarks').catch(() => []);
+  initBenchChecks(); initPerfControls();
+  $('tx-date').value = localISO(); $('imp-date').value = localISO();
+  window.addEventListener('hashchange', route);
+  await loadPortfolio();
+  route();
+  setInterval(() => { if ($('auto').checked && !document.hidden) loadPortfolio() }, 60000);
+
+  $('refresh').onclick = async () => { $('updated').textContent = 'Aggiornamento…'; await loadPortfolio(true); toast('Prezzi aggiornati') };
+  $('b-go').onclick = loadBacktest;
+  $('b-log').onchange = () => lastBT && renderBacktest(lastBT);
+  $('b-benchs').onchange = loadBacktest;
+  $('lab-go').onclick = runLab;
+  $('lab-reset').onclick = () => { resetLab(); renderLab(); runLab() };
+  $('lab-norm').onclick = () => { const s = LAB.reduce((a, b) => a + (+b.w || 0), 0); if (s > 0) LAB.forEach(r => r.w = +((+r.w || 0) * 100 / s).toFixed(2)); saveLab(); renderLab() };
+  $('lab-add').onclick = () => {
+    const s = $('lab-sym').value.trim().toUpperCase(); if (!s) return;
+    LAB.push({label: s, chain: [s], w: +$('lab-w').value || 0, cur: null}); $('lab-sym').value = ''; saveLab(); renderLab();
+  };
+  $('mc-go').onclick = runMC;
+  $('tx-kind').onchange = kindChanged;
+  $('tx-cancel').onclick = resetTx;
+  $('tx-form').onsubmit = async e => {
+    e.preventDefault();
+    const body = {asset_id: +$('tx-asset').value, date: $('tx-date').value, kind: $('tx-kind').value, quantity: +$('tx-qty').value || 0,
+      price: +$('tx-price').value || 0, fees: +$('tx-fees').value || 0, note: $('tx-note').value};
+    try {
+      const id = $('tx-id').value;
+      await api('/api/transactions' + (id ? '/' + id : ''), {method: id ? 'PUT' : 'POST', body});
+      toast(id ? 'Movimento modificato' : 'Movimento aggiunto'); resetTx(); afterChange();
+    } catch (err) { toast('Errore: ' + err.message) }
+  };
+  $('a-new').onclick = () => openAsset(null);
+  $('af-close').onclick = () => $('dlg-asset').close();
+  $('af-source').onchange = () => { if ($('af-source').value === 'manual' && !$('af-proxy').value) $('af-proxy').value = 'IITB.MI' };
+  $('af-resolve').onclick = async () => {
+    const q = $('af-search').value.trim(); if (!q) return;
+    $('af-cands').innerHTML = '<span class="muted small">Ricerca…</span>';
+    try {
+      const c = await api('/api/resolve?q=' + encodeURIComponent(q) + ($('af-mprice').value ? '&price=' + $('af-mprice').value : ''));
+      if (/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(q.toUpperCase()) && !$('af-isin').value) $('af-isin').value = q.toUpperCase();
+      $('af-cands').innerHTML = c.length ? c.map(x => `<button type="button" data-s="${esc(x.symbol)}" data-c="${esc(x.currency)}" data-b="${x.bond ? 1 : ''}" title="${esc(x.desc || '')}">${esc(x.desc ? x.desc : x.symbol)} · ${num(x.last, 3)} ${esc(x.currency)}</button>`).join('') : '<span class="muted small">Nessun risultato: inserisci il simbolo a mano o usa il prezzo manuale.</span>';
+      $('af-cands').querySelectorAll('button').forEach(b => b.onclick = () => { $('af-symbol').value = b.dataset.s; $('af-cur').value = b.dataset.c; $('af-source').value = 'yahoo';
+        if (b.dataset.b) { $('af-mult').value = '0.01'; $('af-class').value = 'Obbligazionario'; $('af-area').value = 'Obbligazioni'; $('af-instr').value = $('af-instr').value || 'Obbligazione' } });
+    } catch (e) { $('af-cands').innerHTML = `<span class="err small">${esc(e.message)}</span>` }
+  };
+  $('asset-form').onsubmit = async e => {
+    e.preventDefault();
+    const body = {name: $('af-name').value, isin: $('af-isin').value.trim().toUpperCase(), symbol: $('af-symbol').value.trim().toUpperCase(),
+      proxy_symbol: $('af-proxy').value.replace(/\s/g, '').toUpperCase(), price_source: $('af-source').value, price_mult: +$('af-mult').value,
+      manual_price: $('af-mprice').value === '' ? null : +$('af-mprice').value, accrued: +$('af-accrued').value || 0,
+      asset_class: $('af-class').value, area: $('af-area').value, region: $('af-region').value, instrument: $('af-instr').value,
+      currency: $('af-cur').value || 'EUR', notes: $('af-notes').value};
+    try {
+      await api('/api/assets' + (editingAsset ? '/' + editingAsset.id : ''), {method: editingAsset ? 'PUT' : 'POST', body});
+      $('dlg-asset').close(); toast('Titolo salvato'); afterChange();
+    } catch (err) { toast('Errore: ' + err.message) }
+  };
+  $('af-del').onclick = () => confirmBtn($('af-del'), async () => {
+    await api('/api/assets/' + editingAsset.id, {method: 'DELETE'}); $('dlg-asset').close(); toast('Titolo eliminato con i suoi movimenti'); afterChange();
+  });
+  const doImport = async preview => {
+    const text = $('imp-text').value; if (!text.trim()) return;
+    try {
+      const r = await api('/api/import', {method: 'POST', body: {text, date: $('imp-date').value, preview}});
+      $('imp-out').innerHTML = `<p class="small"><b>${r.parsed}</b> righe riconosciute${preview ? ' (anteprima, nessuna modifica)' : ' · importazione completata'}.</p>
+        <div class="scroll"><table><tbody>${r.actions.map(a => `<tr><td class="small">${esc(a.isin)}</td><td class="name"><b>${esc(a.name)}</b></td><td class="small">${esc(a.action)}${a.symbol ? ' → ' + esc(a.symbol) : ''}</td></tr>`).join('') || '<tr><td>Nessuna modifica necessaria.</td></tr>'}</tbody></table></div>`;
+      if (!preview) { $('imp-text').value = ''; afterChange() }
+    } catch (e) { $('imp-out').innerHTML = `<p class="err">${esc(e.message)}</p>` }
+  };
+  $('imp-preview').onclick = () => doImport(true);
+  $('imp-go').onclick = () => doImport(false);
+  $('restore').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { await api('/api/restore', {method: 'POST', body: await f.text()}); toast('Backup ripristinato'); afterChange() } catch (err) { toast('Errore: ' + err.message) }
+    e.target.value = '';
+  };
+}
+boot();
+}

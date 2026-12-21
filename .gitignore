@@ -1,0 +1,20 @@
+# ---- DATI PERSONALI: non devono MAI finire nel repository ----
+data/
+*.db
+*.sqlite
+*.sqlite3
+*backup*.json
+movimenti*.csv
+*.csv
+estratto*.txt
+symbols.json
+.env
+.env.*
+*.key
+*.pem
+secrets*
+# ---- Python ----
+__pycache__/
+*.pyc
+.venv/
+venv/
