@@ -10,6 +10,7 @@ import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 
+import httpx
 import numpy as np
 import pandas as pd
 import yfinance as yf
@@ -19,7 +20,7 @@ from . import db
 warnings.filterwarnings("ignore")
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
-HIST_START = "2005-01-01"
+HIST_START = "1990-01-01"
 HIST_TTL = 3 * 3600      # rinfresca lo storico giornaliero ogni 3 ore
 QUOTE_TTL = 60           # quotazioni "live" (Yahoo ha ~15 min di ritardo sulle borse EU)
 _quotes = {}
@@ -27,7 +28,59 @@ _lock = threading.Lock()
 
 
 # ---------------------------------------------------------------- history
+def _fred(series):
+    """Monthly or daily series from FRED (Federal Reserve of St. Louis), free and without a key."""
+    r = httpx.get("https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": series}, timeout=30)
+    r.raise_for_status()
+    rows = [x.split(",") for x in r.text.splitlines()[1:]]
+    return pd.Series({pd.Timestamp(d): float(v) for d, v in rows if v not in ("", ".")}).sort_index()
+
+
+def _usdeur_before_yahoo():
+    """EUR per USD: euro rate from 1999, before that the German mark at its fixed conversion rate."""
+    euro = 1 / _fred("DEXUSEU")
+    mark = _fred("EXGEUS")[:"1998-12-31"] / 1.95583
+    mark.index = mark.index + pd.Timedelta(days=14)  # monthly averages: place them mid-month
+    s = pd.concat([mark, euro])
+    return s.reindex(pd.bdate_range(s.index[0], s.index[-1]).union(s.index)).interpolate("time")
+
+
+def _bond_index(yields, years):
+    """Total return of a constant-maturity par bond, from monthly average yields (%)."""
+    y = yields / 100
+    prev, new = y.shift(1), y
+    price = prev / new * (1 - (1 + new) ** -years) + (1 + new) ** -years
+    idx = (price + prev / 12).fillna(1.0).cumprod() * 100
+    idx.index = idx.index + pd.Timedelta(days=14)
+    days = pd.bdate_range(idx.index[0], idx.index[-1])
+    return np.exp(np.log(idx).reindex(days.union(idx.index)).interpolate("time")).reindex(days)
+
+
+def _synthetic(sym):
+    """Long histories that no fund offers. Only used before the real instruments exist."""
+    if sym == "SYN:WORLD":  # MSCI World price index (USD) + 1.5% a year of net dividends
+        h = yf.Ticker("^990100-USD-STRD").history(start=HIST_START, auto_adjust=False, actions=False)["Close"].dropna()
+        h.index = h.index.tz_localize(None)
+        return h * 1.015 ** ((h.index - pd.Timestamp(HIST_START)).days / 365.25), "USD"
+    if sym == "SYN:BTP":    # Italian 10-year yield
+        return _bond_index(_fred("IRLTLT01ITM156N"), 7), "EUR"
+    if sym == "SYN:BUND":   # German 10-year yield
+        return _bond_index(_fred("IRLTLT01DEM156N")["1989":], 8), "EUR"
+    raise ValueError(sym)
+
+
 def _fetch_one(sym, start):
+    if sym.startswith("SYN:"):
+        s, cur = _synthetic(sym)
+        return [(sym, d.strftime("%Y-%m-%d"), float(v), float(v)) for d, v in s[start:].items() if v > 0], cur
+    rows, cur = _fetch_market(sym, start)
+    if sym == "USDEUR=X" and rows and start < "2003":
+        old = _usdeur_before_yahoo()[start:rows[0][1]].iloc[:-1]
+        rows = [(sym, d.strftime("%Y-%m-%d"), float(v), float(v)) for d, v in old.items()] + rows
+    return rows, cur
+
+
+def _fetch_market(sym, start):
     if sym.startswith("BIT:"):
         pts = _bit_series(sym[4:], "1d", "10y")
         rows = [(sym, d, c, c) for d, c in pts if d >= start]
@@ -72,7 +125,14 @@ def ensure_history(symbols, start=HIST_START, force=False):
     def work(item):
         s, st, full, m = item
         try:
-            return item, _fetch_one(s, st)
+            res = _fetch_one(s, st)
+            if not full and res[0]:
+                # after a dividend the whole adjusted history changes: the few new days are not enough
+                _, day, _, adj = res[0][0]
+                old = db.cache_one("SELECT adjclose FROM price_cache WHERE symbol=? AND date=?", (s, day))
+                if old and old["adjclose"] and abs(adj / old["adjclose"] - 1) > 1e-4:
+                    return (s, m["req_start"], True, m), _fetch_one(s, m["req_start"])
+            return item, res
         except Exception:
             return item, None
 

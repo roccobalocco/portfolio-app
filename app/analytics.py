@@ -332,6 +332,44 @@ def asset_chain(a):
     return chain
 
 
+# much older instruments on the same market, appended after the European ETFs (converted to EUR)
+LONG = {
+    "SMEA.MI": ["VEURX"], "IWDA.AS": ["SYN:WORLD"], "SWDA.MI": ["SYN:WORLD"], "VWCE.DE": ["IWDA.AS", "SYN:WORLD"],
+    "CSSPX.MI": ["VFINX"], "CSJP.MI": ["EWJ"], "CSPXJ.MI": ["EPP", "EWA"], "CSCA.MI": ["EWC"], "LTAM.MI": ["ILF", "PRLAX"],
+    "EIMI.MI": ["VEIEX"], "IITB.MI": ["SYN:BTP"], "XGLE.DE": ["SYN:BUND"], "AAXJ": ["PRASX"],
+}
+
+
+def extend(chain):
+    out = list(chain)
+    for sym in out:  # grows while iterating: also follows the links of what it adds
+        out += [x for x in LONG.get(sym, []) if x not in out]
+    return out
+
+
+def repaired(s, ref):
+    """Yahoo has false jumps in some ETF histories (+45% one day, -33% two days later). A move above 10%
+    that the reference on the same market does not show in the surrounding days is replaced by the reference's."""
+    r = s.pct_change()
+    big = np.flatnonzero((r.abs() > 0.10).values)
+    if not len(big) or ref is None:
+        return s, 0
+    R = ref.reindex(s.index.union(ref.index)).ffill().reindex(s.index)
+    fixed = 0
+    for i in big:
+        lo, hi = R.iloc[max(i - 3, 0)], R.iloc[min(i + 2, len(R) - 1)]
+        if pd.isna(lo) or pd.isna(hi) or pd.isna(R.iloc[i - 1]):
+            continue
+        move = hi / lo - 1
+        if abs(r.iloc[i] - move) > 0.08 and abs(move) < abs(r.iloc[i]) / 2:
+            r.iloc[i] = R.iloc[i] / R.iloc[i - 1] - 1
+            fixed += 1
+    if not fixed:
+        return s, 0
+    k = (1 + r.fillna(0)).cumprod()
+    return k * (s.iloc[-1] / k.iloc[-1]), fixed
+
+
 def spliced(chain, adj, segments=None):
     """Primary series, extended backwards with proxy returns (rescaled at the junction).
     If `segments` is a list, appends (symbol, from, to) for every piece actually used."""
@@ -342,6 +380,11 @@ def spliced(chain, adj, segments=None):
         q = adj[sym].dropna()
         if q.empty:
             continue
+        others = [adj[x].dropna() for x in chain if x != sym and x in adj.columns]
+        ref = next((o for o in sorted(others, key=len, reverse=True) if len(o)), None)
+        q, fixed = repaired(q, ref)
+        if fixed and segments is not None:
+            segments.append(("fixed", sym, fixed))
         if s is None or s.empty:
             s = q
             if segments is not None:
@@ -362,7 +405,7 @@ def spliced(chain, adj, segments=None):
 REGION_PROXY = {
     "europa": "SMEA.MI", "mondo": "IWDA.AS", "globale": "IWDA.AS", "usa": "CSSPX.MI", "stati uniti": "CSSPX.MI",
     "giappone": "CSJP.MI", "pacifico": "CSPXJ.MI", "canada": "CSCA.MI", "america latina": "LTAM.MI",
-    "asia emergente": "EIMI.MI", "emergenti": "EIMI.MI", "cina": "EIMI.MI", "india": "EIMI.MI",
+    "asia emergente": "AAXJ", "emergenti": "EIMI.MI", "cina": "EIMI.MI", "india": "EIMI.MI",
     "italia (governativo)": "IITB.MI", "governativo": "XGLE.DE", "obbligazion": "XGLE.DE",
 }
 
@@ -490,6 +533,10 @@ def metrics(s, rf=0.02, bench=None):
 
 
 SCENARIOS = [
+    ("Crisi asiatica e russa 1997-98", "1997-07-01", "1998-10-08"),
+    ("Bolla dot-com 2000-03", "2000-03-24", "2003-03-12"),
+    ("Crisi finanziaria 2007-09", "2007-10-09", "2009-03-09"),
+    ("Crisi del debito euro 2011", "2011-05-02", "2011-11-25"),
     ("Crollo Cina / petrolio 2015-16", "2015-04-15", "2016-02-11"),
     ("Q4 2018", "2018-10-01", "2018-12-27"),
     ("Covid (feb-mar 2020)", "2020-02-19", "2020-03-23"),
@@ -500,14 +547,40 @@ SCENARIOS = [
 ]
 
 
-def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02):
-    """portfolios: [{name, components:[{chain:[...], weight}]}]. First one is the reference."""
+HORIZONS = (1, 3, 5, 10, 15, 20)
+
+
+def rolling(s, bench=None):
+    """Every possible holding period of N years, one starting each month: the start date stops mattering."""
+    m = s.resample("ME").last()
+    b = bench.resample("ME").last() if bench is not None else None
+    out = {}
+    for h in HORIZONS:
+        r = ((m / m.shift(12 * h)) ** (1 / h) - 1).dropna()
+        if len(r) < 12:
+            continue
+        o = {"dates": [d.strftime("%Y-%m-%d") for d in r.index], "cagr": [_f(x) for x in r], "n": len(r),
+             "min": _f(r.min()), "p10": _f(r.quantile(.1)), "median": _f(r.median()), "p90": _f(r.quantile(.9)), "max": _f(r.max()),
+             "worst_start": (r.idxmin() - pd.DateOffset(years=h)).strftime("%Y-%m-%d"), "loss": _f((r < 0).mean())}
+        if b is not None:
+            rb = ((b / b.shift(12 * h)) ** (1 / h) - 1).reindex(r.index)
+            o["beats"] = _f((r > rb).mean())
+        out[str(h)] = o
+    return out
+
+
+def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=False):
+    """portfolios: [{name, components:[{chain:[...], weight}]}]. First one is the reference.
+    Long daily series are thinned to weekly for the charts, unless `raw`: the metrics always use every day."""
+    for p in portfolios:
+        for c in p["components"]:
+            c["chain"] = extend(c["chain"])
     syms = sorted({s for p in portfolios for c in p["components"] for s in c["chain"]})
     if not syms:
         return {"error": "Nessun simbolo"}
     adj = prices.closes(syms, adjusted=True)
-    warnings = []
-    built = []
+    warnings, repairs = [], {}
+    built, begins = [], []
     for p in portfolios:
         series, weights = {}, []
         for i, c in enumerate(p["components"]):
@@ -515,6 +588,9 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02):
                 continue
             segs = []
             s = spliced(c["chain"], adj, segs)
+            for _, sym, n in [x for x in segs if x[0] == "fixed"]:
+                repairs[sym] = n
+            segs = [x for x in segs if x[0] != "fixed"]
             if len(segs) > 1 and not p.get("is_benchmark"):
                 c["_segments"] = segs
             if s is None or s.empty:
@@ -523,11 +599,13 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02):
             key = f"c{i}"
             series[key] = s
             weights.append((key, float(c["weight"])))
+            begins.append((s.first_valid_index(), c.get("label") or c["chain"][0]))
         if not series:
             continue
         built.append((p, series, weights))
     if not built:
         return {"error": "Nessuno storico disponibile", "warnings": warnings}
+    limit = max(begins, key=lambda x: x[0])
     common = max(s.first_valid_index() for _, ser, _ in built for s in ser.values())
     proxies_used = []
     for p, _, _ in built:
@@ -578,23 +656,31 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02):
             w = s.loc[a_:b_]
             scen.append({"name": name, "from": a, "to": b, "return": _f(w.iloc[-1] / w.iloc[0] - 1),
                          "max_dd": _f((w / w.cummax() - 1).min())})
-        rolling = (s / s.shift(252) - 1)
+        thin = pd.Series(True, index=s.index)
+        if len(s) > 3000 and not raw:
+            week = s.index.to_period("W")
+            thin = pd.Series(week != np.roll(week, -1), index=s.index)
+            thin.iloc[[0, -1]] = True
+        k_ = thin.values
         out.append({
             "name": p["name"],
             "metrics": metrics(s, rf, ref if ref is not None and k != ref_k else None),
             "vs": results[ref_k][0]["name"] if ref_k is not None else None,
-            "dates": [d.strftime("%Y-%m-%d") for d in s.index],
-            "index": [_f(x) for x in s],
-            "drawdown": [_f(x) for x in dd],
-            "rolling_1y": [_f(x) for x in rolling],
+            "dates": [d.strftime("%Y-%m-%d") for d in s.index[k_]],
+            "index": [_f(x) for x in s[k_]],
+            "drawdown": [_f(x) for x in dd[k_]],
+            "rolling": rolling(s, ref if ref is not None and k != ref_k else None),
             "yearly": [{"year": d.year, "return": _f(v)} for d, v in y.items()],
             "scenarios": scen,
         })
     return {"start": allidx[0].strftime("%Y-%m-%d"), "end": allidx[-1].strftime("%Y-%m-%d"),
-            "rebalance": rebalance, "results": out, "warnings": warnings, "proxies": proxies_used}
+            "rebalance": rebalance, "results": out, "warnings": warnings, "proxies": proxies_used,
+            "repairs": repairs, "limit": {"date": limit[0].strftime("%Y-%m-%d"), "label": limit[1]}}
 
 
 def correlation(components, start=None):
+    for c in components:
+        c["chain"] = extend(c["chain"])
     syms = sorted({s for c in components for s in c["chain"]})
     if start is None:
         start = "2015-01-01"
@@ -621,7 +707,7 @@ def correlation(components, start=None):
 # ====================================================================== Monte Carlo
 def montecarlo(components, years=10, initial=None, monthly=0.0, n=5000, method="bootstrap",
                exp_return=None, exp_vol=None, inflation=0.0, block=6, start=None, rebalance="Y", seed=None):
-    bt = backtest([{"name": "Portafoglio", "components": components}], start=start, rebalance=rebalance)
+    bt = backtest([{"name": "Portafoglio", "components": components}], start=start, rebalance=rebalance, raw=True)
     if "error" in bt:
         return bt
     s = pd.Series(bt["results"][0]["index"], index=pd.to_datetime(bt["results"][0]["dates"]))
