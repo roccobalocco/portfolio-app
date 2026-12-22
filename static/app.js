@@ -70,13 +70,13 @@ const PCFG = {displaylogo: false, responsive: true, modeBarButtonsToRemove: ['la
 const plot = (id, data, layout) => Plotly.react($(id), data, baseLayout(layout), PCFG);
 
 // ====================================================================== routing
-const VIEWS = ['dashboard', 'andamento', 'analisi', 'simulazioni', 'movimenti'];
+const VIEWS = ['dashboard', 'esposizione', 'andamento', 'analisi', 'simulazioni', 'movimenti'];
 const loaded = {};
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
   VIEWS.forEach(x => $('v-' + x).classList.toggle('on', x === v));
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.hash === '#' + v));
-  if (!loaded[v]) { loaded[v] = true; ({andamento: loadPerf, analisi: loadBacktest, simulazioni: initSim, movimenti: loadMov}[v] || (() => {}))() }
+  if (!loaded[v]) { loaded[v] = true; ({esposizione: loadExposure, andamento: loadPerf, analisi: loadBacktest, simulazioni: initSim, movimenti: loadMov}[v] || (() => {}))() }
   setTimeout(() => document.querySelectorAll('#v-' + v + ' .js-plotly-plot').forEach(p => Plotly.Plots.resize(p)), 30);
 }
 
@@ -173,6 +173,79 @@ function renderPosTable() {
     const k = th.dataset.k; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = k === 'name' ? 1 : -1 }
     renderPosTable();
   });
+}
+
+// ====================================================================== exposure (look-through)
+const DIMS = [['country', 'Paese'], ['region', 'Regione'], ['area', 'Area'], ['sector', 'Settore'], ['company', 'Società']];
+const METHOD = {real: 'Reale', upload: 'Reale (caricato)', index: 'Indice', estimate: 'Stima da indice', direct: 'Titolo diretto', missing: 'Non disponibile'};
+let EX = null, dim = 'country', exLimit = 200, exCos = {key: '', rows: []};
+async function loadExposure() {
+  const v = $('v-esposizione'); if (!EX) busy(v, true);
+  try { EX = await api('/api/exposure'); exCos.key = ''; await renderExposure(); renderSources() }
+  catch (e) { $('x-warn').innerHTML = `<div class="warn err">${esc(e.message)}</div>` } finally { busy(v, false) }
+}
+const exFund = () => $('x-fund').value;
+const exAssets = () => EX.assets.filter(a => exFund() ? String(a.id) === exFund() : $('x-bonds').checked || !a.bond);
+async function renderExposure() {
+  const keep = exFund();
+  $('x-fund').innerHTML = '<option value="">Tutto il portafoglio</option>' + EX.assets.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  $('x-fund').value = EX.assets.some(a => String(a.id) === keep) ? keep : '';
+  $('x-bond-l').style.visibility = exFund() ? 'hidden' : '';
+  $('x-dim').innerHTML = DIMS.map(([k, l]) => `<button data-d="${k}" aria-pressed="${k === dim}" class="${k === dim ? 'on' : ''}">${l}</button>`).join('');
+  $('x-dim').querySelectorAll('button').forEach(b => b.onclick = () => { dim = b.dataset.d; exLimit = 200; renderExposure() });
+  const list = exAssets(), total = list.reduce((s, a) => s + a.value, 0);
+  const miss = list.filter(a => a.method === 'missing');
+  $('x-warn').innerHTML = miss.length ? `<div class="warn">Composizione non disponibile per: ${miss.map(a => esc(a.name)).join(', ')}. Conta come "Non classificato": carica il file dell'emittente qui sotto.</div>` : '';
+  $('x-map-card').hidden = dim !== 'country'; $('x-find-l').hidden = dim !== 'company';
+  if (dim === 'company') return renderCompanies(total);
+  $('x-more').hidden = true;
+  const g = {};
+  list.forEach(a => Object.entries(dim === 'sector' ? a.sectors : a.countries).forEach(([k, w]) => {
+    const c = EX.countries[k];
+    const key = dim === 'sector' ? (a.bond ? 'Obbligazioni' : k) : dim === 'country' ? k : c[dim];
+    const x = g[key] = g[key] || {name: dim === 'country' ? c.name : key, sub: dim === 'country' && c.region !== c.name ? c.region : '', v: 0, by: {}};
+    x.v += w * a.value; const s = a.symbol || a.name; x.by[s] = (x.by[s] || 0) + w * a.value;
+  }));
+  const rows = Object.entries(g).map(([key, x]) => ({key, ...x})).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+  const max = rows[0]?.v || 1, label = DIMS.find(d => d[0] === dim)[1];
+  $('x-title').textContent = `${label}: ${rows.length} voci, ${eur(total)}`;
+  $('x-table').innerHTML = `<thead><tr><th>${label}</th><th style="width:35%"><span class="hide-sm">Peso</span></th><th class="num">%</th><th class="num">€</th><th class="hide-sm">Viene soprattutto da</th></tr></thead><tbody>` + rows.map(x =>
+    `<tr><td class="name"><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</td><td><div class="wbar" style="width:${(x.v / max * 100).toFixed(2)}%;height:12px"></div></td>
+      <td class="num"><b>${pct(x.v / total, 2, false)}</b></td><td class="num">${num(x.v)}</td>
+      <td class="small muted hide-sm">${Object.entries(x.by).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s, v]) => `${esc(s.replace('BIT:', ''))} ${pct(v / x.v, 0, false)}`).join(' · ')}</td></tr>`).join('') + '</tbody>';
+  if (dim === 'country') {
+    const m = rows.filter(x => x.key !== 'ND');
+    plot('x-map', [{type: 'choropleth', locationmode: 'ISO-3', locations: m.map(x => x.key), z: m.map(x => x.v / total), text: m.map(x => `${x.name}<br>${pct(x.v / total, 2, false)} · ${eur(x.v)}`),
+      hovertemplate: '%{text}<extra></extra>', colorscale: [[0, C.dmid], [1, C.s[0]]], zmin: 0, marker: {line: {color: C.panel, width: 0.5}}, colorbar: {tickformat: '.0%', thickness: 10, len: 0.7, outlinewidth: 0}}],
+      {margin: {l: 0, r: 0, t: 0, b: 0}, hovermode: 'closest', geo: {projection: {type: 'natural earth'}, bgcolor: 'rgba(0,0,0,0)', showframe: false, showcoastlines: false, showcountries: true, countrycolor: C.line, showland: true, landcolor: C.dmid, lataxis: {range: [-56, 80]}}});
+  }
+}
+async function renderCompanies(total) {
+  const q = new URLSearchParams({bonds: exFund() ? true : $('x-bonds').checked}); if (exFund()) q.set('asset', exFund());
+  if (exCos.key !== q.toString()) {
+    $('x-title').textContent = 'Carico tutte le società…'; $('x-table').innerHTML = '';
+    const rows = await api('/api/exposure/holdings?' + q); exCos = {key: q.toString(), rows};
+    if (dim !== 'company') return;
+  }
+  const f = $('x-find').value.trim().toLowerCase();
+  const name = r => EX.countries[r[2]].name;
+  const rows = exCos.rows.map((r, i) => [i + 1, r]).filter(([, r]) => !f || (r[0] + ' ' + name(r) + ' ' + r[3] + ' ' + r[1]).toLowerCase().includes(f));
+  const s = rows.reduce((a, [, r]) => a + r[4], 0);
+  $('x-title').textContent = `${nf(0).format(rows.length)} società${f ? ` trovate, ${pct(s / total, 2, false)} del totale` : `, ${eur(total)}`}`;
+  $('x-table').innerHTML = `<thead><tr><th class="num">#</th><th>Società</th><th>Paese</th><th class="hide-sm">Settore</th><th class="num">%</th><th class="num">€</th><th class="hide-sm">In</th></tr></thead><tbody>` + rows.slice(0, exLimit).map(([i, r]) =>
+    `<tr><td class="num muted">${i}</td><td class="name"><b>${esc(r[0])}</b><small>${esc(r[1])}</small></td><td>${esc(name(r))}</td><td class="hide-sm">${esc(r[3])}</td><td class="num"><b>${pct(r[4] / total, 3, false)}</b></td><td class="num">${num(r[4])}</td><td class="small muted hide-sm">${esc(r[5].map(x => x.replace('BIT:', '')).join(', '))}</td></tr>`).join('') + '</tbody>';
+  $('x-more').hidden = rows.length <= exLimit;
+}
+function renderSources() {
+  $('x-src').innerHTML = `<thead><tr><th>Titolo</th><th>Composizione</th><th class="num">Titoli dentro</th><th>Aggiornata</th><th></th></tr></thead><tbody>` + EX.assets.map(a =>
+    `<tr><td class="name"><b>${esc(a.name)}</b><small>${esc((a.symbol || '').replace('BIT:', ''))}</small></td><td><span class="tag">${METHOD[a.method]}</span> <span class="small muted">${esc(a.source)}</span></td>
+      <td class="num">${a.method === 'direct' || a.method === 'missing' ? '–' : nf(0).format(a.count)}</td><td>${fmtDate(a.date)}</td>
+      <td style="white-space:nowrap">${a.method === 'direct' ? '' : a.method === 'upload' ? `<button class="ghost danger" data-xdel="${a.id}">Togli il file</button>` : `<label class="btn up">Carica file<input type="file" accept=".csv,.xlsx,.xls" data-xup="${a.id}"></label>`}</td></tr>`).join('') + '</tbody>';
+  $('x-src').querySelectorAll('[data-xup]').forEach(i => i.onchange = async () => {
+    const f = new FormData(); f.append('file', i.files[0]);
+    try { const r = await api(`/api/assets/${i.dataset.xup}/composition`, {method: 'POST', body: f}); toast(`Composizione caricata: ${r.count} titoli`); loadExposure() } catch (e) { toast('Errore: ' + e.message); i.value = '' }
+  });
+  $('x-src').querySelectorAll('[data-xdel]').forEach(b => b.onclick = () => confirmBtn(b, async () => { await api(`/api/assets/${b.dataset.xdel}/composition`, {method: 'DELETE'}); loadExposure() }));
 }
 
 // ====================================================================== andamento
@@ -432,7 +505,7 @@ function resetTx() { $('tx-form').reset(); $('tx-id').value = ''; $('tx-date').v
 function kindChanged() { $('tx-price-l').firstChild.textContent = $('tx-kind').value === 'DIV' ? 'Importo €' : 'Prezzo' }
 async function afterChange() {
   await loadPortfolio(); await loadMov();
-  loaded.andamento = loaded.analisi = false; COMPONENTS = []; LAB = null; try { localStorage.removeItem(LAB_KEY) } catch {}
+  loaded.andamento = loaded.analisi = loaded.esposizione = false; COMPONENTS = []; LAB = null; try { localStorage.removeItem(LAB_KEY) } catch {}
   loaded.simulazioni = false;
 }
 let editingAsset = null;
@@ -440,7 +513,7 @@ async function openAsset(a) {
   editingAsset = a || null;
   $('asset-title').textContent = a ? 'Modifica titolo' : 'Nuovo titolo';
   const f = {name: 'name', isin: 'isin', symbol: 'symbol', proxy: 'proxy_symbol', source: 'price_source', mult: 'price_mult', mprice: 'manual_price',
-             accrued: 'accrued', class: 'asset_class', area: 'area', region: 'region', instr: 'instrument', cur: 'currency', notes: 'notes'};
+             accrued: 'accrued', class: 'asset_class', area: 'area', region: 'region', instr: 'instrument', cur: 'currency', notes: 'notes', repl: 'replication'};
   const d = a || {price_source: 'yahoo', price_mult: 1, asset_class: 'Azionario', area: 'Sviluppati', instrument: 'ETF', currency: 'EUR', accrued: 0};
   Object.entries(f).forEach(([k, v]) => $('af-' + k).value = d[v] ?? '');
   $('af-mult').value = String(d.price_mult ?? 1);
@@ -476,10 +549,13 @@ async function boot() {
   window.addEventListener('hashchange', route);
   await loadPortfolio();
   route();
-  setInterval(() => { if ($('auto').checked && !document.hidden) loadPortfolio() }, 60000);
+  setInterval(() => { if ($('auto').checked && !document.hidden) { loadPortfolio(); if (location.hash === '#esposizione') loadExposure() } }, 60000);
 
   $('refresh').onclick = async () => { $('updated').textContent = 'Aggiornamento…'; await loadPortfolio(true); toast('Prezzi aggiornati') };
   $('b-go').onclick = loadBacktest;
+  $('x-fund').onchange = $('x-bonds').onchange = () => { exLimit = 200; renderExposure() };
+  $('x-find').oninput = () => { exLimit = 200; renderExposure() };
+  $('x-more').onclick = () => { exLimit += 200; renderExposure() };
   $('b-log').onchange = () => lastBT && renderBacktest(lastBT);
   $('b-benchs').onchange = loadBacktest;
   $('lab-go').onclick = runLab;
@@ -522,7 +598,7 @@ async function boot() {
       proxy_symbol: $('af-proxy').value.replace(/\s/g, '').toUpperCase(), price_source: $('af-source').value, price_mult: +$('af-mult').value,
       manual_price: $('af-mprice').value === '' ? null : +$('af-mprice').value, accrued: +$('af-accrued').value || 0,
       asset_class: $('af-class').value, area: $('af-area').value, region: $('af-region').value, instrument: $('af-instr').value,
-      currency: $('af-cur').value || 'EUR', notes: $('af-notes').value};
+      currency: $('af-cur').value || 'EUR', notes: $('af-notes').value, replication: $('af-repl').value};
     try {
       await api('/api/assets' + (editingAsset ? '/' + editingAsset.id : ''), {method: editingAsset ? 'PUT' : 'POST', body});
       $('dlg-asset').close(); toast('Titolo salvato'); afterChange();

@@ -22,6 +22,7 @@
     <span class="brand">Portafoglio</span>
     <nav id="nav">
       <a href="#dashboard">Riepilogo</a>
+      <a href="#esposizione">Esposizione</a>
       <a href="#andamento">Andamento</a>
       <a href="#analisi">Analisi e benchmark</a>
       <a href="#simulazioni">Simulazioni</a>
@@ -65,6 +66,30 @@
     <div class="card"><h3>Per area</h3><div class="hbars" id="al-area"></div></div>
     <div class="card"><h3>Per regione</h3><div class="hbars" id="al-region"></div></div>
     <div class="card"><h3>Per classe e strumento</h3><div class="hbars" id="al-class"></div><div class="hbars" id="al-instr" style="margin-top:10px"></div></div>
+  </div>
+</section>
+
+<!-- ============================================================ ESPOSIZIONE -->
+<section class="view" id="v-esposizione">
+  <h2>Dove sei investito davvero</h2>
+  <div class="controls">
+    <div class="chips" id="x-dim" role="group" aria-label="Raggruppa per"></div>
+    <label>Titoli considerati<select id="x-fund"></select></label>
+    <label id="x-bond-l" style="display:flex;gap:6px;align-items:center;font-size:14px;color:var(--ink);min-height:40px"><input type="checkbox" id="x-bonds" checked style="min-height:auto"> Includi obbligazioni</label>
+    <label id="x-find-l" hidden>Cerca<input id="x-find" placeholder="società, paese, settore"></label>
+  </div>
+  <div id="x-warn"></div>
+  <div class="card" id="x-map-card" style="margin-bottom:16px"><div class="plot" id="x-map"></div></div>
+  <div class="card" style="margin-bottom:16px">
+    <h3 id="x-title"></h3>
+    <div class="scroll"><table id="x-table"></table></div>
+    <button id="x-more" style="margin-top:10px" hidden>Mostra altre 200</button>
+  </div>
+  <h2>Da dove vengono i dati</h2>
+  <div class="card">
+    <div class="scroll"><table id="x-src"></table></div>
+    <p class="note"><b>Reale</b>: tutti i titoli in portafoglio, dal file giornaliero dell'emittente. <b>Indice</b>: per gli ETF sintetici, la composizione dell'indice che pagano, non il collaterale. <b>Stima da indice</b>: ETF fisico di cui non c'è il file; si usa l'indice replicato. Per avere quella reale scarica dal sito dell'emittente il file delle partecipazioni (iShares: scheda del fondo, "Partecipazioni", CSV) e caricalo qui.</p>
+    <p class="note">Le composizioni si aggiornano una volta al giorno, come le pubblicano gli emittenti; i valori in € seguono i prezzi live. Il paese è quello indicato dall'emittente. Liquidità e derivati dei fondi sono esclusi. Gli indici arrivano da ETF fisici Xtrackers su MSCI World e MSCI Emerging Markets; quelli regionali sono ricavati da quest'ultimo.</p>
   </div>
 </section>
 
@@ -268,6 +293,7 @@
       <label>Regione<input id="af-region" placeholder="Europa"></label>
       <label>Strumento<input id="af-instr" placeholder="ETF"></label>
       <label>Valuta<input id="af-cur" value="EUR"></label>
+      <label>Replica (ETF)<select id="af-repl"><option value="">automatica</option><option value="physical">fisica</option><option value="synthetic">sintetica</option></select></label>
       <label>Note<input id="af-notes"></label>
     </div>
     <div id="af-mprices"></div>
