@@ -3,10 +3,10 @@
 App web per tracciare un portafoglio di ETF, azioni e obbligazioni, confrontarlo con i benchmark e fare simulazioni.
 
 - **Riepilogo**: valore di mercato con prezzi Yahoo Finance (circa 15 minuti di ritardo, aggiornamento automatico ogni 60 s), guadagno o perdita, variazione del giorno, rateo, allocazione per area, regione e classe.
-- **Strategia** (nel Riepilogo): pesi desiderati per regione, scarto da quelli attuali e correzione in € e quote. Le obbligazioni tenute a scadenza possono avere un prezzo fisso.
+- **Strategia** (nel Riepilogo): pesi desiderati per regione, scarto da quelli attuali e correzione in € e quote. Se ne possono salvare più versioni, anche copiandole, e confrontarle nel backtest. Le obbligazioni tenute a scadenza possono avere un prezzo fisso.
 - **Esposizione**: composizione reale del portafoglio per paese, regione, area, settore e singola società, con o senza obbligazioni. Xtrackers: file giornaliero dell'emittente; ETF sintetici: indice; altri: file caricato a mano o stima dall'indice.
 - **Andamento**: andamento reale ricostruito dai movimenti; periodi 1M, 3M, 6M, YTD, 1 anno, 3 anni, tutto o date a scelta; TWR, guadagno in €, drawdown, contributo di ogni titolo, riepilogo mensile e annuale, confronto con un benchmark.
-- **Analisi e benchmark**: backtest dei pesi attuali con o senza ribilanciamento, contro benchmark predefiniti o un simbolo a scelta; CAGR, volatilità, Sharpe, Sortino, max drawdown, beta, tracking error, rendimenti annuali, finestra mobile a 1 anno, scenari di stress storici, matrice di correlazione.
+- **Analisi e benchmark**: backtest dei pesi attuali con o senza ribilanciamento, contro benchmark predefiniti o un simbolo a scelta; CAGR, volatilità, Sharpe, Sortino, max drawdown, beta, tracking error, rendimenti annuali, finestre mobili da 1 a 20 anni con una partenza ogni mese, griglia anno di entrata per anno di uscita, scenari di stress storici, matrice di correlazione.
 - **Simulazioni**: laboratorio per cambiare i pesi e confrontare con l'allocazione attuale; Monte Carlo (bootstrap dei mesi storici o parametrico) con versamenti mensili e inflazione.
 - **Titoli e movimenti**: aggiungi, modifica o elimina titoli e movimenti (acquisti, vendite, dividendi e cedole), caricamento dei file del broker, prezzi manuali per le obbligazioni, backup e ripristino in JSON, esportazione CSV.
 
@@ -60,5 +60,5 @@ I messaggi dei commit seguono la convenzione di semantic-release (Conventional C
 ## Note
 
 - Le obbligazioni (es. BTP) non hanno quotazioni su Yahoo: hanno il prezzo manuale (in % del nominale) e un ETF proxy (predefinito `IITB.MI`) per il backtest.
-- Per gli ETF nati da poco, lo storico del backtest si allunga con una catena di proxy (automatica per regione, oppure indicata a mano nel campo "Proxy storico extra", es. `EIMI.MI`).
+- Per gli ETF nati da poco, lo storico del backtest si allunga con una catena di proxy (automatica per regione, oppure indicata a mano nel campo "Proxy storico extra", es. `EIMI.MI`). Prima del 2008 circa si usano fondi USA sugli stessi mercati convertiti in euro (fino al 1996 per un portafoglio con tutte le regioni), un MSCI World con dividendi stimati all'1,5% annuo e, per i titoli di Stato, un indice calcolato dai rendimenti a 10 anni (FRED). I salti di prezzo che il mercato di riferimento non conferma vengono corretti e contati nella pagina.
 - I dati di Yahoo Finance sono gratuiti e non ufficiali: vanno bene per l'analisi personale, non per operare.
