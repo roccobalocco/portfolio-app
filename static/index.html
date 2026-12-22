@@ -58,9 +58,15 @@
   </div>
   <div class="card" style="margin-bottom:16px">
     <h3>Strategia: pesi desiderati</h3>
+    <div class="controls">
+      <label>Desiderata<select id="st-pick"></select></label>
+      <label>Nome<input id="st-name" maxlength="40"></label>
+      <button id="st-copy">Crea una copia</button>
+      <button id="st-del" class="danger">Elimina</button>
+    </div>
     <div class="scroll"><table id="st-table"></table></div>
-    <div class="controls" style="margin:10px 0 0"><button id="st-save" class="primary">Salva i pesi</button><span class="small" id="st-sum" aria-live="polite"></span></div>
-    <p class="note">I pesi sono per regione: due ETF della stessa regione contano insieme. Lascia vuoto ciò che è fuori dalla strategia (es. i BTP): non entra nel calcolo. La correzione è quanto comprare (+) o vendere (−) per arrivare al peso desiderato con il capitale attuale; con due ETF la quantità è quella da fare su uno solo dei due.</p>
+    <div class="controls" style="margin:10px 0 0"><button id="st-save" class="primary">Salva</button><span class="small" id="st-sum" aria-live="polite"></span></div>
+    <p class="note">I pesi sono per regione: due ETF della stessa regione contano insieme. Lascia vuoto ciò che è fuori dalla strategia (es. i BTP): non entra nel calcolo. La correzione è quanto comprare (+) o vendere (−) per arrivare al peso desiderato con il capitale attuale; con due ETF la quantità è quella da fare su uno solo dei due. Ogni desiderata, copie comprese, si può confrontare in "Analisi e benchmark".</p>
   </div>
   <div class="grid g3">
     <div class="card"><h3>Per area</h3><div class="hbars" id="al-area"></div></div>
@@ -140,6 +146,7 @@
     <label>Benchmark personalizzato (simbolo Yahoo)<input id="b-custom" placeholder="es. VWCE.DE"></label>
     <button id="b-go" class="primary">Calcola</button>
   </div>
+  <div class="checks" id="b-strats" style="margin-bottom:6px"></div>
   <div class="checks" id="b-benchs" style="margin-bottom:12px"></div>
   <div id="b-warn"></div>
   <div class="card" style="margin-bottom:16px">
@@ -157,15 +164,31 @@
   <div class="grid g2">
     <div class="card"><h3>Drawdown (perdita dal massimo precedente)</h3><div class="plot" id="b-dd"></div></div>
     <div class="card"><h3>Rendimenti per anno solare</h3><div class="plot" id="b-years"></div></div>
-    <div class="card"><h3>Rendimento a 1 anno, finestra mobile</h3><div class="plot" id="b-roll"></div></div>
     <div class="card"><h3>Scenari storici di stress</h3><div class="scroll"><table id="b-scen"></table></div></div>
+  </div>
+  <h2 style="margin-top:28px">E se fossi partito in un altro momento?</h2>
+  <div class="controls">
+    <label>Durata dell'investimento<select id="r-h"></select></label>
+    <label>Portafoglio nella griglia<select id="r-p"></select></label>
+  </div>
+  <div class="card" style="margin-bottom:16px">
+    <h3 id="r-title"></h3>
+    <div class="plot" id="r-plot"></div>
+    <div class="scroll"><table id="r-table"></table></div>
+    <p class="note">Una finestra parte ogni mese dello storico, quindi il risultato non dipende dal giorno di partenza scelto. Le finestre si sovrappongono: 200 partenze non sono 200 prove indipendenti, soprattutto sulle durate lunghe.</p>
+  </div>
+  <div class="card" style="margin-bottom:16px">
+    <h3 id="r-grid-title"></h3>
+    <div class="plot tall" id="r-grid"></div>
+    <p class="note">Ogni casella è il rendimento medio annuo entrando all'inizio dell'anno in basso e uscendo alla fine dell'anno a sinistra.</p>
   </div>
   <div class="card" style="margin-top:16px">
     <h3>Correlazione tra i titoli (rendimenti mensili)</h3>
     <div class="plot tall" id="b-corr"></div>
     <p class="note" id="b-corr-note"></p>
   </div>
-  <p class="note">Il backtest usa i pesi attuali e i prezzi rettificati per i dividendi. Quando un titolo non ha storico abbastanza lungo, l'app usa l'alternativa più vicina: per i BTP un BTP ordinario con scadenza simile e poi l'ETF IITB, per gli ETF un ETF di lunga data della stessa regione (l'elenco è sopra il grafico). Per le obbligazioni il rendimento include la cedola maturata. Prima della quotazione i risultati sono quindi approssimati.</p>
+  <p class="note">Le desiderate usano i titoli che hai oggi: se in una regione ne hai più di uno, il peso si divide in proporzione al loro valore attuale. Non contengono le obbligazioni lasciate fuori, quindi il confronto alla pari è con "Attuale senza obbligazioni".</p>
+  <p class="note">Il backtest usa i pesi attuali e i prezzi rettificati per i dividendi. Quando un titolo non ha storico abbastanza lungo, l'app usa l'alternativa più vicina: per i BTP un BTP ordinario con scadenza simile e poi l'ETF IITB, per gli ETF un ETF di lunga data della stessa regione (l'elenco è sopra il grafico). Ancora prima usa fondi USA sugli stessi mercati convertiti in euro (marco tedesco prima del 1999), l'indice MSCI World con dividendi stimati e, per i titoli di Stato, un indice calcolato dai rendimenti a 10 anni. Per le obbligazioni il rendimento include la cedola maturata. Prima della quotazione i risultati sono quindi approssimati.</p>
 </section>
 
 <!-- ============================================================ SIMULAZIONI -->

@@ -49,13 +49,18 @@ function readColors() {
        s: [1, 2, 3, 4, 5, 6, 7, 8].map(i => cssColor('--s' + i))};
 }
 // colour follows the entity: Attuale = 1, Laboratorio = 2, benchmark i = 3+i, custom = grey
-let BENCH = [];
+let BENCH = [], STRATS = [];
+const CUR = 'Attuale', CUR_EQ = 'Attuale senza obbligazioni';
+const DASH = ['solid', 'dash', 'dot', 'dashdot', 'longdash', 'longdashdot'], FILL = ['', '/', '.', 'x', '-', '+'], SVG_DASH = ['', '5 3', '2 2', '5 2 1 2', '8 2', '8 2 2 2'];
+// hue = family (mine, desired, benchmarks), line style = variant inside the family
+function variant(name) { return name === CUR_EQ ? 1 : Math.max(0, STRATS.findIndex(s => s.name === name)) }
 function colorFor(name) {
-  if (name === 'Attuale') return C.s[0];
-  if (name === 'Laboratorio') return C.s[1];
+  if (name === CUR || name === CUR_EQ) return C.s[0];
+  if (name === 'Laboratorio' || STRATS.some(s => s.name === name)) return C.s[1];
   const i = BENCH.findIndex(b => b.name === name);
   return i >= 0 && i < 6 ? C.s[2 + i] : C.other;
 }
+const swatch = name => `<svg width="24" height="10" aria-hidden="true" style="vertical-align:0;margin-right:6px"><line x1="0" x2="24" y1="5" y2="5" stroke="${colorFor(name)}" stroke-width="3" stroke-dasharray="${SVG_DASH[variant(name)]}"/></svg>`;
 const baseLayout = (extra = {}) => ({
   paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
   font: {family: 'Manrope, system-ui, sans-serif', color: C.ink, size: 12},
@@ -116,8 +121,15 @@ function renderDashboard() {
   bars('al-instr', PF.allocation.instrument);
 }
 // ---- strategy: desired weight by region against the current one
-let TARGETS = {}, stDirty = false;
+let TARGETS = {}, stCur = 0, stDirty = false;
+function useStrategy(i) { stCur = Math.max(0, Math.min(i, STRATS.length - 1)); TARGETS = STRATS[stCur]?.targets || {}; stDirty = false; $('st-name').value = STRATS[stCur]?.name || 'Desiderata' }
+async function saveStrategies(list, i, msg) {
+  try { STRATS = await api('/api/strategies', {method: 'PUT', body: list}); useStrategy(i); renderStrategy(); initBenchChecks(); loaded.analisi = false; toast(msg) }
+  catch (e) { toast('Errore: ' + e.message) }
+}
 function renderStrategy() {
+  $('st-pick').innerHTML = STRATS.map((s, i) => `<option value="${i}">${esc(s.name)}</option>`).join('') || '<option value="0">nessuna salvata</option>'; $('st-pick').value = stCur;
+  $('st-copy').disabled = $('st-del').disabled = !STRATS.length;
   const g = {};
   Object.keys(TARGETS).forEach(k => g[k] = {v: 0, items: []});
   PF.positions.filter(p => p.qty > 0).forEach(p => { const k = p.region || 'n/d'; (g[k] = g[k] || {v: 0, items: []}).v += p.value; g[k].items.push(p) });
@@ -133,10 +145,17 @@ function renderStrategy() {
   const inputs = [...$('st-table').querySelectorAll('[data-target]')];
   const sum = () => { const s = inputs.reduce((a, i) => a + (+i.value || 0), 0); $('st-sum').innerHTML = `Totale: <b class="${Math.abs(s - 100) > 0.05 ? 'neg' : ''}">${num(s)}%</b>` };
   inputs.forEach(i => i.oninput = () => { stDirty = true; sum() }); sum();
-  $('st-save').onclick = async () => {
-    const t = {}; inputs.forEach(i => { if (i.value !== '') t[i.dataset.target] = +i.value });
-    try { TARGETS = await api('/api/targets', {method: 'PUT', body: t}); stDirty = false; renderStrategy(); toast('Pesi salvati') } catch (e) { toast('Errore: ' + e.message) }
+  const read = () => { const t = {}; inputs.forEach(i => { if (i.value !== '') t[i.dataset.target] = +i.value }); return t };
+  $('st-name').oninput = () => { stDirty = true };
+  $('st-pick').onchange = () => { if (stDirty) toast('Modifiche non salvate scartate'); useStrategy(+$('st-pick').value); renderStrategy() };
+  $('st-save').onclick = () => { const l = [...STRATS]; l[stCur] = {name: $('st-name').value, targets: read()}; saveStrategies(l, stCur, 'Desiderata salvata') };
+  // the copy takes the weights on screen, so unsaved changes become a new version and the original stays as it was
+  $('st-copy').onclick = () => {
+    const base = (STRATS[stCur].name + ' (copia').slice(0, 35); let n = 1, name;
+    do { name = base + (n > 1 ? ' ' + n : '') + ')'; n++ } while (STRATS.some(s => s.name.toLowerCase() === name.toLowerCase()));
+    saveStrategies([...STRATS, {name, targets: read()}], STRATS.length, 'Copia creata');
   };
+  $('st-del').onclick = () => confirmBtn($('st-del'), () => saveStrategies(STRATS.filter((_, i) => i !== stCur), 0, 'Desiderata eliminata'));
 }
 const POS_COLS = [
   ['name', 'Titolo'], ['qty', 'Quantità', 1], ['avg_price', 'P.zo medio', 1], ['last', 'Prezzo', 1],
@@ -328,21 +347,40 @@ function heatCell(v, title, bold) {
 // ====================================================================== analisi
 let COMPONENTS = [], lastBT = null;
 function initBenchChecks() {
-  const pre = ['world', '6040'];
-  $('b-benchs').innerHTML = BENCH.map((b, i) => `<label><input type="checkbox" value="${esc(b.id)}" ${pre.includes(b.id) ? 'checked' : ''}><span class="sw" style="background:${colorFor(b.name)}"></span>${esc(b.name)}</label>`).join('');
+  const off = new Set(), was = new Set();  // keep the choices already made; new entries start selected
+  document.querySelectorAll('#b-strats input, #b-benchs input').forEach(i => { was.add(i.value); if (!i.checked) off.add(i.value) });
+  const box = (value, name, on) => `<label><input type="checkbox" value="${esc(value)}" ${(was.has(value) ? !off.has(value) : on) ? 'checked' : ''}>${swatch(name)}${esc(name)}</label>`;
+  const bonds = (PF?.positions || []).some(p => p.qty > 0 && p.asset_class === 'Obbligazionario');
+  $('b-strats').innerHTML = (bonds ? box('eq', CUR_EQ, true) : '') + STRATS.map(s => box('s:' + s.name, s.name, true)).join('');
+  $('b-benchs').innerHTML = BENCH.map(b => box(b.id, b.name, ['world', '6040'].includes(b.id))).join('');
   $('p-bench').innerHTML = '<option value="">nessuno</option>' + ['IWDA.AS', 'VWCE.DE', 'EIMI.MI', 'CSSPX.MI', 'XGLE.DE', 'IITB.MI'].map(s => `<option>${s}</option>`).join('');
+}
+// regions -> today's assets of that region, each with its share of the region
+function strategyPortfolio(s, warn) {
+  const region = {}; PF.positions.forEach(p => region[p.id] = p.region || 'n/d');
+  const comps = [];
+  Object.entries(s.targets).filter(([, w]) => w > 0).forEach(([k, w]) => {
+    const mine = COMPONENTS.filter(c => region[c.asset_id] === k), tot = mine.reduce((a, c) => a + c.weight, 0);
+    if (!mine.length) warn.push(`${s.name}: non hai titoli in "${k}" (${num(w)}%), quota ripartita sul resto`);
+    mine.forEach(c => comps.push({chain: c.chain, label: c.label, weight: w * c.weight / tot}));
+  });
+  return {name: s.name, components: comps};
 }
 async function loadBacktest() {
   const v = $('v-analisi'); busy(v, true); $('b-warn').innerHTML = '';
   try {
     COMPONENTS = await api('/api/components');
     const ports = [{name: 'Attuale', components: COMPONENTS.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))}];
+    const warn = [], mine = [...$('b-strats').querySelectorAll('input:checked')].map(i => i.value);
+    if (mine.includes('eq')) ports.push({name: CUR_EQ, components: COMPONENTS.filter(c => c.class !== 'Obbligazionario').map(c => ({chain: c.chain, weight: c.weight, label: c.label}))});
+    STRATS.filter(s => mine.includes('s:' + s.name)).forEach(s => { const p = strategyPortfolio(s, warn); if (p.components.length) ports.push(p) });
     const sel = [...$('b-benchs').querySelectorAll('input:checked')].map(i => i.value);
     BENCH.filter(b => sel.includes(b.id)).forEach(b => ports.push({name: b.name, components: b.components, is_benchmark: true}));
     const cust = $('b-custom').value.trim().toUpperCase();
     if (cust) ports.push({name: cust, components: [{chain: [cust], weight: 1}], is_benchmark: true});
     const r = await api('/api/backtest', {method: 'POST', body: {portfolios: ports, start: $('b-start').value || null, end: $('b-end').value || null, rebalance: $('b-reb').value, rf: (+$('b-rf').value || 0) / 100}});
     if (r.error) throw new Error(r.error);
+    r.warnings = [...warn, ...(r.warnings || [])];
     lastBT = r; renderBacktest(r);
     api('/api/correlation' + ($('b-start').value ? '?start=' + $('b-start').value : '')).then(renderCorr).catch(() => {});
   } catch (e) { $('b-warn').innerHTML = `<div class="warn err">${esc(e.message)}</div>` } finally { busy(v, false) }
@@ -354,16 +392,20 @@ function proxyNote(r) {
     <div class="scroll"><table><thead><tr><th>Titolo</th><th>Proxy usato</th><th>Dal</th><th>Al</th></tr></thead><tbody>${px.map(x =>
       `<tr><td class="name"><b>${esc(x.asset)}</b></td><td>${esc(x.proxy)}</td><td>${fmtDate(x.from)}</td><td>${fmtDate(x.to)}</td></tr>`).join('')}</tbody></table></div></details>`;
 }
+function histNote(r) {
+  const n = Object.keys(r.repairs || {}).length;
+  return `<p class="note" style="margin:0 0 10px">Storico comune dal ${fmtDate(r.limit.date)}: il limite è ${esc(r.limit.label)}.${n ? ` Corretti salti di prezzo falsi di Yahoo in ${n} titoli (${Object.entries(r.repairs).map(([k, v]) => `${esc(k)}: ${v}`).join(', ')}).` : ''}</p>`;
+}
 function renderBacktest(r) {
-  $('b-warn').innerHTML = (r.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join('') + proxyNote(r);
+  $('b-warn').innerHTML = (r.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join('') + proxyNote(r) + histNote(r);
   const log = $('b-log').checked;
   const lines = (key, fmt, scale = 1) => r.results.map(s => ({x: s.dates, y: s[key].map(v => v == null ? null : v * scale), name: s.name, type: 'scatter', mode: 'lines',
-    line: {color: colorFor(s.name), width: s.name === 'Attuale' ? 2.5 : 2}, hovertemplate: fmt}));
+    line: {color: colorFor(s.name), dash: DASH[variant(s.name)], width: s.name === CUR ? 2.5 : 2}, hovertemplate: fmt}));
   plot('b-growth', lines('index', '%{y:,.0f} €', 10000), {yaxis: {type: log ? 'log' : 'linear', gridcolor: C.line, tickformat: ',.0f'}});
   plot('b-dd', lines('drawdown', '%{y:.1%}'), {yaxis: {gridcolor: C.line, tickformat: '.0%', zerolinecolor: C.muted}});
-  plot('b-roll', lines('rolling_1y', '%{y:+.1%}'), {yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}});
+  renderRolling(r);
   plot('b-years', r.results.map(s => ({x: s.yearly.map(y => String(y.year)), y: s.yearly.map(y => y.return), name: s.name, type: 'bar',
-    marker: {color: colorFor(s.name), line: {color: C.panel, width: 1}}, hovertemplate: '%{y:+.1%}'})),
+    marker: {color: colorFor(s.name), pattern: {shape: FILL[variant(s.name)], size: 5, solidity: 0.45}, line: {color: C.panel, width: 1}}, hovertemplate: '%{y:+.1%}'})),
     {barmode: 'group', bargap: 0.25, bargroupgap: 0.08, yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}, xaxis: {type: 'category', gridcolor: 'rgba(0,0,0,0)'}});
   const M = [['Rendimento totale', 'total', pct], ['CAGR', 'cagr', pct], ['Volatilità annua', 'vol', v => pct(v, 1, false)],
     ['Sharpe', 'sharpe', v => num(v)], ['Sortino', 'sortino', v => num(v)], ['Max drawdown', 'max_dd', pct],
@@ -373,13 +415,39 @@ function renderBacktest(r) {
     ['Beta', 'beta', v => num(v)], ['Correlazione', 'corr', v => num(v)], ['Tracking error', 'tracking_error', v => pct(v, 1, false)],
     ['Extra rendimento annuo', 'excess_cagr', pct], ['Information ratio', 'info_ratio', v => num(v)]];
   const signed = new Set(['total', 'cagr', 'max_dd', 'best_month', 'worst_month', 'best_year', 'worst_year', 'excess_cagr']);
-  $('b-metrics').innerHTML = `<thead><tr><th>Metrica</th>${r.results.map(s => `<th class="num"><span class="sw" style="background:${colorFor(s.name)}"></span>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
+  $('b-metrics').innerHTML = `<thead><tr><th>Metrica</th>${r.results.map(s => `<th class="num">${swatch(s.name)}${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
     M.map(([l, k, f]) => `<tr><td>${esc(l)}</td>${r.results.map(s => `<td class="num ${signed.has(k) ? sgn(s.metrics[k]) : ''}">${esc(s.metrics[k] == null ? '–' : f(s.metrics[k]))}</td>`).join('')}</tr>`).join('') + '</tbody>';
   const vs = r.results.find(s => s.vs)?.vs;
   $('b-note').textContent = `Periodo ${fmtDate(r.start)} – ${fmtDate(r.end)}. ` + (vs ? `Beta, correlazione, tracking error ed extra rendimento sono calcolati rispetto a ${vs}, su rendimenti settimanali.` : 'Seleziona un benchmark per avere beta e correlazione.');
   const sc = r.results[0].scenarios;
   $('b-scen').innerHTML = `<thead><tr><th>Scenario</th>${r.results.map(s => `<th class="num">${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
     sc.map((x, i) => `<tr><td><b>${esc(x.name)}</b><br><small class="muted">${fmtDate(x.from)} – ${fmtDate(x.to)}</small></td>${r.results.map(s => { const v = s.scenarios[i].return; return `<td class="num ${sgn(v)}">${v == null ? 'n.d.' : pct(v, 1)}</td>` }).join('')}</tr>`).join('') + '</tbody>';
+}
+const years = h => h === '1' ? '1 anno' : h + ' anni';
+function renderRolling(r) {
+  const hs = Object.keys(r.results[0].rolling).sort((a, b) => a - b), old = $('r-h').value, oldP = $('r-p').value;
+  $('r-h').innerHTML = hs.map(h => `<option value="${h}">${years(h)}</option>`).join(''); $('r-h').value = hs.includes(old) ? old : hs.includes('10') ? '10' : hs.at(-1);
+  $('r-p').innerHTML = r.results.map(s => `<option>${esc(s.name)}</option>`).join(''); $('r-p').value = r.results.some(s => s.name === oldP) ? oldP : r.results[0].name;
+  $('r-h').onchange = $('r-p').onchange = () => drawRolling(r); drawRolling(r);
+}
+function drawRolling(r) {
+  const h = $('r-h').value, rows = r.results.filter(s => s.rolling[h]);
+  if (!rows.length) { $('r-title').textContent = 'Storico troppo corto per le finestre mobili'; return }
+  $('r-title').textContent = `Rendimento medio annuo tenendo l'investimento ${years(h)}: ${rows[0].rolling[h].n} partenze`;
+  const end = d => localISO(new Date(+d.slice(0, 4) - h, +d.slice(5, 7) - 1, 1));
+  plot('r-plot', rows.map(s => ({x: s.rolling[h].dates.map(end), y: s.rolling[h].cagr, name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), dash: DASH[variant(s.name)], width: s.name === CUR ? 2.5 : 2}, hovertemplate: '%{y:+.1%}'})),
+    {xaxis: {title: {text: 'mese di partenza', font: {size: 12, color: C.muted}}, gridcolor: C.line, linecolor: C.line}, yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}, legend: {orientation: 'h', y: -0.25, font: {size: 12}}});
+  const vs = r.results.find(s => s.vs)?.vs, p = v => `<td class="num ${sgn(v)}">${pct(v, 1)}</td>`;
+  $('r-table').innerHTML = `<thead><tr><th>Portafoglio</th><th class="num">Peggiore</th><th>partendo da</th><th class="num">10% peggiori sotto</th><th class="num">Mediana</th><th class="num">10% migliori sopra</th><th class="num">Migliore</th><th class="num">Partenze in perdita</th><th class="num">${vs ? 'Batte ' + esc(vs) : ''}</th></tr></thead><tbody>` +
+    rows.map(s => { const x = s.rolling[h]; return `<tr><td style="white-space:nowrap">${swatch(s.name)}${esc(s.name)}</td>${p(x.min)}<td>${x.worst_start.slice(5, 7)}/${x.worst_start.slice(0, 4)}</td>${p(x.p10)}${p(x.median)}${p(x.p90)}${p(x.max)}<td class="num">${pct(x.loss, 0, false)}</td><td class="num">${x.beats == null ? '' : pct(x.beats, 0, false) + ' delle volte'}</td></tr>` }).join('') + '</tbody>';
+  // start year x end year, from the calendar-year returns
+  const s = r.results.find(x => x.name === $('r-p').value), Y = s.yearly.filter(y => String(y.year) !== r.start.slice(0, 4) || r.start.slice(5) < '01-10');
+  const z = Y.map((_, e) => Y.map((_, b) => b > e ? null : Math.pow(Y.slice(b, e + 1).reduce((a, y) => a * (1 + y.return), 1), 1 / (e - b + 1)) - 1));
+  $('r-grid-title').textContent = `${s.name}: rendimento annuo per ogni anno di entrata e di uscita`;
+  plot('r-grid', [{type: 'heatmap', x: Y.map(y => String(y.year)), y: Y.map(y => String(y.year)), z, zmin: -0.2, zmid: 0, zmax: 0.2, xgap: 1, ygap: 1, hoverongaps: false,
+    colorscale: [[0, C.dneg], [0.5, C.dmid], [1, C.dpos]], text: z.map(q => q.map(v => v == null ? '' : num(v * 100, 0))), texttemplate: Y.length > 16 && innerWidth < 900 ? '' : '%{text}', textfont: {size: 10},
+    hovertemplate: 'dentro dal %{x}, fuori a fine %{y}: %{z:+.1%} annuo<extra></extra>', colorbar: {thickness: 10, outlinewidth: 0, tickformat: '+.0%'}}],
+    {hovermode: 'closest', xaxis: {type: 'category', title: {text: 'entrata', font: {size: 12, color: C.muted}}, gridcolor: 'rgba(0,0,0,0)'}, yaxis: {type: 'category', title: {text: 'uscita', font: {size: 12, color: C.muted}}, gridcolor: 'rgba(0,0,0,0)'}, margin: {l: 60, r: 16, t: 8, b: 56}});
 }
 function renderCorr(c) {
   if (!c.matrix || !c.matrix.length) { $('b-corr-note').textContent = 'Storico comune insufficiente.'; return }
@@ -545,9 +613,10 @@ async function boot() {
   BENCH = await api('/api/benchmarks').catch(() => []);
   initBenchChecks(); initPerfControls();
   $('tx-date').value = localISO(); $('imp-date').value = localISO();
-  const cfg = await api('/api/settings').catch(() => ({})); $('imp-opening').value = cfg.opening_date || ''; TARGETS = cfg.targets || {};
+  const cfg = await api('/api/settings').catch(() => ({})); $('imp-opening').value = cfg.opening_date || ''; STRATS = cfg.strategies || []; useStrategy(0);
   window.addEventListener('hashchange', route);
   await loadPortfolio();
+  initBenchChecks();
   route();
   setInterval(() => { if ($('auto').checked && !document.hidden) { loadPortfolio(); if (location.hash === '#esposizione') loadExposure() } }, 60000);
 
@@ -557,7 +626,7 @@ async function boot() {
   $('x-find').oninput = () => { exLimit = 200; renderExposure() };
   $('x-more').onclick = () => { exLimit += 200; renderExposure() };
   $('b-log').onchange = () => lastBT && renderBacktest(lastBT);
-  $('b-benchs').onchange = loadBacktest;
+  $('b-benchs').onchange = $('b-strats').onchange = loadBacktest;
   $('lab-go').onclick = runLab;
   $('lab-reset').onclick = () => { resetLab(); renderLab(); runLab() };
   $('lab-norm').onclick = () => { const s = LAB.reduce((a, b) => a + (+b.w || 0), 0); if (s > 0) LAB.forEach(r => r.w = +((+r.w || 0) * 100 / s).toFixed(2)); saveLab(); renderLab() };
