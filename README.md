@@ -1,29 +1,60 @@
 # Portafoglio
 
-App web locale per tracciare un portafoglio di ETF, azioni e obbligazioni, confrontarlo con i benchmark e fare simulazioni.
+App web per tracciare un portafoglio di ETF, azioni e obbligazioni, confrontarlo con i benchmark e fare simulazioni.
 
 - **Riepilogo**: valore di mercato con prezzi Yahoo Finance (circa 15 minuti di ritardo, aggiornamento automatico ogni 60 s), guadagno o perdita, variazione del giorno, rateo, allocazione per area, regione e classe.
+- **Strategia** (nel Riepilogo): pesi desiderati per regione, scarto da quelli attuali e correzione in € e quote. Le obbligazioni tenute a scadenza possono avere un prezzo fisso.
 - **Andamento**: andamento reale ricostruito dai movimenti; periodi 1M, 3M, 6M, YTD, 1 anno, 3 anni, tutto o date a scelta; TWR, guadagno in €, drawdown, contributo di ogni titolo, riepilogo mensile e annuale, confronto con un benchmark.
 - **Analisi e benchmark**: backtest dei pesi attuali con o senza ribilanciamento, contro benchmark predefiniti o un simbolo a scelta; CAGR, volatilità, Sharpe, Sortino, max drawdown, beta, tracking error, rendimenti annuali, finestra mobile a 1 anno, scenari di stress storici, matrice di correlazione.
 - **Simulazioni**: laboratorio per cambiare i pesi e confrontare con l'allocazione attuale; Monte Carlo (bootstrap dei mesi storici o parametrico) con versamenti mensili e inflazione.
-- **Titoli e movimenti**: aggiungi, modifica o elimina titoli e movimenti (acquisti, vendite, dividendi e cedole), prezzi manuali per le obbligazioni, import dall'estratto conto del broker ("Portafoglio di sintesi"), backup e ripristino in JSON, esportazione CSV.
+- **Titoli e movimenti**: aggiungi, modifica o elimina titoli e movimenti (acquisti, vendite, dividendi e cedole), caricamento dei file del broker, prezzi manuali per le obbligazioni, backup e ripristino in JSON, esportazione CSV.
 
-## Avvio (Windows)
+## Avvio in locale (Windows)
 
 Doppio clic su `avvia.bat`, oppure:
 
 ```
-pip install -r requirements.txt
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8765
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
 
-e apri http://127.0.0.1:8765
+e apri http://127.0.0.1:8765. In locale non c'è login e l'app risponde solo a questo computer.
+
+## Caricare i movimenti
+
+In "Titoli e movimenti" trascina i file del broker (Excel, CSV o PDF con testo). L'app riconosce:
+
+- **ordini eseguiti** ("Monitor"): colonne Titolo, Segno, Quantità eseguita, Prezzo medio, Data. Gli ordini già presenti vengono saltati, quindi puoi caricare più file da 30 giorni anche se si sovrappongono;
+- **portafoglio** ("Portafoglio di sintesi"): da qui ricava il **saldo iniziale**, cioè le posizioni all'inizio dello storico (1° gennaio, modificabile), tolti gli ordini noti. Se poi aggiungi ordini più vecchi, il saldo si riduce da solo e il totale resta quello del broker.
+
+Prima di salvare c'è sempre un'anteprima. Ogni movimento si può anche inserire, modificare o eliminare a mano.
 
 ## Dati
 
-Tutti i dati (database SQLite, correzioni dei simboli in `data/symbols.json`, backup) stanno in `data/`, che è **escluso da git**. Il repository contiene solo il codice: nessun portafoglio, nessun dato personale, nessuna chiave.
+In locale tutto sta in `data/`, che è **escluso da git**. Il repository contiene solo il codice: nessun portafoglio, nessun dato personale, nessuna chiave. `.env.example` è un modello con valori finti; i valori veri vanno in `.env.firebase`, anch'esso escluso.
 
-Per riprendere i titoli: "Titoli e movimenti" → incolla l'estratto conto → Importa. I simboli Yahoo vengono riconosciuti dal ticker del broker o dall'ISIN; se serve, correggili nella scheda del titolo.
+## Versione online (gratuita)
+
+- **Firebase**, piano Spark: login con Google e archivio Firestore. Ogni utente ha un documento privato, protetto da `firestore.rules`.
+- **Render**, piano free: esegue il server Python. Dopo 15 minuti senza visite si spegne e al primo accesso impiega circa un minuto a ripartire.
+
+Il server non ha chiavi segrete: verifica il token di chi accede e usa quello stesso token per leggere Firestore. Entrano solo le email in `ALLOWED_EMAILS`.
+
+1. Nella console Firebase: attiva **Authentication → Google**, crea il database **Firestore** in modalità produzione e incolla `firestore.rules` nella scheda Regole.
+2. Copia `.env.example` in `.env.firebase` e inserisci i tuoi valori. Prova in locale con `avvia-firebase.bat`.
+3. Su Render: **New → Blueprint**, scegli il repository (legge `render.yaml`) e inserisci le variabili richieste.
+4. In Firebase, **Authentication → Impostazioni → Domini autorizzati**: aggiungi l'indirizzo `....onrender.com` (e `localhost`, se manca).
+5. Per portare online i dati locali: "Scarica backup" in locale, "Ripristina backup" online.
+
+## Sviluppo
+
+```
+.venv\Scripts\python -m pip install pytest
+.venv\Scripts\python -m pytest
+```
+
+I messaggi dei commit seguono la convenzione di semantic-release (Conventional Commits): `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`…
 
 ## Note
 
