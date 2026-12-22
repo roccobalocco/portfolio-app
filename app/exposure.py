@@ -1,0 +1,268 @@
+"""Look-through: what the portfolio really holds, by country, region, sector and company.
+
+Where the composition of each fund comes from, best first:
+1. upload    the issuer's holdings file loaded by the user
+2. real      the full daily holdings published by the issuer (Xtrackers / DWS)
+3. index     synthetic funds: the index they pay, not the collateral they hold
+4. estimate  physical funds without their own file: the composition of their index
+Index compositions come from physical ETFs on MSCI World and MSCI Emerging Markets. The regional emerging
+indices are subsets of the latter with the same free-float weights, so they are cut out of it."""
+import io
+import json
+import re
+import time
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+
+import httpx
+import openpyxl
+
+from . import analytics, countries, db, readers
+from .countries import UNKNOWN
+from .readers import norm, num
+
+DWS_URL = "https://etf.dws.com/etfdata/export/GBR/ENG/excel/product/constituent/{}/"
+TTL = 12 * 3600      # issuers publish once a day
+RETRY = 15 * 60      # after a failed download
+WORLD, EMERGING = "IE00BJ0KDQ92", "IE00BTJRMP35"   # Xtrackers MSCI World / MSCI Emerging Markets
+_failed = {}
+
+SECTORS = {
+    "Tecnologia": "Information Technology/Technology/Informatica/IT/Tecnologia",
+    "Finanza": "Financials/Finanza/Finanziari/Finanziario/Servizi finanziari",
+    "Industria": "Industrials/Industria/Industriali/Prodotti industriali",
+    "Salute": "Health Care/Healthcare/Salute/Sanità/Assistenza sanitaria/Settore sanitario",
+    "Consumi ciclici": "Consumer Discretionary/Consumi ciclici/Consumi discrezionali/Beni voluttuari",
+    "Consumi difensivi": "Consumer Staples/Consumi difensivi/Generi di largo consumo/Beni di prima necessità/Beni di consumo primari",
+    "Comunicazioni": "Communication Services/Communication/Comunicazione/Servizi di comunicazione/Comunicazioni",
+    "Materiali": "Materials/Materiali/Materie prime",
+    "Energia": "Energy/Energia/Energetici",
+    "Servizi pubblici": "Utilities/Servizi pubblici/Servizi di pubblica utilità/Imprese di servizi di pubblica utilità",
+    "Immobiliare": "Real Estate/Immobiliare/Immobili/Beni immobili",
+}
+_SECTOR = {norm(n): k for k, names in SECTORS.items() for n in names.split("/")}
+NO_SECTOR = "Non classificato"
+SKIP = re.compile(r"cash|future|forward|money market|derivat|fx|currency|liquid|contant|valut|swap|collateral", re.I)
+
+
+# ------------------------------------------------------------------ holdings files
+HEAD = {
+    "name": ["name", "nome", "issuername", "nomedellemittente", "descrizione", "denominazione"],
+    "isin": ["isin"],
+    "country": ["country", "location", "paese", "areageografica", "localita", "localizzazione", "posizione", "sede", "ubicazione", "countryofrisk"],
+    "currency": ["currency", "marketcurrency", "valuta", "valutadimercato"],
+    "type": ["typeofsecurity", "assetclass", "tipo", "classediattivita", "classediattivo", "assetclassi"],
+    "sector": ["industryclassification", "sector", "settore", "gicssector"],
+    "weight": ["weighting", "weight", "ponderazione", "peso", "pesopercentuale"],
+}
+
+
+def _rows(data):
+    if data[:2] == b"PK":
+        return [["" if c is None else c for c in r] for r in
+                openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True)]
+    if data[:4] == b"\xd0\xcf\x11\xe0":
+        return list(readers._xls(data))
+    import csv
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252", "replace")
+    best = []
+    for sep in ",;\t":
+        rows = list(csv.reader(text.splitlines(), delimiter=sep))
+        if any(_columns(r) for r in rows[:40]):
+            best = rows
+            break
+    return best
+
+
+def _columns(row):
+    names = [norm(c) for c in row]
+    col = {f: names.index(o) for f, opts in HEAD.items() for o in reversed(opts) if o in names}
+    return col if {"name", "country", "weight"} <= col.keys() else None
+
+
+def parse(data):
+    """-> [[name, isin, country, sector, weight, currency]] normalised to 1, cash and derivatives left out."""
+    rows, col, out = _rows(data), None, []
+    for r in rows:
+        if col is None:
+            col = _columns(r)
+            continue
+
+        def get(f):
+            return r[col[f]] if f in col and col[f] < len(r) else ""
+        w, name, kind = num(get("weight")), str(get("name")).strip(), str(get("type"))
+        if not name or not w or SKIP.search(kind) or str(get("isin")).startswith("_"):
+            continue
+        c = countries.code(get("country"))
+        if c == UNKNOWN and norm(kind) in ("shareclass", "fund", "etf", "funds"):
+            c = countries.code_in_text(name)
+        out.append([name, str(get("isin")).strip(), c, _SECTOR.get(norm(get("sector")), NO_SECTOR), w,
+                    str(get("currency")).strip().upper()])
+    tot = sum(x[4] for x in out)
+    if len(out) < 5 or tot <= 0:
+        raise readers.ReadError("non è un file di composizione: servono le colonne nome, paese e peso di tutti i titoli")
+    for x in out:
+        x[4] /= tot
+    return out
+
+
+def _download(isin):
+    r = httpx.get(DWS_URL.format(isin), timeout=25, follow_redirects=True)
+    r.raise_for_status()
+    rows = parse(r.content)
+    title = openpyxl.load_workbook(io.BytesIO(r.content), read_only=True).worksheets[0].title
+    return rows, title if re.fullmatch(r"\d{4}-\d\d-\d\d", title) else analytics.today()
+
+
+def published(isin):
+    """Issuer composition from the cache, refreshed when old. An old copy is better than none."""
+    c = db.cache_one("SELECT * FROM compositions WHERE isin=?", (isin,))
+    now = time.time()
+    if (c is None or now - c["fetched_at"] > TTL) and now - _failed.get(isin, 0) > RETRY:
+        try:
+            rows, day = _download(isin)
+            with db.cache() as k:
+                k.execute("INSERT OR REPLACE INTO compositions VALUES (?,?,?,?)", (isin, day, now, json.dumps(rows)))
+            return {"rows": rows, "date": day}
+        except (httpx.HTTPError, readers.ReadError, ValueError, KeyError, OSError):
+            _failed[isin] = now
+    return {"rows": json.loads(c["data"]), "date": c["date"]} if c else None
+
+
+# ------------------------------------------------------------------ which composition for which asset
+VARIANT = re.compile(r"\b(small|esg|sri|screened|value|momentum|quality|select|climate|paris|equal|leader|dividend|minimum|volatility|islamic|sector|leveraged|short|it|tech\w*|health\w*|financial\w*|energy)\b")
+
+
+def index_of(name):
+    """(source ISIN, countries to keep or None, label) of the index named in a fund's name."""
+    n = " " + re.sub(r"[^a-z0-9]+", " ", name.lower()) + " "
+    if VARIANT.search(n) or "msci" not in n:
+        return None
+    em = " em " in n or " emerging " in n
+    if em and " ex china " in n:
+        return EMERGING, countries.EM - {"CHN"}, "MSCI Emerging Markets ex China"
+    if " ex " in n:
+        return None
+    if em and (" latin america " in n or " lat america " in n):
+        return EMERGING, countries.EM_LATAM, "MSCI EM Latin America"
+    if em and " asia " in n:
+        return EMERGING, countries.EM_ASIA, "MSCI EM Asia"
+    if em and not re.search(r" (europe|eastern|middle|africa|emea) ", n):
+        return EMERGING, None, "MSCI Emerging Markets"
+    if " world " in n:
+        return WORLD, None, "MSCI World"
+    return None
+
+
+def _subset(rows, keep):
+    """Cut a regional index out of MSCI Emerging Markets. A stock whose legal seat is elsewhere
+    (e.g. a Swiss company listed in Hong Kong) follows its trading currency, as MSCI does in most cases."""
+    out = []
+    for name, isin, c, sector, w, cur in rows:
+        c = c if c in countries.EM else countries.CURRENCY.get(cur, UNKNOWN)
+        if c in keep:
+            out.append([name, isin, c, sector, w, cur])
+    tot = sum(x[4] for x in out)
+    return [[*x[:4], x[4] / tot, x[5]] for x in out]
+
+
+def is_synthetic(a):
+    return a["replication"] == "synthetic" or (not a["replication"] and "swap" in a["name"].lower())
+
+
+def is_bond(a):
+    return a["asset_class"] == "Obbligazionario"
+
+
+def _needs(a):
+    """Published compositions this asset may use."""
+    idx = index_of(a["name"])
+    own = [a["isin"]] if a["name"].lower().startswith("xtrackers") and a["isin"] and not is_synthetic(a) else []
+    return own or ([idx[0]] if idx else [])
+
+
+def composition(a, get, uploads):
+    if a["id"] in uploads:
+        u = uploads[a["id"]]
+        return {"method": "upload", "source": u["source"], "date": u["date"], "rows": json.loads(u["data"])}
+    fund = "etf" in (a["instrument"] or "").lower() or "etf" in a["name"].lower()
+    if not fund:
+        c = countries.ISO2.get((a["isin"] or "")[:2], UNKNOWN)
+        return {"method": "direct", "source": "titolo singolo", "date": None,
+                "rows": [[a["name"], a["isin"] or "", c, NO_SECTOR, 1.0, a["currency"]]]}
+    synthetic = is_synthetic(a)
+    need = _needs(a)
+    if need and need[0] == a["isin"]:
+        p = get(a["isin"])
+        if p:
+            return {"method": "real", "source": "file dell'emittente (Xtrackers)", "date": p["date"], "rows": p["rows"]}
+    idx = index_of(a["name"])
+    p = get(idx[0]) if idx else None
+    if p:
+        return {"method": "index" if synthetic else "estimate", "source": "indice " + idx[2], "date": p["date"],
+                "rows": _subset(p["rows"], idx[1]) if idx[1] else p["rows"]}
+    return {"method": "missing", "source": "composizione non disponibile", "date": None,
+            "rows": [[a["name"], a["isin"] or "", UNKNOWN, NO_SECTOR, 1.0, a["currency"]]]}
+
+
+def _load():
+    pos = [p for p in analytics.portfolio()["positions"] if p["qty"] > 0 and p["value"] > 0]
+    uploads = {u["asset_id"]: u for u in db.rows("SELECT * FROM compositions")}
+    want = sorted({i for p in pos if p["id"] not in uploads for i in _needs(p)} | ({WORLD} if pos else set()))
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        pub = dict(zip(want, ex.map(published, want)))
+    # some issuer files omit the sector: take it from the others, by ISIN
+    sector = {r[1]: r[3] for p in pub.values() if p for r in p["rows"] if r[1] and r[3] != NO_SECTOR}
+    out = []
+    for p in pos:
+        c = composition(p, lambda i: pub.get(i) or published(i), uploads)
+        c["rows"] = [[*r[:3], sector.get(r[1], r[3]) if r[3] == NO_SECTOR else r[3], *r[4:]] for r in c["rows"]]
+        out.append((p, c))
+    return out
+
+
+def summary():
+    out = []
+    for p, c in _load():
+        by = {"countries": defaultdict(float), "sectors": defaultdict(float)}
+        for r in c["rows"]:
+            by["countries"][r[2]] += r[4]
+            by["sectors"][r[3]] += r[4]
+        out.append({"id": p["id"], "name": p["name"], "symbol": p["symbol"], "value": p["value"], "bond": is_bond(p),
+                    "replication": p["replication"], "method": c["method"], "source": c["source"], "date": c["date"],
+                    "count": len(c["rows"]), **by})
+    return {"assets": out, "countries": countries.COUNTRIES, "updated": analytics.today()}
+
+
+_LEGAL = re.compile(r"\b(inc|corp|corporation|plc|ltd|limited|co|company|ag|sa|se|nv|spa|holding|holdings|group|the|com)\b")
+
+
+def _key(name):
+    return norm(_LEGAL.sub(" ", re.sub(r"[^a-z0-9 ]", " ", name.lower())))
+
+
+def holdings(asset_id=None, bonds=True):
+    """All the companies held, across funds or inside one: [name, isin, country, sector, value, funds]."""
+    tot, by_name = {}, {}
+    for p, c in sorted(_load(), key=lambda x: x[1]["method"] == "upload"):  # rows with an ISIN first
+        if (asset_id is not None and p["id"] != asset_id) or (not bonds and is_bond(p)):
+            continue
+        for name, isin, country, sector, w, _ in c["rows"]:
+            k = isin or by_name.get(_key(name)) or "n:" + _key(name)
+            by_name.setdefault(_key(name), k)
+            t = tot.setdefault(k, [name, isin, country, sector, 0.0, []])
+            t[4] += w * p["value"]
+            tag = p["symbol"] or p["name"]
+            if tag not in t[5]:
+                t[5].append(tag)
+    return sorted(tot.values(), key=lambda t: -t[4])
+
+
+def upload(asset_id, name, data):
+    rows = parse(data)
+    db.execute("INSERT OR REPLACE INTO compositions(asset_id,date,source,data) VALUES (?,?,?,?)",
+               (asset_id, analytics.today(), f"file caricato ({name[:60]})", json.dumps(rows)))
+    return {"count": len(rows)}

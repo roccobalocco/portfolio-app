@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS assets (
     price_mult    REAL DEFAULT 1.0,      -- 0.01 per obbligazioni quotate a % del nominale
     manual_price  REAL,
     accrued       REAL DEFAULT 0,        -- rateo maturato totale (EUR)
-    notes         TEXT DEFAULT ''
+    notes         TEXT DEFAULT '',
+    replication   TEXT DEFAULT ''        -- '' = automatica | physical | synthetic
 );
 CREATE TABLE IF NOT EXISTS transactions (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -48,6 +49,12 @@ CREATE TABLE IF NOT EXISTS statements (  -- posizioni lette dall'estratto del br
     cost     REAL NOT NULL,           -- valore di carico in EUR
     price    REAL,
     PRIMARY KEY (asset_id, date)
+);
+CREATE TABLE IF NOT EXISTS compositions (  -- composizione caricata a mano dal file dell'emittente
+    asset_id INTEGER PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+    date     TEXT NOT NULL,
+    source   TEXT,
+    data     TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
@@ -81,10 +88,16 @@ CREATE TABLE IF NOT EXISTS cache_meta (
     last_date  TEXT,
     currency   TEXT
 );
+CREATE TABLE IF NOT EXISTS compositions (
+    isin       TEXT PRIMARY KEY,
+    date       TEXT,
+    fetched_at REAL,
+    data       TEXT
+);
 """
 
 # tables of the user's portfolio, parents first
-TABLES = ("assets", "transactions", "manual_prices", "statements", "settings", "snapshots")
+TABLES = ("assets", "transactions", "manual_prices", "statements", "compositions", "settings", "snapshots")
 
 
 class Session:
@@ -156,10 +169,9 @@ def init(local=True):
     c = open_local()
     try:
         c.executescript(SCHEMA)
-        have = {r["name"] for r in c.execute("PRAGMA table_info(transactions)")}
-        for col in ("source", "ext_id"):
-            if col not in have:
-                c.execute(f"ALTER TABLE transactions ADD COLUMN {col} TEXT DEFAULT ''")
+        for table, col in (("transactions", "source"), ("transactions", "ext_id"), ("assets", "replication")):
+            if col not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT DEFAULT ''")
         c.commit()
     finally:
         c.close()

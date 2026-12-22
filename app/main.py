@@ -19,7 +19,7 @@ from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import analytics, cloud, db, importer, ledger, prices, readers
+from . import analytics, cloud, db, exposure, importer, ledger, prices, readers
 
 cloud.check_config()
 db.init(local=not cloud.enabled())
@@ -33,7 +33,7 @@ CSP = "; ".join([
     "script-src 'self' https://cdn.plot.ly https://www.gstatic.com https://apis.google.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src https://fonts.gstatic.com",
     "img-src 'self' data: blob:",
-    "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
+    "connect-src 'self' https://cdn.plot.ly https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
     f"frame-src https://{cloud.AUTH_DOMAIN}" if cloud.enabled() else "frame-src 'none'",
 ])
 
@@ -125,7 +125,7 @@ def config():
     return {"firebase": {"apiKey": cloud.API_KEY, "authDomain": cloud.AUTH_DOMAIN, "projectId": cloud.PROJECT}}
 
 ASSET_FIELDS = ["isin", "name", "symbol", "proxy_symbol", "asset_class", "area", "region", "instrument",
-                "currency", "price_source", "price_mult", "manual_price", "accrued", "notes"]
+                "currency", "price_source", "price_mult", "manual_price", "accrued", "notes", "replication"]
 
 
 class Asset(BaseModel):
@@ -143,6 +143,7 @@ class Asset(BaseModel):
     manual_price: Optional[float] = None
     accrued: Optional[float] = 0.0
     notes: Optional[str] = ""
+    replication: Optional[str] = ""
 
 
 class Tx(BaseModel):
@@ -209,6 +210,8 @@ def list_assets():
 def _check_asset(a: Asset):
     if a.price_source not in ("yahoo", "manual", "fixed"):
         raise HTTPException(400, "fonte prezzo non valida")
+    if (a.replication or "") not in ("", "physical", "synthetic"):
+        raise HTTPException(400, "replica non valida")
     if a.price_source == "fixed" and not (a.manual_price and a.manual_price > 0):
         raise HTTPException(400, "con il prezzo fisso serve il prezzo (es. 100)")
 
@@ -408,6 +411,38 @@ def tx_csv():
                               (r["date"], r["asset_name"], a.get("isin", ""), r["kind"], r["quantity"], r["price"],
                                r["fees"], r["note"] or "")))
     return PlainTextResponse("\n".join(lines), headers={"Content-Disposition": "attachment; filename=movimenti.csv"})
+
+
+# ------------------------------------------------------------------ look-through exposure
+@api.get("/api/exposure")
+def get_exposure():
+    return _clean(exposure.summary())
+
+
+@api.get("/api/exposure/holdings")
+def get_holdings(asset: Optional[int] = None, bonds: bool = True):
+    return exposure.holdings(asset, bonds)
+
+
+@api.post("/api/assets/{aid}/composition")
+def upload_composition(aid: int, file: UploadFile = File(...)):
+    if not db.one("SELECT 1 AS x FROM assets WHERE id=?", (aid,)):
+        raise HTTPException(404, "titolo inesistente")
+    data = file.file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "file troppo grande (massimo 5 MB)")
+    try:
+        return exposure.upload(aid, file.filename or "file", data)
+    except readers.ReadError:
+        raise
+    except Exception:
+        raise HTTPException(422, "file non leggibile: usa il CSV o l'Excel (.xlsx) dell'emittente")
+
+
+@api.delete("/api/assets/{aid}/composition")
+def delete_composition(aid: int):
+    db.execute("DELETE FROM compositions WHERE asset_id=?", (aid,))
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------ analytics
