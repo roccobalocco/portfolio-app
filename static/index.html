@@ -8,7 +8,15 @@
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body class="signed-out">
+<div id="login" class="login" hidden>
+  <div class="card">
+    <h1>Portafoglio</h1>
+    <p class="muted">Accedi per vedere i tuoi investimenti.</p>
+    <button id="login-go" class="primary">Accedi con Google</button>
+    <p id="login-err" class="err small" role="alert"></p>
+  </div>
+</div>
 <header>
   <div class="bar">
     <span class="brand">Portafoglio</span>
@@ -23,6 +31,7 @@
       <span id="updated">Caricamento…</span>
       <label style="display:flex;gap:6px;align-items:center;color:inherit"><input type="checkbox" id="auto" checked style="min-height:auto"> auto 60s</label>
       <button id="refresh" class="ghost" title="Aggiorna prezzi e storico">Aggiorna</button>
+      <button id="logout" class="ghost" hidden>Esci</button>
     </div>
   </div>
 </header>
@@ -44,7 +53,13 @@
   <div class="card" style="margin-bottom:16px">
     <h3>Posizioni</h3>
     <div class="scroll"><table id="pos-table"></table></div>
-    <p class="note">Prezzi con circa 15 minuti di ritardo: ETF da Yahoo Finance, BTP e altri titoli del MOT da Borsa Italiana. Come nel tuo estratto conto, il rateo è escluso dal valore di mercato (aggiornalo importando l'estratto o dalla scheda del titolo).</p>
+    <p class="note">Prezzi con circa 15 minuti di ritardo: ETF da Yahoo Finance, BTP e altri titoli del MOT da Borsa Italiana, salvo quelli impostati a prezzo fisso. Come nel tuo estratto conto, il rateo è escluso dal valore di mercato (aggiornalo importando l'estratto o dalla scheda del titolo).</p>
+  </div>
+  <div class="card" style="margin-bottom:16px">
+    <h3>Strategia: pesi desiderati</h3>
+    <div class="scroll"><table id="st-table"></table></div>
+    <div class="controls" style="margin:10px 0 0"><button id="st-save" class="primary">Salva i pesi</button><span class="small" id="st-sum" aria-live="polite"></span></div>
+    <p class="note">I pesi sono per regione: due ETF della stessa regione contano insieme. Lascia vuoto ciò che è fuori dalla strategia (es. i BTP): non entra nel calcolo. La correzione è quanto comprare (+) o vendere (−) per arrivare al peso desiderato con il capitale attuale; con due ETF la quantità è quella da fare su uno solo dei due.</p>
   </div>
   <div class="grid g3">
     <div class="card"><h3>Per area</h3><div class="hbars" id="al-area"></div></div>
@@ -79,7 +94,7 @@
     <div class="card"><h3>Riepilogo mensile (TWR %)</h3><div class="scroll"><table class="heat" id="p-heat"></table></div></div>
     <div class="card"><h3>Riepilogo annuale</h3><div class="scroll"><table id="p-years"></table></div></div>
   </div>
-  <p class="note">Ricostruito dai movimenti con i prezzi storici di chiusura. Il TWR esclude l'effetto di versamenti e prelievi, così puoi confrontarlo con un benchmark. Il guadagno in € li include.</p>
+  <p class="note">Ricostruito dai movimenti con i prezzi storici di chiusura. Il TWR esclude l'effetto di versamenti e prelievi, così puoi confrontarlo con un benchmark. Il saldo iniziale entra al valore di mercato del primo giorno: rendimento e guadagno partono da lì, mentre il capitale versato nel grafico usa i prezzi di carico.</p>
 </section>
 
 <!-- ============================================================ ANALISI -->
@@ -183,11 +198,29 @@
 
 <!-- ============================================================ MOVIMENTI -->
 <section class="view" id="v-movimenti">
+  <h2>Carica dal broker</h2>
+  <div class="card" style="margin-bottom:16px">
+    <label class="drop" id="imp-drop">
+      <input type="file" id="imp-files" multiple accept=".xls,.xlsx,.csv,.txt,.pdf">
+      <b>Trascina qui i file o clicca per sceglierli</b>
+      <span id="imp-names">Excel, CSV o PDF: ordini eseguiti ("Monitor") e "Portafoglio di sintesi". Puoi caricarne più di uno.</span>
+    </label>
+    <div class="controls" style="margin:12px 0 0">
+      <label>Inizio dello storico<input type="date" id="imp-opening"></label>
+      <label>Data dell'estratto del portafoglio<input type="date" id="imp-date"></label>
+      <button id="imp-preview">Anteprima</button>
+      <button id="imp-go" class="primary" disabled>Importa</button>
+    </div>
+    <p class="note">Gli ordini già importati vengono saltati. Dal "Portafoglio di sintesi" l'app ricava il saldo iniziale: quello che avevi all'inizio dello storico, tolti gli ordini caricati. Se aggiungi ordini più vecchi, il saldo si ricalcola.</p>
+    <details style="margin-top:8px"><summary class="small">Oppure incolla le righe</summary><textarea id="imp-text" aria-label="Righe copiate dal broker" placeholder="Titolo    ISIN    Simbolo    Mercato    …"></textarea></details>
+    <div id="imp-out" aria-live="polite"></div>
+  </div>
+
   <h2>Titoli</h2>
   <div class="controls">
     <button id="a-new" class="primary">Nuovo titolo</button>
-    <a class="btn" href="/api/export" style="text-decoration:none;display:inline-flex;align-items:center">Scarica backup (JSON)</a>
-    <a class="btn" href="/api/transactions.csv" style="text-decoration:none;display:inline-flex;align-items:center">Movimenti in CSV</a>
+    <button data-dl="/api/export" data-name="portafoglio-backup.json">Scarica backup (JSON)</button>
+    <button data-dl="/api/transactions.csv" data-name="movimenti.csv">Movimenti in CSV</button>
     <label class="btn" style="display:inline-flex;align-items:center;color:var(--ink);font-size:15px">Ripristina backup<input type="file" id="restore" accept=".json" style="display:none"></label>
   </div>
   <div class="card scroll" style="margin-bottom:16px"><table id="a-table"></table></div>
@@ -210,17 +243,6 @@
   </div>
   <div class="card scroll" style="margin-bottom:16px"><table id="tx-table"></table></div>
 
-  <h2>Importa dall'estratto conto del broker</h2>
-  <div class="card">
-    <p class="small muted" style="margin-top:0">Incolla le righe del "Portafoglio di sintesi". L'app crea i titoli che mancano, aggiunge acquisti o vendite per allineare le quantità (mantenendo il prezzo medio di carico) e aggiorna i prezzi delle obbligazioni e il rateo.</p>
-    <textarea id="imp-text" placeholder="Titolo    ISIN    Simbolo    Mercato    …"></textarea>
-    <div class="controls" style="margin-top:10px">
-      <label>Data dei movimenti<input type="date" id="imp-date"></label>
-      <button id="imp-preview">Anteprima</button>
-      <button id="imp-go" class="primary">Importa</button>
-    </div>
-    <div id="imp-out"></div>
-  </div>
 </section>
 </main>
 
@@ -237,9 +259,9 @@
       <label>ISIN<input id="af-isin"></label>
       <label>Simbolo (Yahoo o BIT:ISIN)<input id="af-symbol" placeholder="VWCE.DE o BIT:IT0005273013"></label>
       <label>Proxy storico extra (virgola, facoltativo)<input id="af-proxy" placeholder="automatico se vuoto"></label>
-      <label>Fonte prezzo<select id="af-source"><option value="yahoo">Automatica (Yahoo / Borsa Italiana)</option><option value="manual">Manuale</option></select></label>
+      <label>Fonte prezzo<select id="af-source"><option value="yahoo">Automatica (Yahoo / Borsa Italiana)</option><option value="manual">Manuale</option><option value="fixed">Fisso (obbligazione tenuta a scadenza)</option></select></label>
       <label>Moltiplicatore prezzo<select id="af-mult"><option value="1">1 (azioni / ETF)</option><option value="0.01">0,01 (obbligazioni in %)</option></select></label>
-      <label>Prezzo manuale<input type="number" id="af-mprice" step="any"></label>
+      <label>Prezzo manuale o fisso<input type="number" id="af-mprice" step="any"></label>
       <label>Rateo maturato €<input type="number" id="af-accrued" step="any"></label>
       <label>Classe<select id="af-class"><option>Azionario</option><option>Obbligazionario</option><option>Monetario</option><option>Materie prime</option><option>Immobiliare</option><option>Liquidità</option><option>Altro</option></select></label>
       <label>Area<select id="af-area"><option>Sviluppati</option><option>Emergenti</option><option>Obbligazioni</option><option>Globale</option><option>Altro</option></select></label>
@@ -258,7 +280,7 @@
 </dialog>
 <div class="toast" id="toast"></div>
 
-<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js" integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7" crossorigin="anonymous"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

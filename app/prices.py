@@ -59,7 +59,7 @@ def ensure_history(symbols, start=HIST_START, force=False):
     now = time.time()
     todo = []
     for s in symbols:
-        m = db.one("SELECT * FROM cache_meta WHERE symbol=?", (s,))
+        m = db.cache_one("SELECT * FROM cache_meta WHERE symbol=?", (s,))
         if m is None or start < (m["req_start"] or "9999"):
             todo.append((s, start, True, m))
         elif force or now - (m["fetched_at"] or 0) > HIST_TTL:
@@ -78,7 +78,7 @@ def ensure_history(symbols, start=HIST_START, force=False):
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         results = list(ex.map(work, todo))
-    with db.conn() as c:
+    with db.cache() as c:
         for (s, st, full, m), res in results:
             if res is None:
                 continue
@@ -95,7 +95,7 @@ def ensure_history(symbols, start=HIST_START, force=False):
 
 
 def currency_of(sym):
-    m = db.one("SELECT currency FROM cache_meta WHERE symbol=?", (sym,))
+    m = db.cache_one("SELECT currency FROM cache_meta WHERE symbol=?", (sym,))
     return (m or {}).get("currency") or "EUR"
 
 
@@ -117,7 +117,7 @@ def closes(symbols, adjusted=True, eur=True):
     ensure_history(symbols)
     col = "adjclose" if adjusted else "close"
     q = ",".join("?" * len(symbols))
-    with db.conn() as c:
+    with db.cache() as c:
         df = pd.read_sql_query(
             f"SELECT symbol, date, {col} AS v FROM price_cache WHERE symbol IN ({q})", c, params=symbols
         )
@@ -126,7 +126,7 @@ def closes(symbols, adjusted=True, eur=True):
     wide = df.pivot(index="date", columns="symbol", values="v")
     wide.index = pd.to_datetime(wide.index)
     wide = wide.sort_index()
-    wide = wide[wide.index.dayofweek < 5]
+    wide = wide[wide.index.day_of_week < 5]
     for s in symbols:
         if s not in wide.columns:
             wide[s] = float("nan")
@@ -212,6 +212,15 @@ def quotes(symbols, force=False):
         else:
             q["last_eur"], q["prev_eur"] = q["last"], q["prev"]
         out[s] = q
+    missing = [s for s in symbols if out.get(s, {}).get("last_eur") is None]
+    if missing:  # live quote not available: use the last known closes, never the purchase price
+        hist = closes(missing, adjusted=False)
+        for s in missing:
+            c = hist[s].dropna() if s in hist else []
+            if len(c):
+                last, prev = float(c.iloc[-1]), float(c.iloc[-2] if len(c) > 1 else c.iloc[-1])
+                out[s] = {"symbol": s, "last": last, "prev": prev, "last_eur": last, "prev_eur": prev,
+                          "currency": "EUR", "time": int(c.index[-1].timestamp())}
     return out
 
 

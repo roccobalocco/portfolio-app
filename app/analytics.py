@@ -29,7 +29,8 @@ def assets():
 
 
 def transactions():
-    return db.rows("SELECT * FROM transactions ORDER BY date, id")
+    return db.rows("SELECT * FROM transactions ORDER BY date, "
+                   "CASE source WHEN 'opening' THEN 0 WHEN 'adjust' THEN 2 ELSE 1 END, id")
 
 
 def compute_positions(asset_list, txs):
@@ -81,6 +82,8 @@ def portfolio(force=False):
         if a["price_source"] == "yahoo" and a["symbol"] in q:
             last, prev = q[a["symbol"]].get("last_eur"), q[a["symbol"]].get("prev_eur")
             qtime = q[a["symbol"]]["time"]
+        elif a["price_source"] == "fixed":  # held to maturity: market swings do not matter
+            last = prev = a["manual_price"]
         elif a["price_source"] == "manual":
             hist = manual.get(a["id"], [])
             last = hist[-1]["price"] if hist else a["manual_price"]
@@ -135,8 +138,6 @@ def portfolio(force=False):
         )
 
     alloc = {k: group(k) for k in ("asset_class", "area", "region", "instrument", "currency")}
-    if total_value > 0:
-        db.execute("INSERT OR REPLACE INTO snapshots(date,value,cost) VALUES (?,?,?)", (today(), total_value, total_cost))
     return {
         "positions": rows,
         "totals": totals,
@@ -174,6 +175,8 @@ def real_history():
 
     values = pd.DataFrame(index=idx)
     flows = pd.DataFrame(index=idx)
+    paid = pd.DataFrame(index=idx)      # like flows, but the opening balance counts at its historical cost
+    open0 = {}                          # market value of the opening balances on the first day, by asset
     for aid, a in al.items():
         t = tx[tx.asset_id == aid]
         if t.empty:
@@ -189,7 +192,7 @@ def real_history():
             if a["symbol"] in live and live[a["symbol"]].get("last_eur"):
                 s.iloc[-1] = live[a["symbol"]]["last_eur"]
         else:
-            mp = manual.get(aid, [])
+            mp = manual.get(aid, []) if a["price_source"] != "fixed" else []
             if mp:
                 ms = pd.Series({pd.Timestamp(r["date"]): r["price"] for r in mp}).sort_index()
                 s = ms.reindex(idx.union(ms.index)).ffill().reindex(idx)
@@ -201,7 +204,12 @@ def real_history():
         values[aid] = qty * s * m
         amt = np.where(t.kind == "BUY", t.quantity * t.price * m + t.fees,
                        np.where(t.kind == "SELL", -(t.quantity * t.price * m - t.fees), -(t.price - t.fees)))
-        flows[aid] = pd.Series(amt, index=t.d).groupby(level=0).sum().reindex(idx, fill_value=0)
+        paid[aid] = pd.Series(amt, index=t.d).groupby(level=0).sum().reindex(idx, fill_value=0)
+        # the opening balance enters at market value: gains made before the start are not part of the return
+        opening = (t.source == "opening").values
+        mkt = np.where(opening, t.quantity * s.reindex(t.d).values * m, amt)
+        flows[aid] = pd.Series(mkt, index=t.d).groupby(level=0).sum().reindex(idx, fill_value=0)
+        open0[aid] = float(mkt[opening & (t.d == idx[0]).values].sum())
 
     values = values.fillna(0)
     flows = flows.reindex(columns=values.columns).fillna(0)
@@ -210,8 +218,8 @@ def real_history():
     denom = V.shift(1).fillna(0) + F
     r = np.where(denom > 1e-9, V / denom.where(denom > 1e-9, 1) - 1, 0.0)
     twr = pd.Series(np.cumprod(1 + r), index=idx)
-    invested = F.cumsum()
-    return {"idx": idx, "V": V, "F": F, "twr": twr, "invested": invested, "values": values, "flows": flows, "assets": al}
+    invested = paid.fillna(0).sum(axis=1).cumsum()
+    return {"open0": open0, "idx": idx, "V": V, "F": F, "twr": twr, "invested": invested, "values": values, "flows": flows, "assets": al}
 
 
 def performance(start=None, end=None, benchmark=None):
@@ -230,10 +238,12 @@ def performance(start=None, end=None, benchmark=None):
     i1 = len(idx) - 1 - np.argmax(sel[::-1])
     base_i = i0 - 1  # valore al giorno prima dell'inizio del periodo
     V, F, twr = h["V"], h["F"], h["twr"]
-    Vs = V.iloc[base_i] if base_i >= 0 else 0.0
+    open0 = h["open0"]
+    open_tot = sum(open0.values())
+    Vs = V.iloc[base_i] if base_i >= 0 else open_tot
     twr_s = twr.iloc[base_i] if base_i >= 0 else 1.0
     Ve = V.iloc[i1]
-    flow_p = F.iloc[i0:i1 + 1].sum()
+    flow_p = F.iloc[i0:i1 + 1].sum() - (0 if base_i >= 0 else open_tot)
     gain = Ve - Vs - flow_p
     period_twr = twr.iloc[i1] / twr_s - 1
     days = (idx[i1] - (idx[base_i] if base_i >= 0 else idx[i0])).days or 1
@@ -268,9 +278,9 @@ def performance(start=None, end=None, benchmark=None):
     vals, fl = h["values"], h["flows"]
     for aid in vals.columns:
         a = h["assets"][aid]
-        vs = vals[aid].iloc[base_i] if base_i >= 0 else 0.0
+        vs = vals[aid].iloc[base_i] if base_i >= 0 else open0.get(aid, 0.0)
         ve = vals[aid].iloc[i1]
-        f = fl[aid].iloc[i0:i1 + 1].sum()
+        f = fl[aid].iloc[i0:i1 + 1].sum() - (0 if base_i >= 0 else open0.get(aid, 0.0))
         g = ve - vs - f
         inv = vs + max(f, 0)
         if abs(vs) < 1e-9 and abs(ve) < 1e-9 and abs(f) < 1e-9:
@@ -286,7 +296,8 @@ def performance(start=None, end=None, benchmark=None):
     mret = me / prev - 1
     Vm = V.resample("ME").last()
     Fm = F.resample("ME").sum()
-    Vm_prev = Vm.shift(1).fillna(0)
+    Fm.iloc[0] -= open_tot
+    Vm_prev = Vm.shift(1).fillna(open_tot)
     monthly = [{"month": d.strftime("%Y-%m"), "return": _f(mret[d]), "value": _f(Vm[d], 2),
                 "flows": _f(Fm[d], 2), "gain": _f(Vm[d] - Vm_prev[d] - Fm[d], 2)} for d in me.index]
     ye = twr.resample("YE").last()
@@ -294,7 +305,8 @@ def performance(start=None, end=None, benchmark=None):
     yret = ye / yprev - 1
     Vy = V.resample("YE").last()
     Fy = F.resample("YE").sum()
-    Vy_prev = Vy.shift(1).fillna(0)
+    Fy.iloc[0] -= open_tot
+    Vy_prev = Vy.shift(1).fillna(open_tot)
     yearly = [{"year": d.year, "return": _f(yret[d]), "value": _f(Vy[d], 2), "flows": _f(Fy[d], 2),
                "gain": _f(Vy[d] - Vy_prev[d] - Fy[d], 2)} for d in ye.index]
 
@@ -312,7 +324,7 @@ def performance(start=None, end=None, benchmark=None):
 # ====================================================================== backtest
 def asset_chain(a):
     chain = []
-    if a["price_source"] == "yahoo" and a["symbol"]:
+    if a["price_source"] in ("yahoo", "fixed") and a["symbol"]:
         chain.append(a["symbol"])
     for p in (a["proxy_symbol"] or "").split(","):
         if p.strip():

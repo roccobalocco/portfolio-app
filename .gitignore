@@ -10,6 +10,12 @@ estratto*.txt
 symbols.json
 .env
 .env.*
+!.env.example
+*.xls
+*.xlsx
+*.pdf
+monitor-export*
+portafoglio-export*
 *.key
 *.pem
 secrets*
@@ -17,6 +23,7 @@ secrets*
 __pycache__/
 *.pyc
 .venv/
+.pytest_cache/
 venv/
 
 # Note private di sessione

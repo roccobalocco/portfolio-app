@@ -1,20 +1,128 @@
-"""FastAPI server: JSON API + static single-page frontend. Run: python -m uvicorn app.main:app"""
+"""FastAPI server: JSON API + static single-page frontend. Run: python -m uvicorn app.main:app
+
+Local mode (default): data in data/portfolio.db, no login, answers only to this computer.
+Cloud mode (FIREBASE_PROJECT_ID set): Firebase login required, data in the user's Firestore document."""
 import datetime as dt
 import json
 import os
 import re
+import sqlite3
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import analytics, db, importer, prices
+from . import analytics, cloud, db, importer, ledger, prices, readers
 
-db.init()
-app = FastAPI(title="Portafoglio")
+cloud.check_config()
+db.init(local=not cloud.enabled())
+app = FastAPI(title="Portafoglio", docs_url=None, redoc_url=None, openapi_url=None)
 STATIC = os.path.join(db.BASE_DIR, "static")
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+MAX_UPLOAD = 5 * 1024 * 1024
+
+CSP = "; ".join([
+    "default-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+    "script-src 'self' https://cdn.plot.ly https://www.gstatic.com https://apis.google.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src https://fonts.gstatic.com",
+    "img-src 'self' data: blob:",
+    "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
+    f"frame-src https://{cloud.AUTH_DOMAIN}" if cloud.enabled() else "frame-src 'none'",
+])
+
+
+def _hostname(netloc):
+    try:
+        return urlsplit("//" + netloc).hostname
+    except ValueError:
+        return None
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    if not cloud.enabled():
+        # without a login only this computer may enter: also blocks a deploy with missing settings
+        # and other websites open in the same browser
+        origin = request.headers.get("origin")
+        if (_hostname(request.headers.get("host", "")) not in LOCAL_HOSTS
+                or (origin and _hostname(urlsplit(origin).netloc) not in LOCAL_HOSTS)):
+            return JSONResponse({"detail": "Modalità locale: accesso solo da questo computer. "
+                                           "Per l'uso online configura Firebase (vedi README)."}, 403)
+    resp = await call_next(request)
+    resp.headers["Content-Security-Policy"] = CSP
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "same-origin"
+    if cloud.enabled():
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+    if request.url.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "no-store"
+    else:
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+
+def _open_cloud(header):
+    uid, token = cloud.authenticate(header)
+    data, version = cloud.load(uid, token)
+    c = db.open_memory()
+    db.load(c, data)
+    c.commit()
+    return c, (uid, token, version)
+
+
+class SessionRoute(APIRoute):
+    """Every /api route: check the login, open the user's data, save it (once) only if it changed."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def wrapped(request: Request):
+            if cloud.enabled():
+                c, who = await run_in_threadpool(_open_cloud, request.headers.get("authorization"))
+            else:
+                c, who = db.open_local(), None
+            try:
+                before = c.total_changes
+                with db.session(c) as s:
+                    resp = await handler(request)
+                if who and not s.discard and c.total_changes != before:
+                    uid, token, version = who
+                    await run_in_threadpool(cloud.save, uid, token, db.dump(c), version)
+                return resp
+            finally:
+                c.close()
+        return wrapped
+
+
+api = APIRouter(route_class=SessionRoute)
+
+
+@app.exception_handler(ledger.LedgerError)
+@app.exception_handler(readers.ReadError)
+async def user_error(request, exc):
+    return JSONResponse({"detail": str(exc)}, 422)
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
+
+
+@app.get("/api/config")
+def config():
+    if not cloud.enabled():
+        return {"firebase": None}
+    return {"firebase": {"apiKey": cloud.API_KEY, "authDomain": cloud.AUTH_DOMAIN, "projectId": cloud.PROJECT}}
 
 ASSET_FIELDS = ["isin", "name", "symbol", "proxy_symbol", "asset_class", "area", "region", "instrument",
                 "currency", "price_source", "price_mult", "manual_price", "accrued", "notes"]
@@ -51,12 +159,6 @@ class ManualPrice(BaseModel):
     date: str
     price: float
     accrued: Optional[float] = None
-
-
-class ImportReq(BaseModel):
-    text: str
-    date: Optional[str] = None
-    preview: bool = True
 
 
 class Component(BaseModel):
@@ -99,34 +201,43 @@ def _clean(obj):
 
 
 # ------------------------------------------------------------------ assets
-@app.get("/api/assets")
+@api.get("/api/assets")
 def list_assets():
     return analytics.assets()
 
 
-@app.post("/api/assets")
+def _check_asset(a: Asset):
+    if a.price_source not in ("yahoo", "manual", "fixed"):
+        raise HTTPException(400, "fonte prezzo non valida")
+    if a.price_source == "fixed" and not (a.manual_price and a.manual_price > 0):
+        raise HTTPException(400, "con il prezzo fisso serve il prezzo (es. 100)")
+
+
+@api.post("/api/assets")
 def create_asset(a: Asset):
+    _check_asset(a)
     d = a.model_dump()
     aid = db.execute(f"INSERT INTO assets({','.join(ASSET_FIELDS)}) VALUES ({','.join('?' * len(ASSET_FIELDS))})",
                      tuple(d[k] for k in ASSET_FIELDS))
     return db.one("SELECT * FROM assets WHERE id=?", (aid,))
 
 
-@app.put("/api/assets/{aid}")
+@api.put("/api/assets/{aid}")
 def update_asset(aid: int, a: Asset):
+    _check_asset(a)
     d = a.model_dump()
     db.execute(f"UPDATE assets SET {','.join(k + '=?' for k in ASSET_FIELDS)} WHERE id=?",
                tuple(d[k] for k in ASSET_FIELDS) + (aid,))
     return db.one("SELECT * FROM assets WHERE id=?", (aid,))
 
 
-@app.delete("/api/assets/{aid}")
+@api.delete("/api/assets/{aid}")
 def delete_asset(aid: int):
     db.execute("DELETE FROM assets WHERE id=?", (aid,))
     return {"ok": True}
 
 
-@app.post("/api/assets/{aid}/price")
+@api.post("/api/assets/{aid}/price")
 def set_manual_price(aid: int, p: ManualPrice):
     db.execute("INSERT OR REPLACE INTO manual_prices(asset_id,date,price) VALUES (?,?,?)", (aid, p.date, p.price))
     latest = db.one("SELECT price FROM manual_prices WHERE asset_id=? ORDER BY date DESC LIMIT 1", (aid,))
@@ -136,18 +247,18 @@ def set_manual_price(aid: int, p: ManualPrice):
     return {"ok": True}
 
 
-@app.get("/api/assets/{aid}/prices")
+@api.get("/api/assets/{aid}/prices")
 def manual_prices(aid: int):
     return db.rows("SELECT * FROM manual_prices WHERE asset_id=? ORDER BY date", (aid,))
 
 
-@app.delete("/api/assets/{aid}/prices/{date}")
+@api.delete("/api/assets/{aid}/prices/{date}")
 def delete_manual_price(aid: int, date: str):
     db.execute("DELETE FROM manual_prices WHERE asset_id=? AND date=?", (aid, date))
     return {"ok": True}
 
 
-@app.get("/api/resolve")
+@api.get("/api/resolve")
 def resolve(q: str, price: Optional[float] = None):
     out = []
     q = q.strip().upper()
@@ -159,13 +270,17 @@ def resolve(q: str, price: Optional[float] = None):
 
 
 # ------------------------------------------------------------------ transactions
-@app.get("/api/transactions")
+@api.get("/api/transactions")
 def list_tx():
     return db.rows("SELECT t.*, a.name AS asset_name, a.symbol FROM transactions t JOIN assets a ON a.id=t.asset_id "
                    "ORDER BY t.date DESC, t.id DESC")
 
 
 def _check_tx(t: Tx):
+    if not db.one("SELECT 1 AS x FROM assets WHERE id=?", (t.asset_id,)):
+        raise HTTPException(400, "titolo inesistente")
+    if t.kind != "DIV" and (t.quantity <= 0 or t.price <= 0):
+        raise HTTPException(400, "quantità e prezzo devono essere maggiori di zero")
     if t.kind not in ("BUY", "SELL", "DIV"):
         raise HTTPException(400, "kind deve essere BUY, SELL o DIV")
     try:
@@ -174,54 +289,116 @@ def _check_tx(t: Tx):
         raise HTTPException(400, "data non valida (AAAA-MM-GG)")
 
 
-@app.post("/api/transactions")
+@api.post("/api/transactions")
 def create_tx(t: Tx):
     _check_tx(t)
     tid = db.execute("INSERT INTO transactions(asset_id,date,kind,quantity,price,fees,note) VALUES (?,?,?,?,?,?,?)",
                      (t.asset_id, t.date, t.kind, t.quantity, t.price, t.fees, t.note))
+    ledger.rebuild()
     return db.one("SELECT * FROM transactions WHERE id=?", (tid,))
 
 
-@app.put("/api/transactions/{tid}")
+def _own_tx(tid):
+    """The transaction; if it is a computed row, from now on it belongs to the user."""
+    t = db.one("SELECT * FROM transactions WHERE id=?", (tid,))
+    if t is None:
+        raise HTTPException(404, "movimento non trovato: ricarica la pagina")
+    if t["source"] in ledger.DERIVED:
+        ledger.detach(t["asset_id"])
+
+
+@api.put("/api/transactions/{tid}")
 def update_tx(tid: int, t: Tx):
     _check_tx(t)
+    _own_tx(tid)
     db.execute("UPDATE transactions SET asset_id=?,date=?,kind=?,quantity=?,price=?,fees=?,note=? WHERE id=?",
                (t.asset_id, t.date, t.kind, t.quantity, t.price, t.fees, t.note, tid))
+    ledger.rebuild()
     return db.one("SELECT * FROM transactions WHERE id=?", (tid,))
 
 
-@app.delete("/api/transactions/{tid}")
+@api.delete("/api/transactions/{tid}")
 def delete_tx(tid: int):
+    _own_tx(tid)
     db.execute("DELETE FROM transactions WHERE id=?", (tid,))
+    ledger.rebuild()
     return {"ok": True}
 
 
 # ------------------------------------------------------------------ import / export
-@app.post("/api/import")
-def import_statement(r: ImportReq):
-    return importer.reconcile(r.text, r.date or analytics.today(), preview=r.preview)
+def _iso(s, default=None):
+    if not s:
+        return default
+    try:
+        return dt.date.fromisoformat(s).isoformat()
+    except ValueError:
+        raise HTTPException(400, "data non valida (AAAA-MM-GG)")
 
 
-@app.get("/api/export")
+@api.get("/api/settings")
+def get_settings():
+    t = db.one("SELECT value FROM settings WHERE key='targets'")
+    return {"opening_date": ledger.opening_date(), "targets": json.loads(t["value"]) if t else {}}
+
+
+@api.put("/api/targets")
+def set_targets(targets: dict[str, float]):
+    """Desired weight (%) by region; regions left out (e.g. bonds) are outside the strategy."""
+    if any(not 0 <= v <= 100 for v in targets.values()) or (targets and abs(sum(targets.values()) - 100) > 0.05):
+        raise HTTPException(400, f"i pesi devono sommare a 100% (ora {sum(targets.values()):.2f}%)")
+    db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('targets',?)", (json.dumps(targets),))
+    return targets
+
+
+@api.post("/api/import")
+def import_files(files: list[UploadFile] = File(default=[]), text: str = Form(""), date: str = Form(""),
+                 opening: str = Form(""), mapping: str = Form("{}"), preview: bool = Form(True)):
+    """Files and/or pasted text. With preview the same work is done and then thrown away."""
+    sources = []
+    for f in files:
+        data = f.file.read(MAX_UPLOAD + 1)
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, f"{f.filename}: file troppo grande (massimo 5 MB)")
+        sources.append((f.filename or "file", data))
+    if text.strip():
+        sources.append(("testo incollato", text.encode()))
+    if not sources:
+        raise HTTPException(400, "Scegli almeno un file")
+    try:
+        names = json.loads(mapping)
+        assert isinstance(names, dict)
+    except (ValueError, AssertionError):
+        raise HTTPException(400, "abbinamenti non validi")
+    orders, positions = [], []
+    for name, data in sources:
+        o, p = readers.read_file(name, data)
+        orders.append(o)
+        if p and positions:
+            raise HTTPException(400, "Carica un solo estratto del portafoglio alla volta: ognuno ha la sua data")
+        positions = positions or p
+    db.current().discard = preview
+    return _clean({**importer.run(orders, positions, _iso(date, analytics.today()), names, _iso(opening)),
+                   "preview": preview})
+
+
+@api.get("/api/export")
 def export():
-    data = {k: db.rows(f"SELECT * FROM {k}") for k in ("assets", "transactions", "manual_prices", "snapshots")}
-    return JSONResponse(data, headers={"Content-Disposition": "attachment; filename=portafoglio-backup.json"})
+    return JSONResponse(db.dump(db.current().conn),
+                        headers={"Content-Disposition": "attachment; filename=portafoglio-backup.json"})
 
 
-@app.post("/api/restore")
+@api.post("/api/restore")
 def restore(data: dict):
-    with db.conn() as c:
-        for k in ("manual_prices", "transactions", "snapshots", "assets"):
-            c.execute(f"DELETE FROM {k}")
-        for k in ("assets", "transactions", "manual_prices", "snapshots"):
-            for row in data.get(k, []):
-                cols = list(row)
-                c.execute(f"INSERT INTO {k}({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
-                          tuple(row[x] for x in cols))
+    if not isinstance(data.get("assets"), list):
+        raise HTTPException(400, "non è un backup di questa app")
+    try:
+        db.load(db.current().conn, data)
+    except (sqlite3.Error, TypeError, AttributeError):
+        raise HTTPException(400, "backup danneggiato: nessuna modifica")
     return {"ok": True}
 
 
-@app.get("/api/transactions.csv", response_class=PlainTextResponse)
+@api.get("/api/transactions.csv", response_class=PlainTextResponse)
 def tx_csv():
     rows = list_tx()
     lines = ["data;titolo;isin;tipo;quantita;prezzo;commissioni;note"]
@@ -234,49 +411,52 @@ def tx_csv():
 
 
 # ------------------------------------------------------------------ analytics
-@app.get("/api/portfolio")
+@api.get("/api/portfolio")
 def get_portfolio(force: bool = False):
     return _clean(analytics.portfolio(force=force))
 
 
-@app.get("/api/performance")
+@api.get("/api/performance")
 def get_performance(start: Optional[str] = None, end: Optional[str] = None, benchmark: Optional[str] = None):
     return _clean(analytics.performance(start, end, benchmark))
 
 
-@app.get("/api/benchmarks")
+@api.get("/api/benchmarks")
 def benchmarks():
     return analytics.BENCHMARKS
 
 
-@app.get("/api/components")
+@api.get("/api/components")
 def components():
     return _clean(analytics.current_components())
 
 
-@app.post("/api/backtest")
+@api.post("/api/backtest")
 def run_backtest(r: BacktestReq):
     ports = [{"name": p.name, "is_benchmark": p.is_benchmark, "components": [c.model_dump() for c in p.components]}
              for p in r.portfolios]
     return _clean(analytics.backtest(ports, r.start, r.end, r.rebalance, r.rf))
 
 
-@app.get("/api/correlation")
+@api.get("/api/correlation")
 def get_correlation(start: Optional[str] = None):
     return _clean(analytics.correlation(analytics.current_components(), start))
 
 
-@app.post("/api/montecarlo")
+@api.post("/api/montecarlo")
 def run_mc(r: MCReq):
     comps = [c.model_dump() for c in r.components] if r.components else analytics.current_components()
     initial = r.initial
     if initial is None:
         initial = analytics.portfolio()["totals"]["value"] or 10000
-    return _clean(analytics.montecarlo(comps, r.years, initial, r.monthly, min(r.n, 20000), r.method,
+    n = min(r.n, 20000)
+    if cloud.enabled():  # the free server has 512 MB of memory
+        n = max(200, min(n, int(1_500_000 / max(r.years * 12, 1))))
+    return _clean(analytics.montecarlo(comps, r.years, initial, r.monthly, n, r.method,
                                        r.exp_return, r.exp_vol, r.inflation, start=r.start, rebalance=r.rebalance))
 
 
-@app.post("/api/refresh")
+@api.post("/api/refresh")
 def refresh():
     syms = set()
     for a in analytics.assets():
@@ -289,6 +469,7 @@ def refresh():
 
 
 # ------------------------------------------------------------------ frontend
+app.include_router(api)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

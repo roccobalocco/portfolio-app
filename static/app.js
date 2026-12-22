@@ -11,11 +11,27 @@ const eurS = (x, d = 2) => x == null ? '–' : (x > 0 ? '+' : '') + eur(x, d);
 const localISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const fmtDate = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '–';
 
-async function api(path, opt = {}) {
-  const r = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...opt,
-    body: opt.body && typeof opt.body !== 'string' ? JSON.stringify(opt.body) : opt.body});
-  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m } catch {} throw new Error(m) }
-  return r.json();
+let getToken = null; // set by the Firebase login; null in local mode
+async function call(path, opt = {}) {
+  const headers = {};
+  let body = opt.body;
+  if (body && !(body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+    if (typeof body !== 'string') body = JSON.stringify(body);
+  }
+  if (getToken) headers.Authorization = 'Bearer ' + await getToken();
+  const r = await fetch(path, {...opt, headers, body});
+  if (!r.ok) {
+    let m = r.statusText; try { m = (await r.json()).detail || m } catch {}
+    throw new Error(Array.isArray(m) ? 'controlla i campi inseriti' : m);
+  }
+  return r;
+}
+const api = async (path, opt) => (await call(path, opt)).json();
+async function download(path, name) {
+  const u = URL.createObjectURL(await (await call(path)).blob());
+  const a = document.createElement('a'); a.href = u; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(u), 10000);
 }
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600) }
 function busy(el, on) { el && el.classList.toggle('loading', on) }
@@ -93,10 +109,34 @@ function renderDashboard() {
       <div class="t" title="${esc(eur(a.value))}"><div class="f" style="width:${(a.weight * 100).toFixed(2)}%;background:${C.s[0]}"></div></div>
       <span class="num">${pct(a.weight, 1, false)}</span></div>`).join('');
   };
+  if (!$('st-table').contains(document.activeElement) && !stDirty) renderStrategy();
   bars('al-area', PF.allocation.area);
   bars('al-region', PF.allocation.region);
   bars('al-class', PF.allocation.asset_class);
   bars('al-instr', PF.allocation.instrument);
+}
+// ---- strategy: desired weight by region against the current one
+let TARGETS = {}, stDirty = false;
+function renderStrategy() {
+  const g = {};
+  Object.keys(TARGETS).forEach(k => g[k] = {v: 0, items: []});
+  PF.positions.filter(p => p.qty > 0).forEach(p => { const k = p.region || 'n/d'; (g[k] = g[k] || {v: 0, items: []}).v += p.value; g[k].items.push(p) });
+  const base = Object.entries(g).reduce((a, [k, x]) => a + (k in TARGETS ? x.v : 0), 0);
+  const rows = Object.entries(g).sort((a, b) => (b[0] in TARGETS) - (a[0] in TARGETS) || b[1].v - a[1].v);
+  $('st-table').innerHTML = `<thead><tr><th>Regione</th><th class="num">Valore €</th><th class="num">Attuale</th><th class="num">Desiderato %</th><th class="num">Scarto</th><th class="num">Correzione €</th><th>Quote</th></tr></thead><tbody>` + rows.map(([k, x]) => {
+    const on = k in TARGETS && base > 0, cur = on ? x.v / base : null, d = on ? TARGETS[k] / 100 - cur : null, e = on ? d * base : null;
+    return `<tr><td class="name"><b>${esc(k)}</b><small>${esc(x.items.map(p => p.symbol || p.name).join(' + '))}</small></td><td class="num">${num(x.v)}</td><td class="num">${pct(cur, 2, false)}</td>
+      <td class="num"><input type="number" min="0" max="100" step="any" data-target="${esc(k)}" aria-label="Peso desiderato ${esc(k)}" value="${TARGETS[k] ?? ''}" style="width:90px;text-align:right"></td>
+      <td class="num">${d == null ? '–' : pct(d)}</td><td class="num ${sgn(e)}">${eurS(e)}</td>
+      <td class="small">${on ? x.items.filter(p => p.last).map(p => `${e > 0 ? '+' : ''}${num(e / p.last, 1)} ${esc(p.symbol || p.name)}`).join('<br>o ') : 'fuori strategia'}</td></tr>`;
+  }).join('') + '</tbody>';
+  const inputs = [...$('st-table').querySelectorAll('[data-target]')];
+  const sum = () => { const s = inputs.reduce((a, i) => a + (+i.value || 0), 0); $('st-sum').innerHTML = `Totale: <b class="${Math.abs(s - 100) > 0.05 ? 'neg' : ''}">${num(s)}%</b>` };
+  inputs.forEach(i => i.oninput = () => { stDirty = true; sum() }); sum();
+  $('st-save').onclick = async () => {
+    const t = {}; inputs.forEach(i => { if (i.value !== '') t[i.dataset.target] = +i.value });
+    try { TARGETS = await api('/api/targets', {method: 'PUT', body: t}); stDirty = false; renderStrategy(); toast('Pesi salvati') } catch (e) { toast('Errore: ' + e.message) }
+  };
 }
 const POS_COLS = [
   ['name', 'Titolo'], ['qty', 'Quantità', 1], ['avg_price', 'P.zo medio', 1], ['last', 'Prezzo', 1],
@@ -112,7 +152,7 @@ function renderPosTable() {
   const body = rows.map(r => {
     const d = r.price_mult === 0.01 ? 2 : (r.last < 20 ? 3 : 2);
     return `<tr>
-    <td class="name"><b title="${esc(r.name)}">${esc(r.name)}</b><small>${esc(r.symbol ? r.symbol.replace('BIT:', 'Borsa Italiana ') : 'prezzo manuale')} · ${esc(r.isin || '')}</small></td>
+    <td class="name"><b title="${esc(r.name)}">${esc(r.name)}</b><small>${esc(r.price_source === 'fixed' ? 'prezzo fisso' : r.symbol ? r.symbol.replace('BIT:', 'Borsa Italiana ') : 'prezzo manuale')} · ${esc(r.isin || '')}</small></td>
     <td class="num">${num(r.qty, r.qty % 1 ? 3 : 0)}</td>
     <td class="num">${num(r.avg_price, d + 1)}</td>
     <td class="num">${num(r.last, d)}</td>
@@ -169,7 +209,7 @@ async function loadPerf() {
 function renderPerf(r) {
   const k = r.kpi;
   const short = (new Date(r.end) - new Date(r.first_date)) / 864e5 < 30;
-  $('p-warn').innerHTML = short ? `<div class="warn">Il primo movimento registrato è del ${fmtDate(r.first_date)}, quindi lo storico reale è ancora corto. Se i titoli li hai comprati prima, correggi le date in "Titoli e movimenti" (lo storico si ricostruisce da solo). Intanto la sezione "Analisi e benchmark" mostra come sarebbe andato negli anni il portafoglio attuale.</div>` : '';
+  $('p-warn').innerHTML = short ? `<div class="warn">Il primo movimento registrato è del ${fmtDate(r.first_date)}, quindi lo storico reale è ancora corto. Se i titoli li hai comprati prima, anticipa "Inizio dello storico" quando carichi l'estratto in "Titoli e movimenti". Intanto la sezione "Analisi e benchmark" mostra come sarebbe andato negli anni il portafoglio attuale.</div>` : '';
   $('p-kpis').innerHTML = [
     ['Periodo', `${fmtDate(r.start)} – ${fmtDate(r.end)}`, ''],
     ['Valore iniziale', eur(k.start_value), ''], ['Valore finale', eur(k.end_value), ''],
@@ -361,7 +401,7 @@ async function loadMov() {
   [ASSETS, TXS] = await Promise.all([api('/api/assets'), api('/api/transactions')]);
   const pos = {}; (PF?.positions || []).forEach(p => pos[p.id] = p);
   $('a-table').innerHTML = `<thead><tr><th>Titolo</th><th>Simbolo</th><th class="hide-sm">Proxy storico</th><th>Classe / area</th><th class="num">Quantità</th><th class="num">Prezzo</th><th></th></tr></thead><tbody>` +
-    ASSETS.map(a => `<tr><td class="name"><b title="${esc(a.name)}">${esc(a.name)}</b><small>${esc(a.isin)}</small></td><td>${esc(a.price_source === 'manual' ? 'manuale' : (a.symbol || '').replace('BIT:', 'Borsa It. '))}</td>
+    ASSETS.map(a => `<tr><td class="name"><b title="${esc(a.name)}">${esc(a.name)}</b><small>${esc(a.isin)}</small></td><td>${esc(a.price_source === 'fixed' ? 'fisso' : a.price_source === 'manual' ? 'manuale' : (a.symbol || '').replace('BIT:', 'Borsa It. '))}</td>
       <td class="hide-sm small">${esc(a.proxy_symbol || '')}</td><td class="small">${esc(a.asset_class)} · ${esc(a.area)}<br><span class="muted">${esc(a.region)}</span></td>
       <td class="num">${num(pos[a.id]?.qty ?? 0, 0)}</td><td class="num">${num(pos[a.id]?.last, 3)}</td>
       <td><button class="ghost" data-edit="${a.id}">Modifica</button></td></tr>`).join('') + '</tbody>';
@@ -371,7 +411,7 @@ async function loadMov() {
   $('tx-table').innerHTML = `<thead><tr><th>Data</th><th>Titolo</th><th>Tipo</th><th class="num">Quantità</th><th class="num">Prezzo / importo</th><th class="num hide-sm">Commissioni</th><th class="hide-sm">Nota</th><th></th></tr></thead><tbody>` +
     TXS.map(t => `<tr><td>${fmtDate(t.date)}</td><td class="name"><b>${esc(t.asset_name)}</b></td><td>${kind[t.kind] || esc(t.kind)}</td>
       <td class="num">${t.kind === 'DIV' ? '' : num(t.quantity, t.quantity % 1 ? 3 : 0)}</td><td class="num">${num(t.price, 4)}</td><td class="num hide-sm">${num(t.fees)}</td>
-      <td class="hide-sm small">${esc(t.note)}</td><td style="white-space:nowrap"><button class="ghost" data-tx="${t.id}">Modifica</button><button class="ghost danger" data-txd="${t.id}" aria-label="Elimina">✕</button></td></tr>`).join('') + '</tbody>';
+      <td class="hide-sm small">${t.source ? '<span class="tag">calcolato</span> ' : ''}${esc(t.note)}</td><td style="white-space:nowrap"><button class="ghost" data-tx="${t.id}">Modifica</button><button class="ghost danger" data-txd="${t.id}" aria-label="Elimina">✕</button></td></tr>`).join('') + '</tbody>';
   $('tx-table').querySelectorAll('[data-tx]').forEach(b => b.onclick = () => editTx(TXS.find(t => t.id === +b.dataset.tx)));
   $('tx-table').querySelectorAll('[data-txd]').forEach(b => b.onclick = () => confirmBtn(b, async () => { await api('/api/transactions/' + b.dataset.txd, {method: 'DELETE'}); toast('Movimento eliminato'); afterChange() }));
 }
@@ -385,6 +425,7 @@ function editTx(t) {
   $('tx-id').value = t.id; $('tx-asset').value = t.asset_id; $('tx-date').value = t.date; $('tx-kind').value = t.kind;
   $('tx-qty').value = t.quantity; $('tx-price').value = t.price; $('tx-fees').value = t.fees; $('tx-note').value = t.note || '';
   $('tx-save').textContent = 'Salva modifica'; $('tx-cancel').style.display = ''; kindChanged();
+  if (t.source) toast('Riga calcolata: se la salvi resta come la scrivi e non si ricalcola più');
   $('tx-form').scrollIntoView({behavior: 'smooth', block: 'center'});
 }
 function resetTx() { $('tx-form').reset(); $('tx-id').value = ''; $('tx-date').value = localISO(); $('tx-save').textContent = 'Aggiungi'; $('tx-cancel').style.display = 'none'; kindChanged() }
@@ -422,12 +463,16 @@ async function openAsset(a) {
 }
 
 // ====================================================================== wiring
+let started = false;
 async function boot() {
+  document.body.classList.remove('signed-out');
+  if (started) return; started = true;
   readColors();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readColors(); PF && renderDashboard(); lastBT && renderBacktest(lastBT) });
   BENCH = await api('/api/benchmarks').catch(() => []);
   initBenchChecks(); initPerfControls();
   $('tx-date').value = localISO(); $('imp-date').value = localISO();
+  const cfg = await api('/api/settings').catch(() => ({})); $('imp-opening').value = cfg.opening_date || ''; TARGETS = cfg.targets || {};
   window.addEventListener('hashchange', route);
   await loadPortfolio();
   route();
@@ -486,22 +531,88 @@ async function boot() {
   $('af-del').onclick = () => confirmBtn($('af-del'), async () => {
     await api('/api/assets/' + editingAsset.id, {method: 'DELETE'}); $('dlg-asset').close(); toast('Titolo eliminato con i suoi movimenti'); afterChange();
   });
-  const doImport = async preview => {
-    const text = $('imp-text').value; if (!text.trim()) return;
-    try {
-      const r = await api('/api/import', {method: 'POST', body: {text, date: $('imp-date').value, preview}});
-      $('imp-out').innerHTML = `<p class="small"><b>${r.parsed}</b> righe riconosciute${preview ? ' (anteprima, nessuna modifica)' : ' · importazione completata'}.</p>
-        <div class="scroll"><table><tbody>${r.actions.map(a => `<tr><td class="small">${esc(a.isin)}</td><td class="name"><b>${esc(a.name)}</b></td><td class="small">${esc(a.action)}${a.symbol ? ' → ' + esc(a.symbol) : ''}</td></tr>`).join('') || '<tr><td>Nessuna modifica necessaria.</td></tr>'}</tbody></table></div>`;
-      if (!preview) { $('imp-text').value = ''; afterChange() }
-    } catch (e) { $('imp-out').innerHTML = `<p class="err">${esc(e.message)}</p>` }
+  // ---- upload: always preview first, then import the same files
+  let picked = [];
+  const stale = () => { $('imp-go').disabled = true };
+  const pick = files => {
+    picked = [...files]; stale(); if (!picked.length) return;
+    $('imp-names').textContent = picked.map(f => f.name).join(', ');
+    // the download day is the best guess for the date of the statement
+    $('imp-date').value = localISO(new Date(Math.min(...picked.map(f => f.lastModified))));
+    doImport(true);
   };
+  const STATE = {new: ['nuovo', 'pos'], dup: ['doppione', 'muted'], skip: ['saltato', 'muted'], unmatched: ['da abbinare', 'neg']};
+  const doImport = async preview => {
+    const f = new FormData();
+    picked.forEach(x => f.append('files', x, x.name));
+    f.append('text', $('imp-text').value); f.append('date', $('imp-date').value); f.append('opening', $('imp-opening').value);
+    f.append('preview', preview);
+    const map = {}; $('imp-out').querySelectorAll('[data-map]').forEach(x => { if (x.value) map[x.dataset.map] = x.value });
+    f.append('mapping', JSON.stringify(map));
+    busy($('imp-out'), true); stale();
+    try { renderImport(await api('/api/import', {method: 'POST', body: f}), map) }
+    catch (e) { $('imp-out').innerHTML = `<p class="err">${esc(e.message)}</p>` }
+    finally { busy($('imp-out'), false) }
+    if (!preview && !$('imp-out').querySelector('.err')) {
+      picked = []; $('imp-files').value = ''; $('imp-text').value = ''; $('imp-names').textContent = 'Importazione completata. Puoi caricare altri file.';
+      afterChange();
+    }
+  };
+  function renderImport(r, map) {
+    const n = k => r.orders.filter(o => o.state === k).length;
+    const opts = v => `<option value="">scegli…</option><option value="new" ${v === 'new' ? 'selected' : ''}>crea un nuovo titolo</option>` +
+      ASSETS.map(a => `<option value="${a.id}" ${v === String(a.id) ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+    const asked = new Set();
+    const chooser = o => {
+      if (asked.has(o.name) || !(o.state === 'unmatched' || map[o.name])) return ''; asked.add(o.name);
+      return ` <select data-map="${esc(o.name)}" aria-label="Abbina ${esc(o.name)}">${opts(map[o.name])}</select>`;
+    };
+    let h = `<p><b>${r.preview ? 'Anteprima, non ho ancora salvato nulla' : 'Importazione completata'}</b>: ${n('new')} ordini nuovi, ${n('dup')} doppioni, ${n('skip')} saltati${n('unmatched') ? `, <span class="neg">${n('unmatched')} da abbinare</span>` : ''}${r.positions ? `, ${r.positions} posizioni lette` : ''}.</p>`;
+    if (r.orders.length) h += `<div class="scroll"><table><thead><tr><th>Data</th><th>Titolo</th><th>Tipo</th><th class="num">Quantità</th><th class="num">Prezzo</th><th>Esito</th></tr></thead><tbody>` +
+      r.orders.map(o => `<tr><td>${fmtDate(o.when)}</td><td class="name"><b>${esc(o.name)}</b></td><td>${o.kind === 'BUY' ? 'Acquisto' : o.kind === 'SELL' ? 'Vendita' : '–'}</td><td class="num">${num(o.qty, o.qty % 1 ? 3 : 0)}</td><td class="num">${num(o.price, 4)}</td>
+        <td class="small"><span class="${STATE[o.state][1]}">${STATE[o.state][0]}</span>${o.why && o.state !== 'unmatched' ? ' · ' + esc(o.why) : ''}${r.preview ? chooser(o) : ''}</td></tr>`).join('') + '</tbody></table></div>';
+    if (r.derived.length) h += `<h3 style="margin-top:14px">Saldi calcolati dall'estratto</h3><div class="scroll"><table><thead><tr><th>Data</th><th>Titolo</th><th>Riga</th><th class="num">Quantità</th><th class="num">Prezzo medio</th><th class="num">Quantità finale</th></tr></thead><tbody>` +
+      r.derived.map(d => `<tr><td>${fmtDate(d.date)}</td><td class="name"><b>${esc(d.name)}</b></td><td class="small">${d.source === 'opening' ? 'saldo iniziale' : d.kind === 'BUY' ? 'rettifica +' : 'rettifica −'}</td><td class="num">${num(d.qty, d.qty % 1 ? 3 : 0)}</td><td class="num">${num(d.price, 4)}</td><td class="num">${num(d.final_qty, d.final_qty % 1 ? 3 : 0)}</td></tr>`).join('') + '</tbody></table></div>';
+    if (r.actions.length) h += `<ul class="small">${r.actions.map(a => `<li><b>${esc(a.name)}</b>: ${esc(a.action)}${a.symbol ? ' (' + esc(a.symbol) + ')' : ''}</li>`).join('')}</ul>`;
+    $('imp-out').innerHTML = h;
+    $('imp-out').querySelectorAll('[data-map]').forEach(x => x.onchange = () => doImport(true));
+    $('imp-go').disabled = !r.preview || !(n('new') || r.positions);
+  }
+  $('imp-files').onchange = e => pick(e.target.files);
+  const drop = $('imp-drop');
+  ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over') }));
+  ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over') }));
+  drop.addEventListener('drop', e => pick(e.dataTransfer.files));
+  ['imp-date', 'imp-opening', 'imp-text'].forEach(id => $(id).oninput = stale);
   $('imp-preview').onclick = () => doImport(true);
   $('imp-go').onclick = () => doImport(false);
+  document.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => download(b.dataset.dl, b.dataset.name).catch(e => toast('Errore: ' + e.message)));
   $('restore').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { await api('/api/restore', {method: 'POST', body: await f.text()}); toast('Backup ripristinato'); afterChange() } catch (err) { toast('Errore: ' + err.message) }
     e.target.value = '';
   };
 }
-boot();
+
+// ====================================================================== login (only when the server runs in cloud mode)
+const FB = 'https://www.gstatic.com/firebasejs/12.8.0/';
+async function start() {
+  const cfg = (await (await fetch('/api/config')).json()).firebase;
+  if (!cfg) return boot();
+  const [{initializeApp}, A] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js')]);
+  const auth = A.getAuth(initializeApp(cfg));
+  auth.languageCode = 'it';
+  const err = m => { $('login-err').textContent = m };
+  $('login-go').onclick = () => { err(''); A.signInWithPopup(auth, new A.GoogleAuthProvider()).catch(e => {
+    if (!['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) err('Accesso non riuscito: ' + (e.code || e.message)) }) };
+  $('logout').onclick = async () => { try { localStorage.removeItem(LAB_KEY) } catch {} await A.signOut(auth); location.reload() };
+  A.onAuthStateChanged(auth, async u => {
+    getToken = u ? () => u.getIdToken() : null;
+    $('logout').hidden = !u; $('login').hidden = !!u;
+    if (!u) return;
+    try { await api('/api/settings'); await boot() } // the server decides who may enter
+    catch (e) { $('login').hidden = false; await A.signOut(auth); err(e.message) }
+  });
+}
+start().catch(e => { $('login').hidden = false; $('login-go').hidden = true; $('login-err').textContent = 'Avvio non riuscito: ' + e.message });
 }

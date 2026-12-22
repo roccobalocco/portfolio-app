@@ -1,11 +1,10 @@
-"""Import / reconcile a broker 'Portafoglio di sintesi' statement (pasted text)."""
+"""Import broker files: executed orders become transactions, portfolio statements set the opening balance."""
 import json
 import os
-import re
+from collections import Counter
 
-from . import analytics, db, prices
-
-ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}\d$")
+from . import analytics, db, ledger, prices
+from .readers import norm
 
 # Optional LOCAL overrides (gitignored): data/symbols.json
 #   {"<ISIN>": {"symbol": "...", "proxy": "A,B", "region": "...", "area": "..."}}
@@ -38,32 +37,6 @@ def guess_symbol(isin, broker_symbol="", market=""):
     return cands[0]["symbol"] if cands else ""
 
 
-def num(s):
-    s = (s or "").strip().replace("€", "").replace(" ", "")
-    if not s:
-        return None
-    s = s.replace(".", "").replace(",", ".")
-    try:
-        return float(s)
-    except ValueError:
-        return None
-
-
-def parse(text):
-    out = []
-    for line in text.splitlines():
-        parts = [p.strip() for p in re.split(r"\t|\s{2,}", line.strip()) if p.strip()]
-        if len(parts) < 13 or not ISIN_RE.match(parts[1]):
-            continue
-        out.append({
-            "name": parts[0], "isin": parts[1], "broker_symbol": parts[2], "market": parts[3],
-            "instrument": parts[4], "currency": parts[5], "qty": num(parts[6]), "avg_price": num(parts[7]),
-            "cost_value": num(parts[9]), "price": num(parts[10]), "value": num(parts[12]),
-            "accrued": num(parts[16]) if len(parts) > 16 else 0.0,
-        })
-    return out
-
-
 def _guess_asset(r):
     bond = "obblig" in r["instrument"].lower() or r["isin"].startswith("IT000")
     base = dict(isin=r["isin"], name=r["name"], instrument=r["instrument"], currency=r["currency"] or "EUR",
@@ -87,51 +60,115 @@ def _guess_asset(r):
     return base
 
 
-def reconcile(text, date, preview=False):
-    rows = parse(text)
-    al = {a["isin"]: a for a in analytics.assets() if a["isin"]}
-    pos = analytics.compute_positions(list(al.values()), analytics.transactions())
-    actions = []
-    for r in rows:
-        a = al.get(r["isin"])
+def _insert_asset(spec):
+    return db.execute(f"INSERT INTO assets({','.join(spec)}) VALUES ({','.join('?' * len(spec))})", tuple(spec.values()))
+
+
+def _import_positions(positions, date):
+    """Record the statement; ledger.rebuild() turns it into opening balance and adjustments."""
+    out = []
+    by_isin = {a["isin"]: a for a in analytics.assets() if a["isin"]}
+    for r in positions:
+        a = by_isin.get(r["isin"])
         if a is None:
             spec = _guess_asset(r)
-            act = {"isin": r["isin"], "name": r["name"], "action": "nuovo titolo", "symbol": spec["symbol"]}
-            if not preview:
-                cols = ",".join(spec)
-                aid = db.execute(f"INSERT INTO assets({cols}) VALUES ({','.join('?' * len(spec))})",
-                                 tuple(spec.values()))
-                a = db.one("SELECT * FROM assets WHERE id=?", (aid,))
-            cur_qty, cur_cost, mult = 0.0, 0.0, spec["price_mult"]
-            actions.append(act)
-        else:
-            p = pos[a["id"]]
-            cur_qty, cur_cost, mult = p["qty"], p["cost"], a["price_mult"] or 1.0
-        diff = (r["qty"] or 0) - cur_qty
-        if abs(diff) > 1e-9:
-            if diff > 0:
-                target = (r["qty"] or 0) * (r["avg_price"] or 0) * mult
-                px = (target - cur_cost) / (diff * mult) if cur_qty > 0 else r["avg_price"]
-                kind = "BUY"
+            a = by_isin[r["isin"]] = {**spec, "id": _insert_asset(spec)}
+            out.append({"isin": r["isin"], "name": r["name"], "action": "nuovo titolo",
+                        "symbol": spec["symbol"] or "prezzo manuale"})
+        m = a["price_mult"] or 1.0
+        cost = r["cost_value"] or r["qty"] * r["avg_price"] * m
+        # the first statement replaces nothing: positions typed by hand before it are real transactions
+        db.execute("INSERT OR REPLACE INTO statements(asset_id,date,qty,cost,price) VALUES (?,?,?,?,?)",
+                   (a["id"], date, r["qty"], cost, r["price"]))
+        latest = db.one("SELECT MAX(date) AS d FROM statements WHERE asset_id=?", (a["id"],))["d"] == date
+        if latest and m != 1:
+            db.execute("UPDATE assets SET accrued=? WHERE id=?", (r["accrued"], a["id"]))
+        if a["price_source"] == "manual" and r["price"]:
+            db.execute("INSERT OR REPLACE INTO manual_prices(asset_id,date,price) VALUES (?,?,?)", (a["id"], date, r["price"]))
+            if latest:
+                db.execute("UPDATE assets SET manual_price=? WHERE id=?", (r["price"], a["id"]))
+    present = {r["isin"] for r in positions}
+    if positions:
+        pos = analytics.compute_positions(analytics.assets(), analytics.transactions())
+        for isin, a in by_isin.items():
+            if isin not in present and pos.get(a["id"], {}).get("qty", 0) > 0:
+                out.append({"isin": isin, "name": a["name"],
+                            "action": "non presente nell'estratto: nessuna modifica, se l'hai venduto registra la vendita"})
+    return out
+
+
+def _import_orders(files_orders, mapping):
+    out = []
+    al = analytics.assets()
+    by_isin = {a["isin"]: a["id"] for a in al if a["isin"]}
+    names = Counter(norm(a["name"]) for a in al)
+    by_name = {norm(a["name"]): a["id"] for a in al if names[norm(a["name"])] == 1}
+    ids = {a["id"] for a in al}
+    txs = analytics.transactions()
+    seen = {t["ext_id"] for t in txs if t["ext_id"]}
+    manual = Counter((t["asset_id"], t["date"], t["kind"], round(t["quantity"], 6), round(t["price"], 4))
+                     for t in txs if not t["ext_id"] and not t["source"])
+    held = {r["asset_id"] for r in db.rows("SELECT DISTINCT asset_id FROM statements")}
+    start = ledger.opening_date()
+    todo = []
+    for orders in files_orders:
+        # two identical orders inside one file are two orders; the same order in two files is one
+        n = Counter()
+        for o in orders:
+            base = "|".join(map(str, (o["when"], norm(o["name"]), o["kind"], o["qty"], o["price"])))
+            todo.append({**o, "ext_id": f"{base}|{n[base]}"})
+            n[base] += 1
+    for o in sorted(todo, key=lambda x: x["when"] or ""):
+        row = {k: o[k] for k in ("name", "when", "kind", "qty", "price", "fees")}
+        out.append(row)
+        if o.get("skip"):
+            row.update(state="skip", why=o["skip"])
+            continue
+        if o["ext_id"] in seen:
+            row.update(state="dup", why="già importato")
+            continue
+        seen.add(o["ext_id"])
+        aid = by_isin.get(o["isin"]) or by_name.get(norm(o["name"]))
+        if aid is None:
+            choice = str(mapping.get(o["name"], ""))
+            if choice == "new":
+                aid = _insert_asset(dict(name=o["name"], isin=o["isin"], symbol="", price_source="manual",
+                                         price_mult=1.0, manual_price=o["price"]))
+                ids.add(aid)
+                by_name[norm(o["name"])] = aid
+            elif choice.isdigit() and int(choice) in ids:
+                aid = int(choice)
             else:
-                px, kind = r["price"], "SELL"
-            actions.append({"isin": r["isin"], "name": r["name"], "action": f"{kind} {abs(diff):g} @ {px:.4f}"})
-            if not preview:
-                db.execute("INSERT INTO transactions(asset_id,date,kind,quantity,price,fees,note) VALUES (?,?,?,?,?,?,?)",
-                           (a["id"], date, kind, abs(diff), px, 0, "import estratto conto"))
-        if a is not None and (a["price_mult"] or 1) != 1 and not preview:
-            db.execute("UPDATE assets SET accrued=? WHERE id=?", (r["accrued"] or 0, a["id"]))
-        if a is not None and a["price_source"] == "manual" and r["price"]:
-            if not preview:
-                db.execute("INSERT OR REPLACE INTO manual_prices(asset_id,date,price) VALUES (?,?,?)",
-                           (a["id"], date, r["price"]))
-                db.execute("UPDATE assets SET manual_price=?, accrued=? WHERE id=?",
-                           (r["price"], r["accrued"] or 0, a["id"]))
-            actions.append({"isin": r["isin"], "name": r["name"], "action": f"prezzo manuale {r['price']}"})
-    # positions held but absent from statement
-    present = {r["isin"] for r in rows}
-    for isin, a in al.items():
-        if isin not in present and pos[a["id"]]["qty"] > 0:
-            actions.append({"isin": isin, "name": a["name"],
-                            "action": "non presente nell'estratto (nessuna modifica: vendilo a mano se chiuso)"})
-    return {"parsed": len(rows), "actions": actions, "preview": preview}
+                row.update(state="unmatched", why="titolo da abbinare")
+                continue
+        day = o["when"][:10]
+        if aid in held and day < start:
+            row.update(state="skip", why="precede l'inizio dello storico: è già nel saldo iniziale")
+            continue
+        key = (aid, day, o["kind"], round(o["qty"], 6), round(o["price"], 4))
+        if manual[key]:
+            manual[key] -= 1
+            row.update(state="dup", why="uguale a un movimento inserito a mano")
+            continue
+        db.execute("INSERT INTO transactions(asset_id,date,kind,quantity,price,fees,note,ext_id) VALUES (?,?,?,?,?,?,?,?)",
+                   (aid, day, o["kind"], o["qty"], o["price"], o["fees"], "importato dal broker", o["ext_id"]))
+        row.update(state="new", why="")
+    return out
+
+
+def run(files_orders, positions, date, mapping=None, opening=None):
+    """files_orders: one list of orders per file. Works inside the current session: the caller decides
+    whether to keep the result (import) or discard it (preview)."""
+    if opening:
+        ledger.set_opening_date(opening)
+    elif not db.one("SELECT 1 AS x FROM settings WHERE key='opening_date'"):
+        ledger.set_opening_date(date[:4] + "-01-01")
+    actions = _import_positions(positions, date)
+    orders = _import_orders(files_orders, mapping or {})
+    ledger.rebuild()
+    names = {a["id"]: a for a in analytics.assets()}
+    pos = analytics.compute_positions(list(names.values()), analytics.transactions())
+    derived = [{"name": names[t["asset_id"]]["name"], "date": t["date"], "source": t["source"], "kind": t["kind"],
+                "qty": t["quantity"], "price": t["price"], "final_qty": pos[t["asset_id"]]["qty"]}
+               for t in analytics.transactions() if t["source"]]
+    return {"orders": orders, "positions": len(positions), "actions": actions, "derived": derived}
