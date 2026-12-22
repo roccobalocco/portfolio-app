@@ -151,10 +151,22 @@ def test_fixed_price_ignores_market_and_statements(cl):
     assert k["end_value"] == 1000 and k["twr"] == pytest.approx(0)
 
 
-def test_targets_must_sum_to_100(cl):
-    assert cl.put("/api/targets", json={"Nord": 60, "Sud": 30}).status_code == 400
-    assert cl.put("/api/targets", json={"Nord": 60, "Sud": 40}).status_code == 200
-    assert cl.get("/api/settings").json()["targets"] == {"Nord": 60, "Sud": 40}
+def test_strategies(cl):
+    a = {"name": "Mia", "targets": {"Nord": 60, "Sud": 40}}
+    assert cl.put("/api/strategies", json=[{**a, "targets": {"Nord": 60, "Sud": 30}}]).status_code == 400
+    assert cl.put("/api/strategies", json=[a, {**a, "name": "mia "}]).status_code == 400
+    assert cl.put("/api/strategies", json=[{**a, "name": "Attuale"}]).status_code == 400
+    two = [a, {**a, "name": "Mia (copia)"}]
+    assert cl.put("/api/strategies", json=two).json() == two
+    assert cl.get("/api/settings").json()["strategies"] == two
+
+
+def test_old_targets_become_a_strategy(cl):
+    c = db.open_local()
+    c.execute("INSERT INTO settings(key,value) VALUES ('targets','{\"Nord\": 100}')")
+    c.commit()
+    c.close()
+    assert cl.get("/api/settings").json()["strategies"] == [{"name": "Desiderata", "targets": {"Nord": 100}}]
 
 
 def test_backup_round_trip(cl):

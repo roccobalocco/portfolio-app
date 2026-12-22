@@ -162,6 +162,11 @@ class ManualPrice(BaseModel):
     accrued: Optional[float] = None
 
 
+class Strategy(BaseModel):
+    name: str
+    targets: dict[str, float]
+
+
 class Component(BaseModel):
     chain: list[str]
     weight: float
@@ -340,17 +345,35 @@ def _iso(s, default=None):
 
 @api.get("/api/settings")
 def get_settings():
-    t = db.one("SELECT value FROM settings WHERE key='targets'")
-    return {"opening_date": ledger.opening_date(), "targets": json.loads(t["value"]) if t else {}}
+    return {"opening_date": ledger.opening_date(), "strategies": _strategies()}
 
 
-@api.put("/api/targets")
-def set_targets(targets: dict[str, float]):
-    """Desired weight (%) by region; regions left out (e.g. bonds) are outside the strategy."""
-    if any(not 0 <= v <= 100 for v in targets.values()) or (targets and abs(sum(targets.values()) - 100) > 0.05):
-        raise HTTPException(400, f"i pesi devono sommare a 100% (ora {sum(targets.values()):.2f}%)")
-    db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('targets',?)", (json.dumps(targets),))
-    return targets
+def _strategies():
+    v = {r["key"]: json.loads(r["value"]) for r in db.rows("SELECT * FROM settings WHERE key IN ('strategies','targets')")}
+    if "strategies" in v:
+        return v["strategies"]
+    return [{"name": "Desiderata", "targets": v["targets"]}] if v.get("targets") else []  # saved before the copies existed
+
+
+@api.put("/api/strategies")
+def set_strategies(items: list[Strategy]):
+    """All the desired allocations: weight (%) by region. Regions left out (e.g. bonds) are outside the strategy."""
+    reserved = {"attuale", "attuale senza obbligazioni", "laboratorio"} | {b["name"].lower() for b in analytics.BENCHMARKS}
+    seen = set()
+    if len(items) > 6:
+        raise HTTPException(400, "massimo 6 desiderate")
+    for s in items:
+        s.name = s.name.strip()
+        if not 0 < len(s.name) <= 40 or s.name.lower() in reserved | seen:
+            raise HTTPException(400, f"nome vuoto, troppo lungo o già usato: {s.name[:40]!r}")
+        seen.add(s.name.lower())
+        tot = sum(s.targets.values())
+        if any(not 0 <= v <= 100 for v in s.targets.values()) or abs(tot - 100) > 0.05:
+            raise HTTPException(400, f"{s.name}: i pesi devono sommare a 100% (ora {tot:.2f}%)")
+    out = [s.model_dump() for s in items]
+    db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('strategies',?)", (json.dumps(out),))
+    db.execute("DELETE FROM settings WHERE key='targets'")
+    return out
 
 
 @api.post("/api/import")
@@ -495,10 +518,10 @@ def run_mc(r: MCReq):
 def refresh():
     syms = set()
     for a in analytics.assets():
-        syms.update(analytics.full_chain(a))
+        syms.update(analytics.extend(analytics.full_chain(a)))
     for b in analytics.BENCHMARKS:
         for c in b["components"]:
-            syms.update(c["chain"])
+            syms.update(analytics.extend(c["chain"]))
     prices.ensure_history(list(syms), force=True)
     return get_portfolio(force=True)
 
