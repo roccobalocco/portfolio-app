@@ -484,7 +484,9 @@ BENCHMARKS = [
 ]
 
 
-def _index_from(df, w, rebalance):
+def _index_from(df, w, rebalance, band=0.05, band_rel=0.25):
+    """Value of the portfolio and number of rebalances. "B": only when a weight leaves its band, checked at each
+    close: more than `band` points from the target or `band_rel` of the target itself (0 = off)."""
     P = df.values
     keys = None
     if rebalance in ("M", "Q", "Y"):
@@ -492,12 +494,29 @@ def _index_from(df, w, rebalance):
         keys = df.index.to_period(freq).astype(str).values
     h = w / P[0]
     out = np.empty(len(P))
+    room, n = np.minimum(band or np.inf, w * band_rel if band_rel else np.inf), 0
     for i in range(len(P)):
         if keys is not None and i > 0 and keys[i] != keys[i - 1]:
             v = h @ P[i - 1]
             h = w * v / P[i - 1]
+            n += 1
         out[i] = h @ P[i]
-    return pd.Series(out / out[0], index=df.index)
+        if rebalance == "B" and (np.abs(h * P[i] / out[i] - w) > room).any():
+            h = w * out[i] / P[i]
+            n += 1
+    return pd.Series(out / out[0], index=df.index), n
+
+
+def wealth(s, initial=10000.0, monthly=0.0, inflation=0.0):
+    """Money in the account: first deposit plus one at the start of every later month, in euros of the first day."""
+    month = s.index.to_period("M")
+    paid = pd.Series(np.where(month != np.roll(month, 1), monthly, 0.0), index=s.index)
+    paid.iloc[0] = initial
+    v = (paid / s).cumsum() * s
+    defl = (1 + inflation) ** ((s.index - s.index[0]).days / 365.25)
+    v, paid = v / defl, paid / defl
+    return v, {"final": _f(v.iloc[-1], 2), "invested": _f(paid.sum(), 2),
+               "irr": _f(insights.irr([*zip(paid.index, -paid), (s.index[-1], v.iloc[-1])]))}
 
 
 def metrics(s, rf=0.02, bench=None):
@@ -509,9 +528,11 @@ def metrics(s, rf=0.02, bench=None):
     total = s.iloc[-1] / s.iloc[0] - 1
     cagr = (1 + total) ** (365.25 / days) - 1
     vol = r.std() * np.sqrt(252)
-    down = r[r < 0].std() * np.sqrt(252)
+    down = np.sqrt((np.minimum(r - rf / 252, 0) ** 2).mean() * 252)
     dd = s / s.cummax() - 1
     mdd = dd.min()
+    ulcer = np.sqrt((dd ** 2).mean())
+    highs = dd.index[dd == 0].append(dd.index[-1:])
     trough = dd.idxmin()
     peak = s.loc[:trough].idxmax()
     rec = s.loc[trough:][s.loc[trough:] >= s.loc[peak]]
@@ -527,6 +548,8 @@ def metrics(s, rf=0.02, bench=None):
         "max_dd": _f(mdd), "dd_peak": peak.strftime("%Y-%m-%d"), "dd_trough": trough.strftime("%Y-%m-%d"),
         "dd_recovery": recovery.strftime("%Y-%m-%d") if recovery is not None else None,
         "calmar": _f(cagr / -mdd) if mdd < 0 else None,
+        "ulcer": _f(ulcer), "upi": _f((cagr - rf) / ulcer) if ulcer else None,
+        "underwater": int(np.diff(highs.values).max() / np.timedelta64(1, "D")) if len(highs) > 1 else 0,
         "best_month": _f(m.max()) if len(m) else None, "worst_month": _f(m.min()) if len(m) else None,
         "pos_months": _f((m > 0).mean()) if len(m) else None,
         "best_year": _f(y.max()) if len(y) else None, "worst_year": _f(y.min()) if len(y) else None,
@@ -566,7 +589,7 @@ SCENARIOS = [
 HORIZONS = (1, 3, 5, 10, 15, 20)
 
 
-def rolling(s, bench=None):
+def rolling(s, bench=None, inflation=0.0):
     """Every possible holding period of N years, one starting each month: the start date stops mattering."""
     m = s.resample("ME").last()
     b = bench.resample("ME").last() if bench is not None else None
@@ -578,6 +601,9 @@ def rolling(s, bench=None):
         o = {"dates": [d.strftime("%Y-%m-%d") for d in r.index], "cagr": [_f(x) for x in r], "n": len(r),
              "min": _f(r.min()), "p10": _f(r.quantile(.1)), "median": _f(r.median()), "p90": _f(r.quantile(.9)), "max": _f(r.max()),
              "worst_start": (r.idxmin() - pd.DateOffset(years=h)).strftime("%Y-%m-%d"), "loss": _f((r < 0).mean())}
+        # share of the initial capital that could be spent every year (first day of each year) ending exactly at zero
+        spend = 1 / sum((m.shift(12 * h) / m.shift(12 * (h - t))) * (1 + inflation) ** t for t in range(h)).reindex(r.index)
+        o.update(swr_min=_f(spend.min()), swr_median=_f(spend.median()))
         if b is not None:
             rb = ((b / b.shift(12 * h)) ** (1 / h) - 1).reindex(r.index)
             o["beats"] = _f((r > rb).mean())
@@ -585,7 +611,8 @@ def rolling(s, bench=None):
     return out
 
 
-def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=False):
+def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=False,
+             band=0.05, band_rel=0.25, initial=10000.0, monthly=0.0, inflation=0.0):
     """portfolios: [{name, components:[{chain:[...], weight}]}]. First one is the reference.
     Long daily series are thinned to weekly for the charts, unless `raw`: the metrics always use every day."""
     for p in portfolios:
@@ -648,7 +675,8 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
         w = np.array([wt for _, wt in weights])
         w = w / w.sum()
         df = df[[k for k, _ in weights]]
-        results.append((p, _index_from(df, w, rebalance)))
+        s, p["_rebalances"] = _index_from(df, w, rebalance, band, band_rel)
+        results.append((p, s))
     if not results:
         return {"error": "Periodo troppo breve", "warnings": warnings}
     # align all on the union of dates, ffill
@@ -678,14 +706,16 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
             thin = pd.Series(week != np.roll(week, -1), index=s.index)
             thin.iloc[[0, -1]] = True
         k_ = thin.values
+        money, sums = wealth(s, initial, monthly, inflation)
         out.append({
             "name": p["name"],
-            "metrics": metrics(s, rf, ref if ref is not None and k != ref_k else None),
+            "metrics": {**metrics(s, rf, ref if ref is not None and k != ref_k else None), **sums, "rebalances": p["_rebalances"]},
+            "wealth": [_f(x, 2) for x in money[k_]],
             "vs": results[ref_k][0]["name"] if ref_k is not None else None,
             "dates": [d.strftime("%Y-%m-%d") for d in s.index[k_]],
             "index": [_f(x) for x in s[k_]],
             "drawdown": [_f(x) for x in dd[k_]],
-            "rolling": rolling(s, ref if ref is not None and k != ref_k else None),
+            "rolling": rolling(s, ref if ref is not None and k != ref_k else None, inflation),
             "yearly": [{"year": d.year, "return": _f(v)} for d, v in y.items()],
             "scenarios": scen,
         })
@@ -715,7 +745,12 @@ def correlation(components, start=None):
         return {"labels": list(cols), "matrix": [], "months": len(m)}
     corr = m.corr()
     vol = m.std() * np.sqrt(12)
-    return {"labels": list(corr.columns), "matrix": [[_f(x, 3) for x in row] for row in corr.values],
+    # share of the portfolio's volatility due to each holding: weight x covariance with the portfolio / variance
+    w = pd.Series({c["label"]: c.get("weight", 0) for c in components}).reindex(corr.columns)
+    w = w / w.sum() if w.sum() else w
+    with_p = m.cov() @ w
+    risk = w * with_p / (w @ with_p) if w @ with_p else w * 0
+    return {"weight": [_f(x) for x in w], "risk": [_f(x) for x in risk], "labels": list(corr.columns), "matrix": [[_f(x, 3) for x in row] for row in corr.values],
             "vol": [_f(vol[c]) for c in corr.columns], "months": len(m),
             "from": m.index[0].strftime("%Y-%m"), "to": m.index[-1].strftime("%Y-%m")}
 

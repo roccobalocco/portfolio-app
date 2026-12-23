@@ -544,7 +544,8 @@ def components():
 def run_backtest(r: BacktestReq):
     ports = [{"name": p.name, "is_benchmark": p.is_benchmark, "components": [c.model_dump() for c in p.components]}
              for p in r.portfolios]
-    return _clean(analytics.backtest(ports, r.start, r.end, r.rebalance, r.rf))
+    return _clean(analytics.backtest(ports, r.start, r.end, r.rebalance, r.rf, band=r.band, band_rel=r.band_rel,
+                                     initial=r.initial, monthly=r.monthly, inflation=r.inflation))
 
 
 @api.get("/api/correlation")
