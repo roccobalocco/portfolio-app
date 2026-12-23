@@ -349,16 +349,20 @@ def extend(chain):
 
 def repaired(s, ref):
     """Yahoo has false jumps in some ETF histories (+45% one day, -33% two days later). A move above 10%
-    that the reference on the same market does not show in the surrounding days is replaced by the reference's."""
+    that the reference on the same market does not show in the surrounding days is replaced by the reference's.
+    Real crashes and rebounds (October 2008) stay: the reference moves alike that day, or one day apart."""
     r = s.pct_change()
     big = np.flatnonzero((r.abs() > 0.10).values)
     if not len(big) or ref is None:
         return s, 0
     R = ref.reindex(s.index.union(ref.index)).ffill().reindex(s.index)
+    day = R.pct_change()
     fixed = 0
     for i in big:
         lo, hi = R.iloc[max(i - 3, 0)], R.iloc[min(i + 2, len(R) - 1)]
         if pd.isna(lo) or pd.isna(hi) or pd.isna(R.iloc[i - 1]):
+            continue
+        if (day.iloc[max(i - 1, 0):i + 2] - r.iloc[i]).abs().min() <= 0.08:
             continue
         move = hi / lo - 1
         if abs(r.iloc[i] - move) > 0.08 and abs(move) < abs(r.iloc[i]) / 2:

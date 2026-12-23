@@ -21,6 +21,18 @@ def test_false_jumps_are_removed_and_real_ones_kept():
     assert n == 0 and out.equals(crash)
 
 
+@pytest.mark.parametrize("lag", [0, 1])
+def test_real_rebound_after_a_fall_is_kept(lag):
+    def path(first):
+        s = BASE.copy()
+        s.iloc[first:] *= .87                 # falls, then rebounds: almost no move over the whole week
+        s.iloc[first + 2:] *= 1.16
+        return s
+    s = path(2000 + lag)                      # European ETFs follow the US reference one day later
+    out, n = analytics.repaired(s, path(2000) * 2)
+    assert n == 0 and out.equals(s)
+
+
 def test_chain_is_extended_once():
     assert analytics.extend(["VWCE.DE"]) == ["VWCE.DE", "IWDA.AS", "SYN:WORLD"]
     assert analytics.extend(["X", "AAXJ", "PRASX"]) == ["X", "AAXJ", "PRASX"]
