@@ -2,12 +2,15 @@
 // ====================================================================== helpers
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-const nf = (d = 2) => new Intl.NumberFormat('it-IT', {minimumFractionDigits: d, maximumFractionDigits: d});
-const eur = (x, d = 2) => x == null ? '–' : nf(d).format(x) + ' €';
+const nf = (d = 2) => new Intl.NumberFormat('it-IT', {minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: 'always'});
+const MASK = '•••'; // shown instead of the amounts when the user hides them
+const eur = (x, d = UI.p.dec) => x == null ? '–' : UI.p.hide ? MASK + ' €' : nf(d).format(x) + ' €';
+const amt = (x, d = UI.p.dec) => x == null ? '–' : UI.p.hide ? MASK : nf(d).format(x);
 const num = (x, d = 2) => x == null ? '–' : nf(d).format(x);
 const pct = (x, d = 2, sign = true) => x == null ? '–' : (sign && x > 0 ? '+' : '') + nf(d).format(x * 100) + '%';
 const sgn = x => x == null ? '' : x > 0 ? 'pos' : x < 0 ? 'neg' : '';
-const eurS = (x, d = 2) => x == null ? '–' : (x > 0 ? '+' : '') + eur(x, d);
+const eurS = (x, d = UI.p.dec) => x == null ? '–' : (x > 0 ? '+' : '') + eur(x, d);
+const facts = (id, list) => { $(id).innerHTML = list.map(([l, v, c, s]) => `<div><dt>${esc(l)}</dt><dd class="${c || ''}">${esc(v)}${s ? `<small>${esc(s)}</small>` : ''}</dd></div>`).join('') };
 const localISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const fmtDate = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '–';
 
@@ -33,7 +36,7 @@ async function download(path, name) {
   const a = document.createElement('a'); a.href = u; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(u), 10000);
 }
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600) }
+function toast(msg) { const t = $('toast'); (document.querySelector('dialog[open]') || document.body).append(t); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600) }
 function busy(el, on) { el && el.classList.toggle('loading', on) }
 
 // resolved theme colours (CSS light-dark() → rgb) for Plotly
@@ -72,16 +75,27 @@ const baseLayout = (extra = {}) => ({
   separators: ',.', ...extra,
 });
 const PCFG = {displaylogo: false, responsive: true, modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d']};
-const plot = (id, data, layout) => Plotly.react($(id), data, baseLayout(layout), PCFG);
+// on touch screens a drag must scroll the page, not zoom the chart: values appear with a tap
+const TOUCH = matchMedia('(pointer: coarse)').matches, narrow = () => innerWidth < 640;
+const MONEY = {'p-value': 'yaxis', 'mc-fan': 'yaxis', 'mc-hist': 'xaxis'}; // charts with the user's own amounts
+function plot(id, data, layout) {
+  const l = baseLayout(layout), ax = MONEY[id];
+  if (TOUCH) { l.dragmode = false; ['xaxis', 'yaxis'].forEach(a => l[a] = {...l[a], fixedrange: true}) }
+  if (narrow()) { l.margin = {...l.margin, l: Math.min(l.margin.l, 110), r: 4}; l.legend = {...l.legend, y: -0.3}; l.xaxis = {nticks: 8, ...l.xaxis} }
+  if (UI.p.hide && ax) { l[ax] = {...l[ax], showticklabels: false}; data = data.map(d => ({...d, hovertemplate: d.hovertemplate && MASK})) }
+  Plotly.react($(id), data, l, {...PCFG, displayModeBar: TOUCH ? false : 'hover'});
+}
 
 // ====================================================================== routing
 const VIEWS = ['dashboard', 'esposizione', 'andamento', 'analisi', 'simulazioni', 'movimenti'];
 const loaded = {};
+let view = 'dashboard';
 function route() {
-  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
+  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : UI.p.start;
   VIEWS.forEach(x => $('v-' + x).classList.toggle('on', x === v));
-  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.hash === '#' + v));
-  if (!loaded[v]) { loaded[v] = true; ({esposizione: loadExposure, andamento: loadPerf, analisi: loadBacktest, simulazioni: initSim, movimenti: loadMov}[v] || (() => {}))() }
+  document.querySelectorAll('#nav a').forEach(a => { const on = a.hash === '#' + v; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current') });
+  $('more').classList.toggle('on', ['simulazioni', 'movimenti'].includes(v)); $('dlg-more').close(); view = v;
+  if (!loaded[v]) { loaded[v] = true; ({dashboard: loadIncome, esposizione: loadExposure, andamento: loadPerf, analisi: loadBacktest, simulazioni: initSim, movimenti: loadMov}[v] || (() => {}))() }
   setTimeout(() => document.querySelectorAll('#v-' + v + ' .js-plotly-plot').forEach(p => Plotly.Plots.resize(p)), 30);
 }
 
@@ -99,15 +113,16 @@ function renderDashboard() {
   $('h-value').textContent = eur(t.value);
   $('h-pnl').textContent = `${eurS(t.pnl)} (${pct(t.pnl_pct)})`;
   $('h-day').textContent = `${eurS(t.day_change)} (${pct(t.day_change_pct)})`;
-  const k = [
-    ['Valore di carico', eur(t.cost), ''],
-    ['Rateo maturato', eur(t.accrued), 'escluso dal valore'],
-    ['Valore con rateo', eur(t.value + t.accrued), ''],
-    ['Plusvalenze realizzate', eurS(t.realized), '', sgn(t.realized)],
-    ['Dividendi e cedole', eur(t.income), ''],
-    ['Posizioni aperte', t.n_positions, ''],
-  ];
-  $('kpis').innerHTML = k.map(([l, v, d, c]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v ${c || ''}">${esc(v)}</div><div class="d muted">${esc(d)}</div></div>`).join('');
+  const k = {
+    cost: ['Valore di carico', eur(t.cost)], net: ['Netto se vendi oggi', eur(t.net), '', 'stima, dopo le imposte'],
+    tax: ['Imposte stimate', eur(t.tax), '', 'le perdite non le riducono'],
+    ter: ['Costo annuo degli ETF', eur(t.ter_cost), '', t.ter_missing ? `TER da inserire in ${t.ter_missing} titoli` : 'già dentro i prezzi'],
+    stamp: ['Bollo annuo stimato', eur(t.stamp), '', '0,2% del valore'],
+    accrued: ['Rateo maturato', eur(t.accrued), '', 'escluso dal valore'], gross: ['Valore con rateo', eur(t.value + t.accrued)],
+    realized: ['Plusvalenze realizzate', eurS(t.realized), sgn(t.realized)], income: ['Dividendi e cedole incassati', eur(t.income)],
+    n: ['Posizioni aperte', t.n_positions]};
+  facts('kpis', UI.keys('kpis').map(x => k[x]));
+  renderRibbon();
   renderPosTable();
   const bars = (id, arr) => {
     $(id).innerHTML = arr.map((a, i) => `<div class="r"><span title="${esc(a.label)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.label)}</span>
@@ -120,11 +135,54 @@ function renderDashboard() {
   bars('al-class', PF.allocation.asset_class);
   bars('al-instr', PF.allocation.instrument);
 }
+// ---- the portfolio as a strip: one segment per region, the desired weights underneath
+let ribSel = null;
+function byRegion(targets) { // regions inside the strategy (all of them when there is none) with current and desired share
+  const g = {}, some = Object.keys(targets).length;
+  Object.keys(targets).forEach(k => g[k] = 0);
+  PF.positions.filter(p => p.qty > 0).forEach(p => { const k = p.region || 'n/d'; if (!some || k in targets) g[k] = (g[k] || 0) + p.value });
+  const tot = Object.values(g).reduce((a, v) => a + v, 0), sum = Object.values(targets).reduce((a, v) => a + v, 0);
+  return {tot, rows: Object.entries(g).map(([k, v]) => ({k, v, now: tot ? v / tot : 0, want: sum ? targets[k] / sum : null})).sort((a, b) => b.v - a.v)};
+}
+function renderRibbon() {
+  const {tot, rows} = byRegion(STRATS[stCur]?.targets || {}); if (!tot) { $('ribbon').innerHTML = ''; return }
+  const plan = rows.some(r => r.want != null), far = rows.reduce((a, r) => Math.abs(r.now - r.want) > Math.abs(a.now - a.want) ? r : a, rows[0]);
+  const s = rows.find(r => r.k === ribSel) || (plan ? far : rows[0]), gap = (s.want - s.now) * tot, focus = document.activeElement?.dataset?.r;
+  const text = r => `${r.k}: ${pct(r.now, 1, false)}${r.want == null ? '' : `, desiderato ${pct(r.want, 1, false)}`}`;
+  $('ribbon').innerHTML = `<div class="rib" role="group" aria-label="Pesi attuali per regione">${rows.filter(r => r.v > 0).map(r => `<button data-r="${esc(r.k)}" style="flex-grow:${r.now}" aria-pressed="${r === s}" aria-label="${esc(text(r))}" title="${esc(text(r))}"><span>${esc(r.k)}</span><span>${pct(r.now, 0, false)}</span></button>`).join('')}</div>
+    ${plan ? `<div class="rib want" aria-hidden="true">${rows.map(r => `<i class="${r === s ? 'on' : ''}" style="flex:${r.want} 1 0"></i>`).join('')}</div>` : ''}
+    <p aria-live="polite">${esc(text(s))}${plan ? `. ${Math.abs(gap) < 1 ? 'In linea.' : gap > 0 ? `Mancano ${eur(gap, 0)}.` : `${eur(-gap, 0)} di troppo.`}${s === far && !ribSel ? ' È lo scarto maggiore.' : ''}` : ''}</p>`;
+  $('ribbon').querySelectorAll('button').forEach(b => { b.onclick = () => { ribSel = b.dataset.r; renderRibbon() }; if (b.dataset.r === focus) b.focus() });
+}
+// ---- expected income
+async function loadIncome() {
+  try {
+    const r = await api('/api/income?months=' + $('inc-months').value);
+    $('inc-out').innerHTML = (r.events.length ? `<p>Netto previsto <b>${eur(r.net)}</b> <span class="muted">(lordo ${eur(r.gross)}, rimborsi esclusi)</span></p>
+      <div class="scroll" style="max-height:360px"><table><thead><tr><th>Data</th><th>Titolo</th><th class="num">Lordo €</th><th class="num">Netto €</th></tr></thead><tbody>${r.events.map(e =>
+        `<tr><td>${fmtDate(e.date)}</td><td class="name"><b>${esc(e.name)}</b><small>${esc(e.kind)}</small></td><td class="num">${amt(e.gross, 2)}</td><td class="num"><b>${amt(e.net, 2)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nessun incasso previsto nel periodo.</p>') +
+      (r.missing.length ? `<div class="warn">Manca la cedola di ${r.missing.map(m => esc(m.name)).join(', ')}: scrivila in Movimenti, "Modifica" sul titolo.</div>` : '') +
+      '<p class="note">Le cedole dei BTP vengono dalle condizioni del titolo. I dividendi degli ETF sono una stima: ripetono quelli degli ultimi 12 mesi.</p>';
+  } catch (e) { $('inc-out').innerHTML = `<p class="err">${esc(e.message)}</p>` }
+}
+// ---- new money without selling
+async function invest(e) {
+  e.preventDefault();
+  const targets = STRATS[stCur]?.targets;
+  if (!targets) { $('inv-out').innerHTML = '<div class="warn">Salva prima una desiderata in "Strategia": serve per sapere cosa comprare.</div>'; return }
+  busy($('inv-out'), true);
+  try {
+    const r = await api('/api/invest', {method: 'POST', body: {amount: +$('inv-amount').value, min_order: +$('inv-min').value || 0, targets}}), buy = r.orders.filter(o => o.qty);
+    $('inv-out').innerHTML = (buy.length ? `<div class="scroll"><table><thead><tr><th>Compra</th><th class="num">Quote</th><th class="num">€</th><th class="num">Peso dopo</th><th class="num hide-sm">Desiderato</th></tr></thead><tbody>${buy.map(o =>
+      `<tr><td class="name"><b>${esc(o.name)}</b><small>${esc(o.symbol || '')} a ${num(o.price, 2)}</small></td><td class="num"><b>${o.qty}</b></td><td class="num">${num(o.amount)}</td><td class="num">${pct(o.after, 1, false)}</td><td class="num hide-sm">${pct(o.target, 1, false)}</td></tr>`).join('')}</tbody></table></div>` : '<p>Con questo importo non si compra nemmeno una quota utile.</p>') +
+      `<p class="note">Restano ${num(r.left)} €. Desiderata usata: ${esc(STRATS[stCur].name)}. ${r.full > 1 ? `Per arrivare ai pesi desiderati senza vendere servirebbero circa ${eur(r.full, 0)}.` : ''}${r.empty.length ? ` Non hai titoli in ${esc(r.empty.join(', '))}: quota ripartita sul resto.` : ''} Commissioni escluse.</p>`;
+  } catch (x) { $('inv-out').innerHTML = `<p class="err">${esc(x.message)}</p>` } finally { busy($('inv-out'), false) }
+}
 // ---- strategy: desired weight by region against the current one
 let TARGETS = {}, stCur = 0, stDirty = false;
 function useStrategy(i) { stCur = Math.max(0, Math.min(i, STRATS.length - 1)); TARGETS = STRATS[stCur]?.targets || {}; stDirty = false; $('st-name').value = STRATS[stCur]?.name || 'Desiderata' }
 async function saveStrategies(list, i, msg) {
-  try { STRATS = await api('/api/strategies', {method: 'PUT', body: list}); useStrategy(i); renderStrategy(); initBenchChecks(); loaded.analisi = false; toast(msg) }
+  try { STRATS = await api('/api/strategies', {method: 'PUT', body: list}); useStrategy(i); renderStrategy(); renderRibbon(); initBenchChecks(); loaded.analisi = false; toast(msg) }
   catch (e) { toast('Errore: ' + e.message) }
 }
 function renderStrategy() {
@@ -135,19 +193,18 @@ function renderStrategy() {
   PF.positions.filter(p => p.qty > 0).forEach(p => { const k = p.region || 'n/d'; (g[k] = g[k] || {v: 0, items: []}).v += p.value; g[k].items.push(p) });
   const base = Object.entries(g).reduce((a, [k, x]) => a + (k in TARGETS ? x.v : 0), 0);
   const rows = Object.entries(g).sort((a, b) => (b[0] in TARGETS) - (a[0] in TARGETS) || b[1].v - a[1].v);
-  $('st-table').innerHTML = `<thead><tr><th>Regione</th><th class="num">Valore €</th><th class="num">Attuale</th><th class="num">Desiderato %</th><th class="num">Scarto</th><th class="num">Correzione €</th><th>Quote</th></tr></thead><tbody>` + rows.map(([k, x]) => {
+  $('st-table').innerHTML = `<thead><tr><th>Regione</th><th class="num hide-sm">Valore €</th><th class="num">Attuale</th><th class="num">Desiderato %</th><th class="num hide-sm">Scarto</th><th class="num">Correzione</th></tr></thead><tbody>` + rows.map(([k, x]) => {
     const on = k in TARGETS && base > 0, cur = on ? x.v / base : null, d = on ? TARGETS[k] / 100 - cur : null, e = on ? d * base : null;
-    return `<tr><td class="name"><b>${esc(k)}</b><small>${esc(x.items.map(p => p.symbol || p.name).join(' + '))}</small></td><td class="num">${num(x.v)}</td><td class="num">${pct(cur, 2, false)}</td>
+    return `<tr><td class="name"><b>${esc(k)}</b><small>${esc(x.items.map(p => (p.symbol || p.name).replace('BIT:', '')).join(' + '))}</small></td><td class="num hide-sm">${amt(x.v)}</td><td class="num">${pct(cur, narrow() ? 1 : 2, false)}</td>
       <td class="num"><input type="number" min="0" max="100" step="any" data-target="${esc(k)}" aria-label="Peso desiderato ${esc(k)}" value="${TARGETS[k] ?? ''}" style="width:90px;text-align:right"></td>
-      <td class="num">${d == null ? '–' : pct(d)}</td><td class="num ${sgn(e)}">${eurS(e)}</td>
-      <td class="small">${on ? x.items.filter(p => p.last).map(p => `${e > 0 ? '+' : ''}${num(e / p.last, 1)} ${esc(p.symbol || p.name)}`).join('<br>o ') : 'fuori strategia'}</td></tr>`;
+      <td class="num hide-sm">${d == null ? '–' : pct(d)}</td><td class="num">${on ? `<b class="${sgn(e)}">${eurS(e, 0)}</b><br><small class="muted">${x.items.filter(p => p.last).map(p => `${e > 0 ? '+' : ''}${UI.p.hide ? MASK : num(e / p.last, 1)} ${esc(p.symbol || p.name)}`).join('<br>o ')}</small>` : '<small class="muted">fuori strategia</small>'}</td></tr>`;
   }).join('') + '</tbody>';
   const inputs = [...$('st-table').querySelectorAll('[data-target]')];
   const sum = () => { const s = inputs.reduce((a, i) => a + (+i.value || 0), 0); $('st-sum').innerHTML = `Totale: <b class="${Math.abs(s - 100) > 0.05 ? 'neg' : ''}">${num(s)}%</b>` };
   inputs.forEach(i => i.oninput = () => { stDirty = true; sum() }); sum();
   const read = () => { const t = {}; inputs.forEach(i => { if (i.value !== '') t[i.dataset.target] = +i.value }); return t };
   $('st-name').oninput = () => { stDirty = true };
-  $('st-pick').onchange = () => { if (stDirty) toast('Modifiche non salvate scartate'); useStrategy(+$('st-pick').value); renderStrategy() };
+  $('st-pick').onchange = () => { if (stDirty) toast('Modifiche non salvate scartate'); useStrategy(+$('st-pick').value); renderStrategy(); renderRibbon() };
   $('st-save').onclick = () => { const l = [...STRATS]; l[stCur] = {name: $('st-name').value, targets: read()}; saveStrategies(l, stCur, 'Desiderata salvata') };
   // the copy takes the weights on screen, so unsaved changes become a new version and the original stays as it was
   $('st-copy').onclick = () => {
@@ -157,40 +214,31 @@ function renderStrategy() {
   };
   $('st-del').onclick = () => confirmBtn($('st-del'), () => saveStrategies(STRATS.filter((_, i) => i !== stCur), 0, 'Desiderata eliminata'));
 }
-const POS_COLS = [
-  ['name', 'Titolo'], ['qty', 'Quantità', 1], ['avg_price', 'P.zo medio', 1], ['last', 'Prezzo', 1],
-  ['day_change_pct', 'Oggi', 1], ['cost', 'Carico €', 1], ['value', 'Valore €', 1], ['pnl', 'Var €', 1],
-  ['pnl_pct', 'Var %', 1], ['weight', 'Peso', 1], ['accrued', 'Rateo', 1]];
+const px = r => r.price_mult === 0.01 ? 2 : r.last < 20 ? 3 : 2;
+const POS_COLS = { // key: label, cell, total
+  name: ['Titolo', r => `<b title="${esc(r.name)}">${esc(r.name)}</b><small>${esc(r.price_source === 'fixed' ? 'prezzo fisso' : r.symbol ? r.symbol.replace('BIT:', 'Borsa Italiana ') : 'prezzo manuale')}</small>`, () => '<b>Totale</b>'],
+  value: ['Valore €', r => `<b>${amt(r.value)}</b>`, t => `<b>${amt(t.value)}</b>`],
+  pnl_pct: ['Var %', r => pct(r.pnl_pct), t => pct(t.pnl_pct), 1], pnl: ['Var €', r => eurS(r.pnl), t => eurS(t.pnl), 1],
+  day_change_pct: ['Oggi', r => pct(r.day_change_pct), t => pct(t.day_change_pct), 1],
+  weight: ['Peso', (r, max) => `<div style="display:flex;gap:6px;align-items:center;justify-content:flex-end">${pct(r.weight, 1, false)}<div class="wbar" style="width:${(r.weight / max * 40).toFixed(1)}px"></div></div>`, () => '100%'],
+  qty: ['Quantità', r => amt(r.qty, r.qty % 1 ? 3 : 0)], avg_price: ['P.zo medio', r => num(r.avg_price, px(r) + 1)], last: ['Prezzo', r => num(r.last, px(r))],
+  cost: ['Carico €', r => amt(r.cost), t => amt(t.cost)], accrued: ['Rateo €', r => r.accrued ? amt(r.accrued, 2) : '', t => amt(t.accrued, 2)],
+  tax: ['Imposte stimate €', r => amt(r.tax), t => amt(t.tax)], net: ['Netto stimato €', r => amt(r.net), t => amt(t.net)],
+  ter: ['TER %', r => num(r.ter)], ter_cost: ['Costo annuo €', r => amt(r.ter_cost, 2), t => amt(t.ter_cost, 2)],
+  region: ['Regione', r => esc(r.region)], isin: ['ISIN', r => esc(r.isin)]};
 function renderPosTable() {
   const rows = PF.positions.filter(p => p.qty > 0).sort((a, b) => {
     const x = a[sortKey], y = b[sortKey];
     return typeof x === 'string' ? sortDir * x.localeCompare(y) : sortDir * ((x ?? -1e18) - (y ?? -1e18));
   });
-  const maxW = Math.max(...rows.map(r => r.weight), 0.0001);
-  const head = `<thead><tr>${POS_COLS.map(([k, l, n]) => `<th class="sort ${n ? 'num' : ''}" data-k="${k}">${esc(l)}${sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>`;
-  const body = rows.map(r => {
-    const d = r.price_mult === 0.01 ? 2 : (r.last < 20 ? 3 : 2);
-    return `<tr>
-    <td class="name"><b title="${esc(r.name)}">${esc(r.name)}</b><small>${esc(r.price_source === 'fixed' ? 'prezzo fisso' : r.symbol ? r.symbol.replace('BIT:', 'Borsa Italiana ') : 'prezzo manuale')} · ${esc(r.isin || '')}</small></td>
-    <td class="num">${num(r.qty, r.qty % 1 ? 3 : 0)}</td>
-    <td class="num">${num(r.avg_price, d + 1)}</td>
-    <td class="num">${num(r.last, d)}</td>
-    <td class="num ${sgn(r.day_change_pct)}">${pct(r.day_change_pct)}</td>
-    <td class="num">${num(r.cost)}</td>
-    <td class="num"><b>${num(r.value)}</b></td>
-    <td class="num ${sgn(r.pnl)}">${eurS(r.pnl)}</td>
-    <td class="num ${sgn(r.pnl_pct)}">${pct(r.pnl_pct)}</td>
-    <td class="num" style="min-width:90px"><div style="display:flex;gap:6px;align-items:center;justify-content:flex-end">${pct(r.weight, 1, false)}<div class="wbar" style="width:${(r.weight / maxW * 40).toFixed(1)}px"></div></div></td>
-    <td class="num">${r.accrued ? num(r.accrued) : ''}</td></tr>`;
-  }).join('');
-  const t = PF.totals;
-  const foot = `<tfoot><tr><td><b>Totale</b></td><td></td><td></td><td></td><td class="num ${sgn(t.day_change_pct)}">${pct(t.day_change_pct)}</td>
-    <td class="num"><b>${num(t.cost)}</b></td><td class="num"><b>${num(t.value)}</b></td><td class="num ${sgn(t.pnl)}"><b>${eurS(t.pnl)}</b></td>
-    <td class="num ${sgn(t.pnl_pct)}"><b>${pct(t.pnl_pct)}</b></td><td class="num">100%</td><td class="num">${num(t.accrued)}</td></tr></tfoot>`;
-  $('pos-table').innerHTML = head + '<tbody>' + body + '</tbody>' + foot;
-  $('pos-table').querySelectorAll('th.sort').forEach(th => th.onclick = () => {
-    const k = th.dataset.k; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = k === 'name' ? 1 : -1 }
-    renderPosTable();
+  const max = Math.max(...rows.map(r => r.weight), 0.0001), cols = UI.keys('cols-pos'), left = {name: 'name', region: '', isin: ''};
+  const td = (k, r, html) => `<td class="${left[k] ?? 'num'} ${POS_COLS[k][3] ? sgn(r[k]) : ''}">${html}</td>`;
+  $('pos-table').innerHTML = `<thead><tr>${cols.map(k => `<th class="${k in left ? '' : 'num'}" aria-sort="${sortKey === k ? sortDir > 0 ? 'ascending' : 'descending' : 'none'}"><button class="th" data-k="${k}">${POS_COLS[k][0]}${sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`).join('')}</tr></thead>
+    <tbody>${rows.map(r => `<tr>${cols.map(k => td(k, r, POS_COLS[k][1](r, max))).join('')}</tr>`).join('')}</tbody>
+    <tfoot><tr>${cols.map(k => td(k, PF.totals, POS_COLS[k][2]?.(PF.totals) ?? '')).join('')}</tr></tfoot>`;
+  $('pos-table').querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+    const k = b.dataset.k; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = k in left ? 1 : -1 }
+    UI.p.ctl.sort = [sortKey, sortDir]; UI.save(); renderPosTable(); $('pos-table').querySelector(`[data-k="${k}"]`).focus();
   });
 }
 
@@ -200,7 +248,7 @@ const METHOD = {real: 'Reale', upload: 'Reale (caricato)', index: 'Indice', esti
 let EX = null, dim = 'country', exLimit = 200, exCos = {key: '', rows: []};
 async function loadExposure() {
   const v = $('v-esposizione'); if (!EX) busy(v, true);
-  try { EX = await api('/api/exposure'); exCos.key = ''; await renderExposure(); renderSources() }
+  try { EX = await api('/api/exposure'); exCos.key = ''; await renderExposure(); renderSources(); api('/api/exposure/overlap').then(renderOverlap).catch(() => {}) }
   catch (e) { $('x-warn').innerHTML = `<div class="warn err">${esc(e.message)}</div>` } finally { busy(v, false) }
 }
 const exFund = () => $('x-fund').value;
@@ -215,7 +263,7 @@ async function renderExposure() {
   const list = exAssets(), total = list.reduce((s, a) => s + a.value, 0);
   const miss = list.filter(a => a.method === 'missing');
   $('x-warn').innerHTML = miss.length ? `<div class="warn">Composizione non disponibile per: ${miss.map(a => esc(a.name)).join(', ')}. Conta come "Non classificato": carica il file dell'emittente qui sotto.</div>` : '';
-  $('x-map-card').hidden = dim !== 'country'; $('x-find-l').hidden = dim !== 'company';
+  $('x-map').hidden = dim !== 'country'; $('x-map-note').hidden = dim === 'country'; $('x-find-l').hidden = dim !== 'company';
   if (dim === 'company') return renderCompanies(total);
   $('x-more').hidden = true;
   const g = {};
@@ -230,7 +278,7 @@ async function renderExposure() {
   $('x-title').textContent = `${label}: ${rows.length} voci, ${eur(total)}`;
   $('x-table').innerHTML = `<thead><tr><th>${label}</th><th style="width:35%"><span class="hide-sm">Peso</span></th><th class="num">%</th><th class="num">€</th><th class="hide-sm">Viene soprattutto da</th></tr></thead><tbody>` + rows.map(x =>
     `<tr><td class="name"><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</td><td><div class="wbar" style="width:${(x.v / max * 100).toFixed(2)}%;height:12px"></div></td>
-      <td class="num"><b>${pct(x.v / total, 2, false)}</b></td><td class="num">${num(x.v)}</td>
+      <td class="num"><b>${pct(x.v / total, 2, false)}</b></td><td class="num">${amt(x.v)}</td>
       <td class="small muted hide-sm">${Object.entries(x.by).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s, v]) => `${esc(s.replace('BIT:', ''))} ${pct(v / x.v, 0, false)}`).join(' · ')}</td></tr>`).join('') + '</tbody>';
   if (dim === 'country') {
     const m = rows.filter(x => x.key !== 'ND');
@@ -252,8 +300,14 @@ async function renderCompanies(total) {
   const s = rows.reduce((a, [, r]) => a + r[4], 0);
   $('x-title').textContent = `${nf(0).format(rows.length)} società${f ? ` trovate, ${pct(s / total, 2, false)} del totale` : `, ${eur(total)}`}`;
   $('x-table').innerHTML = `<thead><tr><th class="num">#</th><th>Società</th><th>Paese</th><th class="hide-sm">Settore</th><th class="num">%</th><th class="num">€</th><th class="hide-sm">In</th></tr></thead><tbody>` + rows.slice(0, exLimit).map(([i, r]) =>
-    `<tr><td class="num muted">${i}</td><td class="name"><b>${esc(r[0])}</b><small>${esc(r[1])}</small></td><td>${esc(name(r))}</td><td class="hide-sm">${esc(r[3])}</td><td class="num"><b>${pct(r[4] / total, 3, false)}</b></td><td class="num">${num(r[4])}</td><td class="small muted hide-sm">${esc(r[5].map(x => x.replace('BIT:', '')).join(', '))}</td></tr>`).join('') + '</tbody>';
+    `<tr><td class="num muted">${i}</td><td class="name"><b>${esc(r[0])}</b><small>${esc(r[1])}</small></td><td>${esc(name(r))}</td><td class="hide-sm">${esc(r[3])}</td><td class="num"><b>${pct(r[4] / total, 3, false)}</b></td><td class="num">${amt(r[4])}</td><td class="small muted hide-sm">${esc(r[5].map(x => x.replace('BIT:', '')).join(', '))}</td></tr>`).join('') + '</tbody>';
   $('x-more').hidden = rows.length <= exLimit;
+}
+function renderOverlap(o) {
+  if (o.labels.length < 2) { $('x-over').textContent = 'Servono almeno due ETF con la composizione disponibile.'; return }
+  plot('x-over', [{type: 'heatmap', x: o.labels, y: o.labels, z: o.matrix.map((r, i) => r.map((v, j) => i === j ? null : v)), customdata: o.names.map(a => o.names.map(b => `${a}<br>${b}`)), zmin: 0, zmax: 1, xgap: 2, ygap: 2, hoverongaps: false,
+    colorscale: [[0, C.dmid], [1, C.s[0]]], showscale: false, text: o.matrix.map((r, i) => r.map((v, j) => i === j ? '' : num(v * 100, 0))), texttemplate: '%{text}', textfont: {size: 11}, hovertemplate: '%{customdata}: %{z:.0%}<extra></extra>'}],
+    {hovermode: 'closest', margin: {l: 90, r: 16, t: 8, b: 70}, xaxis: {type: 'category', tickangle: -45, gridcolor: 'rgba(0,0,0,0)'}, yaxis: {type: 'category', autorange: 'reversed', gridcolor: 'rgba(0,0,0,0)'}});
 }
 function renderSources() {
   $('x-src').innerHTML = `<thead><tr><th>Titolo</th><th>Composizione</th><th class="num">Titoli dentro</th><th>Aggiornata</th><th></th></tr></thead><tbody>` + EX.assets.map(a =>
@@ -269,7 +323,7 @@ function renderSources() {
 
 // ====================================================================== andamento
 const PERIODS = [['1M', 'Un mese'], ['3M', '3 mesi'], ['6M', '6 mesi'], ['YTD', 'Da inizio anno'], ['1A', 'Un anno'], ['3A', '3 anni'], ['MAX', 'Tutto']];
-let period = 'YTD';
+let period = UI.p.ctl.period || 'YTD';
 function periodStart(p) {
   const d = new Date();
   if (p === 'YTD') return `${d.getFullYear()}-01-01`;
@@ -280,19 +334,20 @@ function periodStart(p) {
 function initPerfControls() {
   $('p-chips').innerHTML = PERIODS.map(([k, l]) => `<button data-p="${k}" title="${esc(l)}" class="${k === period ? 'on' : ''}">${k === '1A' ? '1 anno' : k === '3A' ? '3 anni' : k === 'MAX' ? 'Tutto' : k}</button>`).join('');
   $('p-chips').querySelectorAll('button').forEach(b => b.onclick = () => {
-    period = b.dataset.p; $('p-start').value = periodStart(period); $('p-end').value = '';
+    period = UI.p.ctl.period = b.dataset.p; UI.save(); $('p-start').value = periodStart(period); $('p-end').value = '';
     $('p-chips').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); loadPerf();
   });
   $('p-start').value = periodStart(period);
   $('p-go').onclick = () => { $('p-chips').querySelectorAll('button').forEach(x => x.classList.remove('on')); loadPerf() };
 }
+let lastPerf = null;
 async function loadPerf() {
   const v = $('v-andamento'); busy(v, true);
   try {
     const q = new URLSearchParams();
     if ($('p-start').value) q.set('start', $('p-start').value);
     if ($('p-end').value) q.set('end', $('p-end').value);
-    if ($('p-bench').value) q.set('benchmark', $('p-bench').value);
+    if ($('p-bench').value) q.set('benchmark', $('p-bench').value.trim().toUpperCase());
     const r = await api('/api/performance?' + q);
     if (r.empty) { $('p-warn').innerHTML = '<div class="warn">Nessun movimento nel periodo.</div>'; return }
     renderPerf(r);
@@ -301,14 +356,13 @@ async function loadPerf() {
 function renderPerf(r) {
   const k = r.kpi;
   const short = (new Date(r.end) - new Date(r.first_date)) / 864e5 < 30;
-  $('p-warn').innerHTML = short ? `<div class="warn">Il primo movimento registrato è del ${fmtDate(r.first_date)}, quindi lo storico reale è ancora corto. Se i titoli li hai comprati prima, anticipa "Inizio dello storico" quando carichi l'estratto in "Titoli e movimenti". Intanto la sezione "Analisi e benchmark" mostra come sarebbe andato negli anni il portafoglio attuale.</div>` : '';
-  $('p-kpis').innerHTML = [
-    ['Periodo', `${fmtDate(r.start)} – ${fmtDate(r.end)}`, ''],
-    ['Valore iniziale', eur(k.start_value), ''], ['Valore finale', eur(k.end_value), ''],
-    ['Versato netto', eurS(k.flows), ''], ['Guadagno €', eurS(k.gain), sgn(k.gain)],
-    ['TWR', pct(k.twr), sgn(k.twr)], ['Annualizzato', k.annualized == null ? '–' : pct(k.annualized), sgn(k.annualized)],
-    ['Max drawdown', pct(k.max_drawdown), sgn(k.max_drawdown)],
-  ].map(([l, v, c]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v ${c}" style="font-size:19px">${esc(v)}</div></div>`).join('');
+  $('p-warn').innerHTML = short ? `<div class="warn">Il primo movimento registrato è del ${fmtDate(r.first_date)}, quindi lo storico reale è ancora corto. Se i titoli li hai comprati prima, anticipa "Inizio dello storico" quando carichi l'estratto in "Movimenti". Intanto la pagina "Analisi" mostra come sarebbe andato negli anni il portafoglio attuale.</div>` : '';
+  const year = k.annualized != null, f = {
+    period: ['Periodo', `${fmtDate(r.start)} – ${fmtDate(r.end)}`], start: ['Valore iniziale', eur(k.start_value)], end: ['Valore finale', eur(k.end_value)],
+    flows: ['Versato netto', eurS(k.flows)], gain: ['Guadagno', eurS(k.gain), sgn(k.gain)], twr: ['TWR', pct(k.twr), sgn(k.twr), 'senza l’effetto dei versamenti'],
+    irr: [year ? 'IRR annuo' : 'IRR nel periodo', pct(year ? k.irr : k.irr_period), sgn(k.irr), 'conta quando hai versato'],
+    ann: ['TWR annualizzato', pct(k.annualized), sgn(k.annualized)], dd: ['Discesa massima', pct(k.max_drawdown), sgn(k.max_drawdown)]};
+  facts('p-kpis', UI.keys('kpis-perf').map(x => f[x])); lastPerf = r;
   const s = r.series;
   plot('p-value', [
     {x: s.dates, y: s.value, name: 'Valore', type: 'scatter', mode: 'lines', line: {color: C.s[0], width: 2}, hovertemplate: '%{y:,.2f} €'},
@@ -317,10 +371,11 @@ function renderPerf(r) {
   const tr = [{x: s.dates, y: s.twr, name: 'Portafoglio', type: 'scatter', mode: 'lines', line: {color: C.s[0], width: 2}, hovertemplate: '%{y:+.2%}'}];
   if (r.benchmark) tr.push({x: s.dates, y: r.benchmark.values, name: r.benchmark.symbol, type: 'scatter', mode: 'lines', line: {color: C.s[2], width: 2}, hovertemplate: '%{y:+.2%}'});
   plot('p-ret', tr, {yaxis: {gridcolor: C.line, tickformat: '+.1%', zerolinecolor: C.muted}, showlegend: tr.length > 1});
+  plot('p-dd', [{x: s.dates, y: s.drawdown, type: 'scatter', mode: 'lines', fill: 'tozeroy', line: {color: C.dneg, width: 1.5}, hovertemplate: '%{y:.1%}<extra></extra>'}], {yaxis: {gridcolor: C.line, tickformat: '.0%', zerolinecolor: C.muted}});
   // per asset
-  $('p-assets').innerHTML = `<thead><tr><th>Titolo</th><th class="num">Valore inizio</th><th class="num">Versato netto</th><th class="num">Valore fine</th><th class="num">Guadagno €</th><th class="num">Rendimento</th><th class="num hide-sm">Contributo</th></tr></thead><tbody>` +
-    r.per_asset.map(a => `<tr><td class="name"><b>${esc(a.name)}</b><small>${esc(a.symbol || 'manuale')}</small></td><td class="num">${num(a.start_value)}</td><td class="num">${num(a.flows)}</td><td class="num">${num(a.end_value)}</td>
-      <td class="num ${sgn(a.gain)}">${eurS(a.gain)}</td><td class="num ${sgn(a.return)}">${pct(a.return)}</td><td class="num hide-sm ${sgn(a.contribution)}">${pct(a.contribution)}</td></tr>`).join('') + '</tbody>';
+  $('p-assets').innerHTML = `<thead><tr><th>Titolo</th><th class="num">Guadagno €</th><th class="num">Rendimento</th><th class="num">Contributo</th><th class="num">Valore inizio</th><th class="num">Versato netto</th><th class="num">Valore fine</th></tr></thead><tbody>` +
+    r.per_asset.map(a => `<tr><td class="name"><b>${esc(a.name)}</b><small>${esc((a.symbol || 'manuale').replace('BIT:', ''))}</small></td><td class="num ${sgn(a.gain)}">${eurS(a.gain)}</td><td class="num ${sgn(a.return)}">${pct(a.return)}</td><td class="num ${sgn(a.contribution)}">${pct(a.contribution)}</td>
+      <td class="num">${amt(a.start_value)}</td><td class="num">${amt(a.flows)}</td><td class="num">${amt(a.end_value)}</td></tr>`).join('') + '</tbody>';
   // monthly heat
   const byY = {};
   r.monthly.forEach(m => { const [y, mo] = m.month.split('-'); (byY[y] = byY[y] || {})[+mo] = m });
@@ -347,14 +402,13 @@ function heatCell(v, title, bold) {
 // ====================================================================== analisi
 let COMPONENTS = [], lastBT = null;
 function initBenchChecks() {
-  const off = new Set(), was = new Set();  // keep the choices already made; new entries start selected
-  document.querySelectorAll('#b-strats input, #b-benchs input').forEach(i => { was.add(i.value); if (!i.checked) off.add(i.value) });
-  const box = (value, name, on) => `<label><input type="checkbox" value="${esc(value)}" ${(was.has(value) ? !off.has(value) : on) ? 'checked' : ''}>${swatch(name)}${esc(name)}</label>`;
+  const box = (value, name, on) => `<label><input type="checkbox" value="${esc(value)}" ${UI.p.ctl['b:' + value] ?? on ? 'checked' : ''}>${swatch(name)}${esc(name)}</label>`;
   const bonds = (PF?.positions || []).some(p => p.qty > 0 && p.asset_class === 'Obbligazionario');
   $('b-strats').innerHTML = (bonds ? box('eq', CUR_EQ, true) : '') + STRATS.map(s => box('s:' + s.name, s.name, true)).join('');
   $('b-benchs').innerHTML = BENCH.map(b => box(b.id, b.name, ['world', '6040'].includes(b.id))).join('');
-  $('p-bench').innerHTML = '<option value="">nessuno</option>' + ['IWDA.AS', 'VWCE.DE', 'EIMI.MI', 'CSSPX.MI', 'XGLE.DE', 'IITB.MI'].map(s => `<option>${s}</option>`).join('');
+  $('bench-list').innerHTML = ['IWDA.AS', 'VWCE.DE', 'EIMI.MI', 'CSSPX.MI', 'XGLE.DE', 'IITB.MI'].map(s => `<option value="${s}">`).join('');
 }
+const pickBench = e => { UI.p.ctl['b:' + e.target.value] = e.target.checked; UI.save(); loadBacktest() };
 // regions -> today's assets of that region, each with its share of the region
 function strategyPortfolio(s, warn) {
   const region = {}; PF.positions.forEach(p => region[p.id] = p.region || 'n/d');
@@ -378,9 +432,11 @@ async function loadBacktest() {
     BENCH.filter(b => sel.includes(b.id)).forEach(b => ports.push({name: b.name, components: b.components, is_benchmark: true}));
     const cust = $('b-custom').value.trim().toUpperCase();
     if (cust) ports.push({name: cust, components: [{chain: [cust], weight: 1}], is_benchmark: true});
-    const r = await api('/api/backtest', {method: 'POST', body: {portfolios: ports, start: $('b-start').value || null, end: $('b-end').value || null, rebalance: $('b-reb').value, rf: (+$('b-rf').value || 0) / 100}});
+    const r = await api('/api/backtest', {method: 'POST', body: {portfolios: ports, start: $('b-start').value || null, end: $('b-end').value || null, rebalance: $('b-reb').value, rf: (+$('b-rf').value || 0) / 100,
+      band: (+$('b-band').value || 0) / 100, band_rel: (+$('b-bandr').value || 0) / 100, initial: +$('b-init').value || 10000, monthly: +$('b-month').value || 0, inflation: (+$('b-infl').value || 0) / 100}});
     if (r.error) throw new Error(r.error);
     r.warnings = [...warn, ...(r.warnings || [])];
+    r.money = {initial: +$('b-init').value || 10000, monthly: +$('b-month').value || 0, inflation: +$('b-infl').value || 0};
     lastBT = r; renderBacktest(r);
     api('/api/correlation' + ($('b-start').value ? '?start=' + $('b-start').value : '')).then(renderCorr).catch(() => {});
   } catch (e) { $('b-warn').innerHTML = `<div class="warn err">${esc(e.message)}</div>` } finally { busy(v, false) }
@@ -396,27 +452,30 @@ function histNote(r) {
   const n = Object.keys(r.repairs || {}).length;
   return `<p class="note" style="margin:0 0 10px">Storico comune dal ${fmtDate(r.limit.date)}: il limite è ${esc(r.limit.label)}.${n ? ` Corretti salti di prezzo falsi di Yahoo in ${n} titoli (${Object.entries(r.repairs).map(([k, v]) => `${esc(k)}: ${v}`).join(', ')}).` : ''}</p>`;
 }
+const METRICS = {total: ['Rendimento totale', pct], cagr: ['Rendimento medio annuo (CAGR)', pct], final: ['Capitale finale', v => eur(v, 0)], invested: ['Versato in tutto', v => eur(v, 0)], irr: ['IRR annuo con i versamenti', pct],
+  vol: ['Volatilità annua', v => pct(v, 1, false)], sharpe: ['Sharpe', v => num(v)], sortino: ['Sortino', v => num(v)],
+  max_dd: ['Drawdown massimo', pct], dd_peak: ['Dal picco del', fmtDate], dd_trough: ['Al minimo del', fmtDate], dd_recovery: ['Recuperato il', v => v ? fmtDate(v) : 'non ancora'],
+  underwater: ['Più lungo tempo sotto il massimo', v => num(v / 365.25, 1) + ' anni'], ulcer: ['Indice Ulcer (discese, in media)', v => pct(v, 1, false)], upi: ['Rendimento per unità di Ulcer', v => num(v)], calmar: ['Calmar', v => num(v)],
+  best_month: ['Mese migliore', pct], worst_month: ['Mese peggiore', pct], pos_months: ['Mesi positivi', v => pct(v, 0, false)], best_year: ['Anno migliore', pct], worst_year: ['Anno peggiore', pct],
+  rebalances: ['Ribilanciamenti', v => num(v, 0)], beta: ['Beta', v => num(v)], corr: ['Correlazione', v => num(v)], tracking_error: ['Tracking error', v => pct(v, 1, false)],
+  excess_cagr: ['Extra rendimento annuo', pct], info_ratio: ['Information ratio', v => num(v)]};
 function renderBacktest(r) {
   $('b-warn').innerHTML = (r.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join('') + proxyNote(r) + histNote(r);
   const log = $('b-log').checked;
   const lines = (key, fmt, scale = 1) => r.results.map(s => ({x: s.dates, y: s[key].map(v => v == null ? null : v * scale), name: s.name, type: 'scatter', mode: 'lines',
     line: {color: colorFor(s.name), dash: DASH[variant(s.name)], width: s.name === CUR ? 2.5 : 2}, hovertemplate: fmt}));
-  plot('b-growth', lines('index', '%{y:,.0f} €', 10000), {yaxis: {type: log ? 'log' : 'linear', gridcolor: C.line, tickformat: ',.0f'}});
+  const own = r.money.initial !== 10000 || r.money.monthly, lost = UI.p.hide && own;
+  $('b-growth-title').textContent = `Crescita di ${eur(r.money.initial, 0)}${r.money.monthly ? ` più ${eur(r.money.monthly, 0)} al mese` : ''}${r.money.inflation ? ', in euro del primo giorno' : ''}`;
+  plot('b-growth', lines('wealth', lost ? MASK : '%{y:,.0f} €'), {yaxis: {type: log ? 'log' : 'linear', gridcolor: C.line, tickformat: ',.0f', showticklabels: !lost}});
   plot('b-dd', lines('drawdown', '%{y:.1%}'), {yaxis: {gridcolor: C.line, tickformat: '.0%', zerolinecolor: C.muted}});
   renderRolling(r);
   plot('b-years', r.results.map(s => ({x: s.yearly.map(y => String(y.year)), y: s.yearly.map(y => y.return), name: s.name, type: 'bar',
     marker: {color: colorFor(s.name), pattern: {shape: FILL[variant(s.name)], size: 5, solidity: 0.45}, line: {color: C.panel, width: 1}}, hovertemplate: '%{y:+.1%}'})),
     {barmode: 'group', bargap: 0.25, bargroupgap: 0.08, yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}, xaxis: {type: 'category', gridcolor: 'rgba(0,0,0,0)'}});
-  const M = [['Rendimento totale', 'total', pct], ['CAGR', 'cagr', pct], ['Volatilità annua', 'vol', v => pct(v, 1, false)],
-    ['Sharpe', 'sharpe', v => num(v)], ['Sortino', 'sortino', v => num(v)], ['Max drawdown', 'max_dd', pct],
-    ['Dal picco del', 'dd_peak', fmtDate], ['Al minimo del', 'dd_trough', fmtDate], ['Recuperato il', 'dd_recovery', v => v ? fmtDate(v) : 'non ancora'],
-    ['Calmar', 'calmar', v => num(v)], ['Mese migliore', 'best_month', pct], ['Mese peggiore', 'worst_month', pct],
-    ['Mesi positivi', 'pos_months', v => pct(v, 0, false)], ['Anno migliore', 'best_year', pct], ['Anno peggiore', 'worst_year', pct],
-    ['Beta', 'beta', v => num(v)], ['Correlazione', 'corr', v => num(v)], ['Tracking error', 'tracking_error', v => pct(v, 1, false)],
-    ['Extra rendimento annuo', 'excess_cagr', pct], ['Information ratio', 'info_ratio', v => num(v)]];
-  const signed = new Set(['total', 'cagr', 'max_dd', 'best_month', 'worst_month', 'best_year', 'worst_year', 'excess_cagr']);
+  const M = UI.keys('rows-metrics').map(k => { const [l, f] = METRICS[k]; return [l, k, f] });
+  const signed = new Set(['total', 'cagr', 'irr', 'max_dd', 'best_month', 'worst_month', 'best_year', 'worst_year', 'excess_cagr']);
   $('b-metrics').innerHTML = `<thead><tr><th>Metrica</th>${r.results.map(s => `<th class="num">${swatch(s.name)}${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
-    M.map(([l, k, f]) => `<tr><td>${esc(l)}</td>${r.results.map(s => `<td class="num ${signed.has(k) ? sgn(s.metrics[k]) : ''}">${esc(s.metrics[k] == null ? '–' : f(s.metrics[k]))}</td>`).join('')}</tr>`).join('') + '</tbody>';
+    M.map(([l, k, f]) => `<tr><td>${esc(l)}</td>${r.results.map(s => `<td class="num ${signed.has(k) ? sgn(s.metrics[k]) : ''}">${esc(s.metrics[k] == null && k !== 'dd_recovery' ? '–' : f(s.metrics[k]))}</td>`).join('')}</tr>`).join('') + '</tbody>';
   const vs = r.results.find(s => s.vs)?.vs;
   $('b-note').textContent = `Periodo ${fmtDate(r.start)} – ${fmtDate(r.end)}. ` + (vs ? `Beta, correlazione, tracking error ed extra rendimento sono calcolati rispetto a ${vs}, su rendimenti settimanali.` : 'Seleziona un benchmark per avere beta e correlazione.');
   const sc = r.results[0].scenarios;
@@ -425,10 +484,10 @@ function renderBacktest(r) {
 }
 const years = h => h === '1' ? '1 anno' : h + ' anni';
 function renderRolling(r) {
-  const hs = Object.keys(r.results[0].rolling).sort((a, b) => a - b), old = $('r-h').value, oldP = $('r-p').value;
+  const hs = Object.keys(r.results[0].rolling).sort((a, b) => a - b), old = $('r-h').value || UI.p.ctl['r-h'], oldP = $('r-p').value;
   $('r-h').innerHTML = hs.map(h => `<option value="${h}">${years(h)}</option>`).join(''); $('r-h').value = hs.includes(old) ? old : hs.includes('10') ? '10' : hs.at(-1);
   $('r-p').innerHTML = r.results.map(s => `<option>${esc(s.name)}</option>`).join(''); $('r-p').value = r.results.some(s => s.name === oldP) ? oldP : r.results[0].name;
-  $('r-h').onchange = $('r-p').onchange = () => drawRolling(r); drawRolling(r);
+  $('r-h').onchange = $('r-p').onchange = () => { UI.p.ctl['r-h'] = $('r-h').value; UI.save(); drawRolling(r) }; drawRolling(r);
 }
 function drawRolling(r) {
   const h = $('r-h').value, rows = r.results.filter(s => s.rolling[h]);
@@ -438,8 +497,8 @@ function drawRolling(r) {
   plot('r-plot', rows.map(s => ({x: s.rolling[h].dates.map(end), y: s.rolling[h].cagr, name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), dash: DASH[variant(s.name)], width: s.name === CUR ? 2.5 : 2}, hovertemplate: '%{y:+.1%}'})),
     {xaxis: {title: {text: 'mese di partenza', font: {size: 12, color: C.muted}}, gridcolor: C.line, linecolor: C.line}, yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}, legend: {orientation: 'h', y: -0.25, font: {size: 12}}});
   const vs = r.results.find(s => s.vs)?.vs, p = v => `<td class="num ${sgn(v)}">${pct(v, 1)}</td>`;
-  $('r-table').innerHTML = `<thead><tr><th>Portafoglio</th><th class="num">Peggiore</th><th>partendo da</th><th class="num">10% peggiori sotto</th><th class="num">Mediana</th><th class="num">10% migliori sopra</th><th class="num">Migliore</th><th class="num">Partenze in perdita</th><th class="num">${vs ? 'Batte ' + esc(vs) : ''}</th></tr></thead><tbody>` +
-    rows.map(s => { const x = s.rolling[h]; return `<tr><td style="white-space:nowrap">${swatch(s.name)}${esc(s.name)}</td>${p(x.min)}<td>${x.worst_start.slice(5, 7)}/${x.worst_start.slice(0, 4)}</td>${p(x.p10)}${p(x.median)}${p(x.p90)}${p(x.max)}<td class="num">${pct(x.loss, 0, false)}</td><td class="num">${x.beats == null ? '' : pct(x.beats, 0, false) + ' delle volte'}</td></tr>` }).join('') + '</tbody>';
+  $('r-table').innerHTML = `<thead><tr><th>Portafoglio</th><th class="num">Peggiore</th><th>partendo da</th><th class="num">10% peggiori sotto</th><th class="num">Mediana</th><th class="num">10% migliori sopra</th><th class="num">Migliore</th><th class="num">Partenze in perdita</th><th class="num">Prelievo annuo sicuro</th><th class="num">Prelievo mediano</th><th class="num">${vs ? 'Batte ' + esc(vs) : ''}</th></tr></thead><tbody>` +
+    rows.map(s => { const x = s.rolling[h]; return `<tr><td style="white-space:nowrap">${swatch(s.name)}${esc(s.name)}</td>${p(x.min)}<td>${x.worst_start.slice(5, 7)}/${x.worst_start.slice(0, 4)}</td>${p(x.p10)}${p(x.median)}${p(x.p90)}${p(x.max)}<td class="num">${pct(x.loss, 0, false)}</td><td class="num">${pct(x.swr_min, 1, false)}</td><td class="num">${pct(x.swr_median, 1, false)}</td><td class="num">${x.beats == null ? '' : pct(x.beats, 0, false) + ' delle volte'}</td></tr>` }).join('') + '</tbody>';
   // start year x end year, from the calendar-year returns
   const s = r.results.find(x => x.name === $('r-p').value), Y = s.yearly.filter(y => String(y.year) !== r.start.slice(0, 4) || r.start.slice(5) < '01-10');
   const z = Y.map((_, e) => Y.map((_, b) => b > e ? null : Math.pow(Y.slice(b, e + 1).reduce((a, y) => a * (1 + y.return), 1), 1 / (e - b + 1)) - 1));
@@ -451,12 +510,16 @@ function drawRolling(r) {
 }
 function renderCorr(c) {
   if (!c.matrix || !c.matrix.length) { $('b-corr-note').textContent = 'Storico comune insufficiente.'; return }
-  const short = c.labels.map(l => l.replace(/UCITS ETF|USD|EUR|\(Acc\)|\(Dist\)|Swap|Screened|1C|iShares|Xtrackers|Amundi IS|Amundi|Core/g, '').replace(/\s+/g, ' ').trim());
-  Plotly.react($('b-corr'), [{z: c.matrix, x: short, y: short, type: 'heatmap', zmin: -1, zmax: 1,
+  const cut = l => l.replace(/UCITS ETF|USD|EUR|\(Acc\)|\(Dist\)|Swap|Screened|1C|iShares|Xtrackers|Amundi IS|Amundi|Core/g, '').replace(/\s+/g, ' ').trim();
+  // two funds on the same index get the issuer back: equal names would merge into one row
+  const short = c.labels.map((l, i) => c.labels.some((x, j) => j !== i && cut(x) === cut(l)) ? `${l.split(' ')[0]} ${cut(l)}` : cut(l));
+  const risk = c.labels.map((l, i) => ({l, w: c.weight[i], r: c.risk[i]})).sort((a, b) => b.r - a.r);
+  $('b-risk').innerHTML = `<thead><tr><th>Titolo</th><th class="num">Peso</th><th class="num">Quota di rischio</th></tr></thead><tbody>${risk.map(x => `<tr><td class="name"><b>${esc(x.l)}</b></td><td class="num">${pct(x.w, 1, false)}</td><td class="num"><b>${pct(x.r, 1, false)}</b></td></tr>`).join('')}</tbody>`;
+  plot('b-corr', [{z: c.matrix, x: short, y: short, type: 'heatmap', zmin: -1, zmax: 1,
     colorscale: [[0, C.dneg], [0.5, C.dmid], [1, C.dpos]], xgap: 2, ygap: 2,
-    text: c.matrix.map(r => r.map(v => v == null ? '' : v.toFixed(2))), texttemplate: '%{text}', textfont: {size: 11},
+    text: c.matrix.map(r => r.map(v => v == null || narrow() ? '' : num(v))), texttemplate: '%{text}', textfont: {size: 11},
     hovertemplate: '%{y} · %{x}: %{z:.2f}<extra></extra>', colorbar: {thickness: 10, outlinewidth: 0}}],
-    baseLayout({margin: {l: 170, r: 16, t: 8, b: 130}, hovermode: 'closest', xaxis: {tickangle: -35, gridcolor: 'rgba(0,0,0,0)'}, yaxis: {autorange: 'reversed', gridcolor: 'rgba(0,0,0,0)'}}), PCFG);
+    {margin: {l: 170, r: 16, t: 8, b: 130}, hovermode: 'closest', xaxis: {tickangle: -35, gridcolor: 'rgba(0,0,0,0)'}, yaxis: {autorange: 'reversed', gridcolor: 'rgba(0,0,0,0)'}});
   $('b-corr-note').textContent = `${c.months} mesi, da ${c.from} a ${c.to}. Vicino a 1 = si muovono insieme (poca diversificazione); vicino a 0 o negativo = diversificano.`;
 }
 
@@ -526,11 +589,11 @@ async function runMC() {
        shapes: [{type: 'line', x0: r.invested.at(-1), x1: r.invested.at(-1), yref: 'paper', y0: 0, y1: 1, line: {color: C.muted, dash: 'dot', width: 2}}],
        annotations: [{x: r.invested.at(-1), yref: 'paper', y: 1, text: 'versato', showarrow: false, xanchor: 'left', font: {color: C.muted}}]});
     const f = r.final;
-    $('mc-kpis').innerHTML = [
+    facts('mc-kpis', [
       ['Mediana finale', eur(f['50'], 0), ''], ['Scenario sfavorevole (5%)', eur(f['5'], 0), ''], ['Scenario favorevole (95%)', eur(f['95'], 0), ''],
       ['Versato totale', eur(r.invested.at(-1), 0), ''], ['Probabilità di perdere', pct(r.prob_loss, 1, false), ''],
       ['Probabilità di raddoppiare', pct(r.prob_double, 1, false), ''], ['Drawdown tipico lungo il percorso', pct(r.worst_path_dd, 1), 'neg'],
-    ].map(([l, v, c]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v ${c}" style="font-size:19px">${esc(v)}</div></div>`).join('');
+    ]);
     $('mc-note').textContent = `${num(r.n, 0)} simulazioni su ${r.months} mesi. Metodo: ${r.method === 'bootstrap' ? 'blocchi di 6 mesi estratti a caso dallo storico' : 'rendimenti lognormali'} (${r.history_months} mesi di storico dal ${fmtDate(r.history_from)}: CAGR ${pct(r.hist_cagr)}, volatilità ${pct(r.hist_vol, 1, false)}).` +
       (r.inflation ? ` Valori in euro di oggi, al netto di un'inflazione del ${num(r.inflation * 100, 1)}%.` : '') + ' Il passato non garantisce i rendimenti futuri.';
   } catch (e) { $('mc-note').innerHTML = `<span class="err">${esc(e.message)}</span>` } finally { busy(v, false) }
@@ -544,14 +607,14 @@ async function loadMov() {
   $('a-table').innerHTML = `<thead><tr><th>Titolo</th><th>Simbolo</th><th class="hide-sm">Proxy storico</th><th>Classe / area</th><th class="num">Quantità</th><th class="num">Prezzo</th><th></th></tr></thead><tbody>` +
     ASSETS.map(a => `<tr><td class="name"><b title="${esc(a.name)}">${esc(a.name)}</b><small>${esc(a.isin)}</small></td><td>${esc(a.price_source === 'fixed' ? 'fisso' : a.price_source === 'manual' ? 'manuale' : (a.symbol || '').replace('BIT:', 'Borsa It. '))}</td>
       <td class="hide-sm small">${esc(a.proxy_symbol || '')}</td><td class="small">${esc(a.asset_class)} · ${esc(a.area)}<br><span class="muted">${esc(a.region)}</span></td>
-      <td class="num">${num(pos[a.id]?.qty ?? 0, 0)}</td><td class="num">${num(pos[a.id]?.last, 3)}</td>
+      <td class="num">${amt(pos[a.id]?.qty ?? 0, 0)}</td><td class="num">${num(pos[a.id]?.last, 3)}</td>
       <td><button class="ghost" data-edit="${a.id}">Modifica</button></td></tr>`).join('') + '</tbody>';
   $('a-table').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openAsset(ASSETS.find(a => a.id === +b.dataset.edit)));
   $('tx-asset').innerHTML = ASSETS.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
   const kind = {BUY: 'Acquisto', SELL: 'Vendita', DIV: 'Dividendo/cedola'};
   $('tx-table').innerHTML = `<thead><tr><th>Data</th><th>Titolo</th><th>Tipo</th><th class="num">Quantità</th><th class="num">Prezzo / importo</th><th class="num hide-sm">Commissioni</th><th class="hide-sm">Nota</th><th></th></tr></thead><tbody>` +
     TXS.map(t => `<tr><td>${fmtDate(t.date)}</td><td class="name"><b>${esc(t.asset_name)}</b></td><td>${kind[t.kind] || esc(t.kind)}</td>
-      <td class="num">${t.kind === 'DIV' ? '' : num(t.quantity, t.quantity % 1 ? 3 : 0)}</td><td class="num">${num(t.price, 4)}</td><td class="num hide-sm">${num(t.fees)}</td>
+      <td class="num">${t.kind === 'DIV' ? '' : amt(t.quantity, t.quantity % 1 ? 3 : 0)}</td><td class="num">${t.kind === 'DIV' ? amt(t.price, 2) : num(t.price, 4)}</td><td class="num hide-sm">${num(t.fees)}</td>
       <td class="hide-sm small">${t.source ? '<span class="tag">calcolato</span> ' : ''}${esc(t.note)}</td><td style="white-space:nowrap"><button class="ghost" data-tx="${t.id}">Modifica</button><button class="ghost danger" data-txd="${t.id}" aria-label="Elimina">✕</button></td></tr>`).join('') + '</tbody>';
   $('tx-table').querySelectorAll('[data-tx]').forEach(b => b.onclick = () => editTx(TXS.find(t => t.id === +b.dataset.tx)));
   $('tx-table').querySelectorAll('[data-txd]').forEach(b => b.onclick = () => confirmBtn(b, async () => { await api('/api/transactions/' + b.dataset.txd, {method: 'DELETE'}); toast('Movimento eliminato'); afterChange() }));
@@ -572,7 +635,7 @@ function editTx(t) {
 function resetTx() { $('tx-form').reset(); $('tx-id').value = ''; $('tx-date').value = localISO(); $('tx-save').textContent = 'Aggiungi'; $('tx-cancel').style.display = 'none'; kindChanged() }
 function kindChanged() { $('tx-price-l').firstChild.textContent = $('tx-kind').value === 'DIV' ? 'Importo €' : 'Prezzo' }
 async function afterChange() {
-  await loadPortfolio(); await loadMov();
+  await loadPortfolio(); await loadMov(); loaded.dashboard = false;
   loaded.andamento = loaded.analisi = loaded.esposizione = false; COMPONENTS = []; LAB = null; try { localStorage.removeItem(LAB_KEY) } catch {}
   loaded.simulazioni = false;
 }
@@ -581,8 +644,8 @@ async function openAsset(a) {
   editingAsset = a || null;
   $('asset-title').textContent = a ? 'Modifica titolo' : 'Nuovo titolo';
   const f = {name: 'name', isin: 'isin', symbol: 'symbol', proxy: 'proxy_symbol', source: 'price_source', mult: 'price_mult', mprice: 'manual_price',
-             accrued: 'accrued', class: 'asset_class', area: 'area', region: 'region', instr: 'instrument', cur: 'currency', notes: 'notes', repl: 'replication'};
-  const d = a || {price_source: 'yahoo', price_mult: 1, asset_class: 'Azionario', area: 'Sviluppati', instrument: 'ETF', currency: 'EUR', accrued: 0};
+             accrued: 'accrued', class: 'asset_class', area: 'area', region: 'region', instr: 'instrument', cur: 'currency', notes: 'notes', repl: 'replication', ter: 'ter', tax: 'tax_rate', coupon: 'coupon', freq: 'coupon_freq'};
+  const d = a || {price_source: 'yahoo', price_mult: 1, asset_class: 'Azionario', area: 'Sviluppati', instrument: 'ETF', currency: 'EUR', accrued: 0, coupon_freq: 2};
   Object.entries(f).forEach(([k, v]) => $('af-' + k).value = d[v] ?? '');
   $('af-mult').value = String(d.price_mult ?? 1);
   $('af-search').value = a?.isin || ''; $('af-cands').innerHTML = '';
@@ -609,16 +672,38 @@ async function boot() {
   document.body.classList.remove('signed-out');
   if (started) return; started = true;
   readColors();
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readColors(); PF && renderDashboard(); lastBT && renderBacktest(lastBT) });
+  if (UI.p.ctl.sort) [sortKey, sortDir] = UI.p.ctl.sort;
+  UI.initCards();
+  UI.list('cols-pos', 'dashboard', 'Colonne delle posizioni', Object.entries(POS_COLS).map(([k, c]) => [k, c[0], narrow() ? ['name', 'value', 'pnl_pct'].includes(k) : !['tax', 'net', 'ter', 'ter_cost', 'region', 'isin'].includes(k)]), () => PF && renderPosTable(),
+    {locked: ['name'], presets: {Essenziale: ['name', 'value', 'pnl_pct'], Completo: ['name', 'value', 'pnl_pct', 'pnl', 'day_change_pct', 'weight', 'qty', 'avg_price', 'last', 'cost', 'accrued'], 'Tasse e costi': ['name', 'value', 'pnl', 'tax', 'net', 'ter', 'ter_cost']}});
+  UI.list('kpis', 'dashboard', 'Indicatori', [['cost', 'Valore di carico'], ['net', 'Netto se vendi oggi'], ['tax', 'Imposte stimate'], ['ter', 'Costo annuo degli ETF'], ['income', 'Dividendi e cedole incassati'], ['accrued', 'Rateo maturato', false], ['gross', 'Valore con rateo', false], ['realized', 'Plusvalenze realizzate', false], ['stamp', 'Bollo annuo stimato', false], ['n', 'Posizioni aperte', false]], () => PF && renderDashboard());
+  UI.list('kpis-perf', 'andamento', 'Indicatori', [['period', 'Periodo'], ['start', 'Valore iniziale'], ['end', 'Valore finale'], ['flows', 'Versato netto'], ['gain', 'Guadagno'], ['twr', 'TWR'], ['irr', 'IRR'], ['ann', 'TWR annualizzato', false], ['dd', 'Discesa massima']], () => lastPerf && renderPerf(lastPerf));
+  UI.list('rows-metrics', 'analisi', 'Metriche', Object.entries(METRICS).map(([k, m]) => [k, m[0], !['irr', 'invested', 'dd_peak', 'dd_trough', 'calmar', 'upi', 'info_ratio'].includes(k)]), () => lastBT && renderBacktest(lastBT),
+    {presets: {Essenziale: ['cagr', 'final', 'vol', 'max_dd', 'underwater', 'worst_year'], Tutte: Object.keys(METRICS)}});
+  UI.initKeep();
+  // colours, decimals or hidden amounts changed: draw again what is on screen, the other pages when they open
+  const redraw = () => { readColors(); $('hide').setAttribute('aria-pressed', UI.p.hide); if (!PF) return; renderDashboard(); initBenchChecks(); Object.keys(loaded).forEach(k => loaded[k] = false); if (EX) renderExposure(); route() };
+  UI.initDialog(redraw); $('hide').setAttribute('aria-pressed', UI.p.hide);
+  const TITLES = {dashboard: 'Riepilogo', esposizione: 'Esposizione', andamento: 'Andamento', analisi: 'Analisi', simulazioni: 'Simulazioni', movimenti: 'Movimenti'};
+  $('custom').onclick = () => UI.openDialog(view, TITLES[view]);
+  $('more').onclick = () => $('dlg-more').showModal();
+  $('more-custom').onclick = () => { $('dlg-more').close(); $('custom').onclick() };
+  document.querySelectorAll('#dlg-more a').forEach(a => a.onclick = () => $('dlg-more').close());
+  document.querySelectorAll('.sheet').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close() }));
+  $('hide').onclick = UI.toggleHide;
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
+  const bands = () => document.querySelectorAll('.band').forEach(x => x.hidden = $('b-reb').value !== 'B'); $('b-reb').addEventListener('change', bands); bands();
+  $('inv-form').onsubmit = invest; $('inc-months').addEventListener('change', loadIncome);
   BENCH = await api('/api/benchmarks').catch(() => []);
   initBenchChecks(); initPerfControls();
   $('tx-date').value = localISO(); $('imp-date').value = localISO();
   const cfg = await api('/api/settings').catch(() => ({})); $('imp-opening').value = cfg.opening_date || ''; STRATS = cfg.strategies || []; useStrategy(0);
+  if (!location.hash) history.replaceState(null, '', '#' + UI.p.start);
   window.addEventListener('hashchange', route);
   await loadPortfolio();
   initBenchChecks();
   route();
-  setInterval(() => { if ($('auto').checked && !document.hidden) { loadPortfolio(); if (location.hash === '#esposizione') loadExposure() } }, 60000);
+  setInterval(() => { if (UI.p.auto && !document.hidden) { loadPortfolio(); if (location.hash === '#esposizione') loadExposure() } }, 60000);
 
   $('refresh').onclick = async () => { $('updated').textContent = 'Aggiornamento…'; await loadPortfolio(true); toast('Prezzi aggiornati') };
   $('b-go').onclick = loadBacktest;
@@ -626,7 +711,7 @@ async function boot() {
   $('x-find').oninput = () => { exLimit = 200; renderExposure() };
   $('x-more').onclick = () => { exLimit += 200; renderExposure() };
   $('b-log').onchange = () => lastBT && renderBacktest(lastBT);
-  $('b-benchs').onchange = $('b-strats').onchange = loadBacktest;
+  $('b-benchs').onchange = $('b-strats').onchange = pickBench;
   $('lab-go').onclick = runLab;
   $('lab-reset').onclick = () => { resetLab(); renderLab(); runLab() };
   $('lab-norm').onclick = () => { const s = LAB.reduce((a, b) => a + (+b.w || 0), 0); if (s > 0) LAB.forEach(r => r.w = +((+r.w || 0) * 100 / s).toFixed(2)); saveLab(); renderLab() };
@@ -667,7 +752,8 @@ async function boot() {
       proxy_symbol: $('af-proxy').value.replace(/\s/g, '').toUpperCase(), price_source: $('af-source').value, price_mult: +$('af-mult').value,
       manual_price: $('af-mprice').value === '' ? null : +$('af-mprice').value, accrued: +$('af-accrued').value || 0,
       asset_class: $('af-class').value, area: $('af-area').value, region: $('af-region').value, instrument: $('af-instr').value,
-      currency: $('af-cur').value || 'EUR', notes: $('af-notes').value, replication: $('af-repl').value};
+      currency: $('af-cur').value || 'EUR', notes: $('af-notes').value, replication: $('af-repl').value,
+      ter: $('af-ter').value === '' ? null : +$('af-ter').value, tax_rate: $('af-tax').value === '' ? null : +$('af-tax').value, coupon: $('af-coupon').value.trim(), coupon_freq: +$('af-freq').value || 2};
     try {
       await api('/api/assets' + (editingAsset ? '/' + editingAsset.id : ''), {method: editingAsset ? 'PUT' : 'POST', body});
       $('dlg-asset').close(); toast('Titolo salvato'); afterChange();
@@ -677,10 +763,10 @@ async function boot() {
     await api('/api/assets/' + editingAsset.id, {method: 'DELETE'}); $('dlg-asset').close(); toast('Titolo eliminato con i suoi movimenti'); afterChange();
   });
   // ---- upload: always preview first, then import the same files
-  let picked = [];
+  let picked = [], tables = [], manual = [];  // tables: columns of each file as read; manual: the user's choices, null = automatic
   const stale = () => { $('imp-go').disabled = true };
   const pick = files => {
-    picked = [...files]; stale(); if (!picked.length) return;
+    picked = [...files]; tables = []; manual = []; stale(); if (!picked.length) return;
     $('imp-names').textContent = picked.map(f => f.name).join(', ');
     // the download day is the best guess for the date of the statement
     $('imp-date').value = localISO(new Date(Math.min(...picked.map(f => f.lastModified))));
@@ -693,17 +779,45 @@ async function boot() {
     f.append('text', $('imp-text').value); f.append('date', $('imp-date').value); f.append('opening', $('imp-opening').value);
     f.append('preview', preview);
     const map = {}; $('imp-out').querySelectorAll('[data-map]').forEach(x => { if (x.value) map[x.dataset.map] = x.value });
-    f.append('mapping', JSON.stringify(map));
+    f.append('mapping', JSON.stringify(map)); f.append('columns', JSON.stringify(Array.from(manual, m => m ?? null)));
+    const focus = document.activeElement?.id;
     busy($('imp-out'), true); stale();
     try { renderImport(await api('/api/import', {method: 'POST', body: f}), map) }
-    catch (e) { $('imp-out').innerHTML = `<p class="err">${esc(e.message)}</p>` }
-    finally { busy($('imp-out'), false) }
+    catch (e) { $('imp-out').innerHTML = `<p class="err">${esc(e.message)}</p>` + tables.map(columnsHtml).join(''); bindColumns() }
+    finally { busy($('imp-out'), false); if (focus?.startsWith('col-')) $(focus)?.focus() }
     if (!preview && !$('imp-out').querySelector('.err')) {
-      picked = []; $('imp-files').value = ''; $('imp-text').value = ''; $('imp-names').textContent = 'Importazione completata. Puoi caricare altri file.';
+      picked = []; tables = []; manual = []; $('imp-files').value = ''; $('imp-text').value = ''; $('imp-names').textContent = 'Importazione completata. Puoi caricare altri file.';
       afterChange();
     }
   };
+  function columnsHtml(t, i) {
+    const pickField = j => `<select id="col-${i}-${j}" data-col="${j}" data-file="${i}" aria-label="Contenuto della colonna ${j + 1} ${esc(t.names[j])}"><option value="">ignora</option>` +
+      Object.entries(t.fields).map(([f, l]) => `<option value="${f}" ${t.cols[f] === j ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select>';
+    return `<details class="cols" ${t.error || manual[i] ? 'open' : ''}><summary><b>${esc(t.name)}</b>: ${t.error ? `<span class="neg">${esc(t.error)}</span>` : 'controlla o cambia le colonne'}</summary>
+      <div class="controls"><label>Contenuto<select id="col-${i}-kind" data-kind="${i}"><option value="orders">ordini eseguiti</option><option value="positions" ${t.kind === 'positions' ? 'selected' : ''}>portafoglio</option></select></label>
+        <label>Riga delle intestazioni (0 = nessuna)<input type="number" min="0" id="col-${i}-head" data-head="${i}" value="${t.head + 1}"></label></div>
+      <div class="scroll"><table><thead><tr>${t.names.map((n, j) => `<th>${pickField(j)}<div>${esc(n) || '–'}</div></th>`).join('')}</tr></thead>
+        <tbody>${t.sample.map(r => `<tr>${r.map(c => `<td class="small">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      ${t.kind === 'orders' && t.cols.side == null ? '<p class="note">Senza la colonna del segno, le quantità negative sono vendite e le altre acquisti.</p>' : ''}</details>`;
+  }
+  function bindColumns() {
+    const change = (i, patch) => {
+      const t = tables[i];
+      manual[i] = {kind: t.kind, head: t.head, cols: t.cols, ...patch};
+      Object.assign(t, manual[i], {cols: manual[i].cols || {}});
+      doImport(true);
+    };
+    const each = (sel, fn) => $('imp-out').querySelectorAll(sel).forEach(x => x.onchange = () => fn(x));
+    each('[data-kind]', x => change(+x.dataset.kind, {kind: x.value, cols: null}));
+    each('[data-head]', x => change(+x.dataset.head, {head: Math.max(0, Math.trunc(+x.value)) - 1, cols: null}));
+    each('[data-col]', x => {
+      const j = +x.dataset.col, cols = Object.fromEntries(Object.entries(tables[x.dataset.file].cols).filter(([, c]) => c !== j));
+      if (x.value) cols[x.value] = j;
+      change(+x.dataset.file, {cols});
+    });
+  }
   function renderImport(r, map) {
+    tables = r.files;
     const n = k => r.orders.filter(o => o.state === k).length;
     const opts = v => `<option value="">scegli…</option><option value="new" ${v === 'new' ? 'selected' : ''}>crea un nuovo titolo</option>` +
       ASSETS.map(a => `<option value="${a.id}" ${v === String(a.id) ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
@@ -713,22 +827,24 @@ async function boot() {
       return ` <select data-map="${esc(o.name)}" aria-label="Abbina ${esc(o.name)}">${opts(map[o.name])}</select>`;
     };
     let h = `<p><b>${r.preview ? 'Anteprima, non ho ancora salvato nulla' : 'Importazione completata'}</b>: ${n('new')} ordini nuovi, ${n('dup')} doppioni, ${n('skip')} saltati${n('unmatched') ? `, <span class="neg">${n('unmatched')} da abbinare</span>` : ''}${r.positions ? `, ${r.positions} posizioni lette` : ''}.</p>`;
+    if (r.preview) h += tables.map(columnsHtml).join('');
     if (r.orders.length) h += `<div class="scroll"><table><thead><tr><th>Data</th><th>Titolo</th><th>Tipo</th><th class="num">Quantità</th><th class="num">Prezzo</th><th>Esito</th></tr></thead><tbody>` +
       r.orders.map(o => `<tr><td>${fmtDate(o.when)}</td><td class="name"><b>${esc(o.name)}</b></td><td>${o.kind === 'BUY' ? 'Acquisto' : o.kind === 'SELL' ? 'Vendita' : '–'}</td><td class="num">${num(o.qty, o.qty % 1 ? 3 : 0)}</td><td class="num">${num(o.price, 4)}</td>
         <td class="small"><span class="${STATE[o.state][1]}">${STATE[o.state][0]}</span>${o.why && o.state !== 'unmatched' ? ' · ' + esc(o.why) : ''}${r.preview ? chooser(o) : ''}</td></tr>`).join('') + '</tbody></table></div>';
     if (r.derived.length) h += `<h3 style="margin-top:14px">Saldi calcolati dall'estratto</h3><div class="scroll"><table><thead><tr><th>Data</th><th>Titolo</th><th>Riga</th><th class="num">Quantità</th><th class="num">Prezzo medio</th><th class="num">Quantità finale</th></tr></thead><tbody>` +
       r.derived.map(d => `<tr><td>${fmtDate(d.date)}</td><td class="name"><b>${esc(d.name)}</b></td><td class="small">${d.source === 'opening' ? 'saldo iniziale' : d.kind === 'BUY' ? 'rettifica +' : 'rettifica −'}</td><td class="num">${num(d.qty, d.qty % 1 ? 3 : 0)}</td><td class="num">${num(d.price, 4)}</td><td class="num">${num(d.final_qty, d.final_qty % 1 ? 3 : 0)}</td></tr>`).join('') + '</tbody></table></div>';
     if (r.actions.length) h += `<ul class="small">${r.actions.map(a => `<li><b>${esc(a.name)}</b>: ${esc(a.action)}${a.symbol ? ' (' + esc(a.symbol) + ')' : ''}</li>`).join('')}</ul>`;
-    $('imp-out').innerHTML = h;
+    $('imp-out').innerHTML = h; bindColumns();
     $('imp-out').querySelectorAll('[data-map]').forEach(x => x.onchange = () => doImport(true));
-    $('imp-go').disabled = !r.preview || !(n('new') || r.positions);
+    $('imp-go').disabled = !r.preview || !(n('new') || r.positions) || tables.some(t => t.error);
   }
   $('imp-files').onchange = e => pick(e.target.files);
   const drop = $('imp-drop');
   ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over') }));
   ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over') }));
   drop.addEventListener('drop', e => pick(e.dataTransfer.files));
-  ['imp-date', 'imp-opening', 'imp-text'].forEach(id => $(id).oninput = stale);
+  ['imp-date', 'imp-opening'].forEach(id => $(id).oninput = stale);
+  $('imp-text').oninput = () => { manual.length = Math.min(manual.length, picked.length); stale() };
   $('imp-preview').onclick = () => doImport(true);
   $('imp-go').onclick = () => doImport(false);
   document.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => download(b.dataset.dl, b.dataset.name).catch(e => toast('Errore: ' + e.message)));
