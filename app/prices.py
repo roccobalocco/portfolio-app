@@ -212,6 +212,16 @@ def closes(symbols, adjusted=True, eur=True):
     return wide
 
 
+def distributions(sym):
+    """Payouts of the last 12 months as (date, share of the price), read from the adjusted closes."""
+    ensure_history([sym])
+    since = (dt.date.today() - dt.timedelta(days=375)).isoformat()
+    with db.cache() as c:
+        r = c.execute("SELECT date, adjclose / close FROM price_cache WHERE symbol=? AND date>=? ORDER BY date", (sym, since)).fetchall()
+    start = (dt.date.today() - dt.timedelta(days=365)).isoformat()
+    return [(d, 1 - a / b) for (_, a), (d, b) in zip(r, r[1:]) if d > start and 1 - a / b > 0.001]
+
+
 # ---------------------------------------------------------------- live quotes
 def _quote_one(sym):
     if sym.startswith("BIT:"):

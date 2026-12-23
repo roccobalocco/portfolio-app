@@ -28,7 +28,11 @@ CREATE TABLE IF NOT EXISTS assets (
     manual_price  REAL,
     accrued       REAL DEFAULT 0,        -- rateo maturato totale (EUR)
     notes         TEXT DEFAULT '',
-    replication   TEXT DEFAULT ''        -- '' = automatica | physical | synthetic
+    replication   TEXT DEFAULT '',       -- '' = automatica | physical | synthetic
+    ter           REAL,                  -- costo annuo dell'ETF in %
+    tax_rate      REAL,                  -- imposta in %, NULL = automatica (26, titoli di Stato 12,5)
+    coupon        TEXT DEFAULT '',       -- cedola annua in %, es. '2 fino al 15/06/2029; 3'
+    coupon_freq   INTEGER DEFAULT 2      -- cedole all'anno
 );
 CREATE TABLE IF NOT EXISTS transactions (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -169,9 +173,12 @@ def init(local=True):
     c = open_local()
     try:
         c.executescript(SCHEMA)
-        for table, col in (("transactions", "source"), ("transactions", "ext_id"), ("assets", "replication")):
+        text = "TEXT DEFAULT ''"
+        for table, col, kind in (("transactions", "source", text), ("transactions", "ext_id", text),
+                                 ("assets", "replication", text), ("assets", "ter", "REAL"), ("assets", "tax_rate", "REAL"),
+                                 ("assets", "coupon", text), ("assets", "coupon_freq", "INTEGER DEFAULT 2")):
             if col not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
-                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT DEFAULT ''")
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
         c.commit()
     finally:
         c.close()

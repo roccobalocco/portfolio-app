@@ -261,6 +261,23 @@ def holdings(asset_id=None, bonds=True):
     return sorted(tot.values(), key=lambda t: -t[4])
 
 
+def overlap():
+    """Share of two funds invested in the same companies: sum of the smaller weight of each one."""
+    by_name, funds = {}, []
+    for p, c in sorted(_load(), key=lambda x: x[1]["method"] == "upload"):  # rows with an ISIN first
+        if is_bond(p) or c["method"] in ("direct", "missing"):
+            continue
+        w = defaultdict(float)
+        for name, isin, _, _, x, _ in c["rows"]:
+            k = isin or by_name.get(_key(name)) or "n:" + _key(name)
+            by_name.setdefault(_key(name), k)
+            w[k] += x
+        funds.append((p["value"], p["symbol"] or p["name"], p["name"], w))
+    funds.sort(key=lambda f: -f[0])
+    return {"labels": [f[1] for f in funds], "names": [f[2] for f in funds],
+            "matrix": [[sum(min(x, b[3][k]) for k, x in a[3].items() if k in b[3]) for b in funds] for a in funds]}
+
+
 def upload(asset_id, name, data):
     rows = parse(data)
     db.execute("INSERT OR REPLACE INTO compositions(asset_id,date,source,data) VALUES (?,?,?,?)",

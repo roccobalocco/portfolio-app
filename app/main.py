@@ -11,7 +11,7 @@ from typing import Literal, Optional
 
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
@@ -19,7 +19,7 @@ from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, NonNegativeInt, TypeAdapter, ValidationError
 
-from . import analytics, cloud, db, exposure, importer, ledger, prices, readers
+from . import analytics, cloud, db, exposure, importer, insights, ledger, prices, readers
 
 cloud.check_config()
 db.init(local=not cloud.enabled())
@@ -125,7 +125,8 @@ def config():
     return {"firebase": {"apiKey": cloud.API_KEY, "authDomain": cloud.AUTH_DOMAIN, "projectId": cloud.PROJECT}}
 
 ASSET_FIELDS = ["isin", "name", "symbol", "proxy_symbol", "asset_class", "area", "region", "instrument",
-                "currency", "price_source", "price_mult", "manual_price", "accrued", "notes", "replication"]
+                "currency", "price_source", "price_mult", "manual_price", "accrued", "notes", "replication",
+                "ter", "tax_rate", "coupon", "coupon_freq"]
 
 
 class Asset(BaseModel):
@@ -144,6 +145,10 @@ class Asset(BaseModel):
     accrued: Optional[float] = 0.0
     notes: Optional[str] = ""
     replication: Optional[str] = ""
+    ter: Optional[float] = Field(None, ge=0, le=10)
+    tax_rate: Optional[float] = Field(None, ge=0, le=100)
+    coupon: Optional[str] = ""
+    coupon_freq: Literal[1, 2, 4] = 2
 
 
 class Tx(BaseModel):
@@ -191,6 +196,17 @@ class BacktestReq(BaseModel):
     end: Optional[str] = None
     rebalance: str = "none"
     rf: float = 0.02
+    band: float = Field(0.05, ge=0, le=1)
+    band_rel: float = Field(0.25, ge=0, le=10)
+    initial: float = Field(10000, gt=0, le=1e9)
+    monthly: float = Field(0, ge=0, le=1e7)
+    inflation: float = Field(0, ge=-0.05, le=0.5)
+
+
+class InvestReq(BaseModel):
+    amount: float = Field(gt=0, le=1e9)
+    min_order: float = Field(0, ge=0)
+    targets: dict[str, float]
 
 
 class MCReq(BaseModel):
@@ -225,6 +241,10 @@ def _check_asset(a: Asset):
         raise HTTPException(400, "replica non valida")
     if a.price_source == "fixed" and not (a.manual_price and a.manual_price > 0):
         raise HTTPException(400, "con il prezzo fisso serve il prezzo (es. 100)")
+    try:
+        insights.coupon_steps(a.coupon)
+    except ValueError:
+        raise HTTPException(400, "cedola non leggibile: scrivi per esempio 2 fino al 15/06/2029; 3")
 
 
 @api.post("/api/assets")
@@ -463,6 +483,11 @@ def get_holdings(asset: Optional[int] = None, bonds: bool = True):
     return exposure.holdings(asset, bonds)
 
 
+@api.get("/api/exposure/overlap")
+def get_overlap():
+    return exposure.overlap()
+
+
 @api.post("/api/assets/{aid}/composition")
 def upload_composition(aid: int, file: UploadFile = File(...)):
     if not db.one("SELECT 1 AS x FROM assets WHERE id=?", (aid,)):
@@ -488,6 +513,16 @@ def delete_composition(aid: int):
 @api.get("/api/portfolio")
 def get_portfolio(force: bool = False):
     return _clean(analytics.portfolio(force=force))
+
+
+@api.get("/api/income")
+def get_income(months: int = Query(12, ge=1, le=360)):
+    return _clean(insights.income(months))
+
+
+@api.post("/api/invest")
+def invest(r: InvestReq):
+    return _clean(insights.buy_plan(analytics.portfolio()["positions"], r.targets, r.amount, r.min_order))
 
 
 @api.get("/api/performance")

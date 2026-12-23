@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from . import db, prices
+from . import db, insights, prices
 
 
 def _f(x, nd=6):
@@ -127,6 +127,7 @@ def portfolio(force=False):
         "income": sum(r["income"] for r in rows),
         "n_positions": len(open_rows),
     }
+    insights.add_costs(rows, totals)
 
     def group(key):
         g = {}
@@ -248,6 +249,13 @@ def performance(start=None, end=None, benchmark=None):
     period_twr = twr.iloc[i1] / twr_s - 1
     days = (idx[i1] - (idx[base_i] if base_i >= 0 else idx[i0])).days or 1
     ann = (1 + period_twr) ** (365.25 / days) - 1 if days >= 365 else None
+    # share of the period each day's money was at work (Modified Dietz), for the return of each holding
+    held = pd.Series(np.arange(i1 - i0 + 1, 0, -1) / (i1 - i0 + 1), index=idx[i0:i1 + 1])
+    real = F.iloc[i0:i1 + 1].copy()
+    if base_i < 0:
+        real.iloc[0] -= open_tot
+    capital = Vs + (real * held).sum()
+    irr = insights.irr([(idx[max(base_i, 0)], -Vs), *zip(real.index, -real), (idx[i1], Ve)])
 
     sub = slice(max(base_i, 0), i1 + 1)
     series = {
@@ -282,12 +290,15 @@ def performance(start=None, end=None, benchmark=None):
         ve = vals[aid].iloc[i1]
         f = fl[aid].iloc[i0:i1 + 1].sum() - (0 if base_i >= 0 else open0.get(aid, 0.0))
         g = ve - vs - f
-        inv = vs + max(f, 0)
+        day_f = fl[aid].iloc[i0:i1 + 1].copy()
+        if base_i < 0:
+            day_f.iloc[0] -= open0.get(aid, 0.0)
+        inv = vs + (day_f * held).sum()
         if abs(vs) < 1e-9 and abs(ve) < 1e-9 and abs(f) < 1e-9:
             continue
         per.append({"id": aid, "name": a["name"], "symbol": a["symbol"], "start_value": vs, "end_value": ve,
                     "flows": f, "gain": g, "return": g / inv if inv > 1e-9 else None,
-                    "contribution": g / Vs if Vs > 1e-9 else None})
+                    "contribution": g / capital if capital > 1e-9 else None})
     per.sort(key=lambda x: -x["gain"])
 
     # monthly & yearly recap on the whole history
@@ -315,7 +326,8 @@ def performance(start=None, end=None, benchmark=None):
         "start": idx[i0].strftime("%Y-%m-%d"), "end": idx[i1].strftime("%Y-%m-%d"),
         "first_date": idx[0].strftime("%Y-%m-%d"),
         "kpi": {"start_value": Vs, "end_value": Ve, "flows": flow_p, "gain": gain, "twr": period_twr,
-                "annualized": ann, "max_drawdown": float(dd.min()) if len(dd) else None},
+                "annualized": ann, "irr": irr, "irr_period": (1 + irr) ** (days / 365) - 1 if irr is not None else None,
+                "max_drawdown": float(dd.min()) if len(dd) else None},
         "series": series, "benchmark": bench, "per_asset": per,
         "monthly": monthly, "yearly": yearly, "snapshots": snaps,
     }
