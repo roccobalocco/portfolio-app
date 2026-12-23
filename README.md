@@ -4,9 +4,11 @@ App web per tracciare un portafoglio di ETF, azioni e obbligazioni, confrontarlo
 
 - **Riepilogo**: valore di mercato con prezzi Yahoo Finance (circa 15 minuti di ritardo, aggiornamento automatico ogni 60 s), guadagno o perdita, variazione del giorno, rateo, allocazione per area, regione e classe.
 - **Strategia** (nel Riepilogo): pesi desiderati per regione, scarto da quelli attuali e correzione in € e quote. Se ne possono salvare più versioni, anche copiandole, e confrontarle nel backtest. Le obbligazioni tenute a scadenza possono avere un prezzo fisso.
+- **Personalizza**: ogni pagina ha riquadri da mostrare, nascondere, allargare e riordinare; si scelgono colonne, indicatori, metriche, tema, colore, spaziatura e pagina iniziale. L'occhio in alto nasconde gli importi. Le scelte restano nel browser del dispositivo.
+- **Riepilogo, strumenti**: striscia dei pesi attuali e desiderati, netto stimato dopo le imposte (26%, titoli di Stato 12,5%, modificabili per titolo; le perdite non compensano), costo annuo degli ETF, prossime cedole e dividendi stimati, piano di acquisto con nuova liquidità senza vendere.
 - **Esposizione**: composizione reale del portafoglio per paese, regione, area, settore e singola società, con o senza obbligazioni. Xtrackers: file giornaliero dell'emittente; ETF sintetici: indice; altri: file caricato a mano o stima dall'indice.
 - **Andamento**: andamento reale ricostruito dai movimenti; periodi 1M, 3M, 6M, YTD, 1 anno, 3 anni, tutto o date a scelta; TWR, guadagno in €, drawdown, contributo di ogni titolo, riepilogo mensile e annuale, confronto con un benchmark.
-- **Analisi e benchmark**: backtest dei pesi attuali con o senza ribilanciamento, contro benchmark predefiniti o un simbolo a scelta; CAGR, volatilità, Sharpe, Sortino, max drawdown, beta, tracking error, rendimenti annuali, finestre mobili da 1 a 20 anni con una partenza ogni mese, griglia anno di entrata per anno di uscita, scenari di stress storici, matrice di correlazione.
+- **Analisi**: backtest dei pesi attuali con o senza ribilanciamento, contro benchmark predefiniti o un simbolo a scelta; CAGR, volatilità, Sharpe, Sortino, max drawdown, beta, tracking error, rendimenti annuali, finestre mobili da 1 a 20 anni con una partenza ogni mese, griglia anno di entrata per anno di uscita, scenari di stress storici, matrice di correlazione.
 - **Simulazioni**: laboratorio per cambiare i pesi e confrontare con l'allocazione attuale; Monte Carlo (bootstrap dei mesi storici o parametrico) con versamenti mensili e inflazione.
 - **Titoli e movimenti**: aggiungi, modifica o elimina titoli e movimenti (acquisti, vendite, dividendi e cedole), caricamento dei file del broker, prezzi manuali per le obbligazioni, backup e ripristino in JSON, esportazione CSV.
 
@@ -29,7 +31,7 @@ In "Titoli e movimenti" trascina i file del broker (Excel, CSV o PDF con testo).
 - **ordini eseguiti** ("Monitor"): colonne Titolo, Segno, Quantità eseguita, Prezzo medio, Data. Gli ordini già presenti vengono saltati, quindi puoi caricare più file da 30 giorni anche se si sovrappongono;
 - **portafoglio** ("Portafoglio di sintesi"): da qui ricava il **saldo iniziale**, cioè le posizioni all'inizio dello storico (1° gennaio, modificabile), tolti gli ordini noti. Se poi aggiungi ordini più vecchi, il saldo si riduce da solo e il totale resta quello del broker.
 
-Prima di salvare c'è sempre un'anteprima. Ogni movimento si può anche inserire, modificare o eliminare a mano.
+Prima di salvare c'è sempre un'anteprima, dove puoi cambiare il contenuto di ogni colonna, il tipo di file e la riga delle intestazioni: così si caricano anche file di altri broker. Le date sono lette come giorno/mese/anno o AAAA-MM-GG. Ogni movimento si può anche inserire, modificare o eliminare a mano.
 
 ## Dati
 
