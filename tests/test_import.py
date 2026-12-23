@@ -1,5 +1,6 @@
 """Import and opening balance, with invented data and no network."""
 import io
+import json
 
 import openpyxl
 import pytest
@@ -182,15 +183,48 @@ def test_local_mode_only_from_this_computer(cl):
     assert cl.post("/api/import", headers={"origin": "https://evil.example"}).status_code == 403
 
 
-@pytest.mark.parametrize("s,v", [("1.234,56", 1234.56), ("119,32", 119.32), ("119.32", 119.32), ("1.000", 1000), ("0.125", .125), (5.0, 5), ("MKT", None)])
+@pytest.mark.parametrize("s,v", [("1.234,56", 1234.56), ("1,234.56", 1234.56), ("119,32", 119.32), ("119.32", 119.32), ("1.000", 1000), ("0.125", .125), (5.0, 5), ("MKT", None)])
 def test_numbers(s, v):
     assert readers.num(s) == v
 
 
 def test_pasted_and_csv():
-    o, _ = readers.read_file("a.csv", ";".join(HEAD).encode("cp1252") + b"\nFondo Alfa;Eseguito;Acquisto;2;2;MKT;110,5;AFF;15/12/2026 09:23:31")
+    o, *_ = readers.read_file("a.csv", ";".join(HEAD).encode("cp1252") + b"\nFondo Alfa;Eseguito;Acquisto;2;2;MKT;110,5;AFF;15/12/2026 09:23:31")
     assert o[0]["price"] == 110.5 and o[0]["when"] == "2026-12-15T09:23:31"
-    _, p = readers.read_file("x", "\t".join(map(str, position(10, 100))).encode())
+    _, p, _ = readers.read_file("x", "\t".join(map(str, position(10, 100))).encode())
     assert p[0]["qty"] == 10 and p[0]["price"] == 120
     with pytest.raises(readers.ReadError):
         readers.read_file("x", b"ciao")
+
+
+OTHER = b"Conto 1,,,,\nTrade day,Security,Units,Unit cost,Note\n2026-12-15,Fondo Alfa,2,110.5,x\n2026-12-16,Fondo Alfa,-1,\"1,120.5\",y\n"
+COLS = {"when": 0, "name": 1, "qty": 2, "price": 3}
+
+
+def test_user_assigns_unknown_columns(cl):
+    send(cl, xlsx(POS, position(10, 100)))
+    r = send(cl, OTHER, preview="true")
+    t = r["files"][0]
+    assert t["error"] and t["head"] == 1 and t["names"][3] == "Unit cost" and not r["orders"]
+    assert send(cl, OTHER, ok=False)["detail"]                      # nothing is imported without the columns
+    cols = lambda **k: json.dumps([{"kind": "orders", "head": 1, **k}])
+    r = send(cl, OTHER, preview="true", columns=cols(cols={"when": 0, "name": 1}))
+    assert "Quantit" in r["files"][0]["error"] and "Prezzo" in r["files"][0]["error"]
+    r = send(cl, OTHER, columns=cols(cols=COLS))
+    assert [(o["kind"], o["qty"], o["price"]) for o in r["orders"]] == [("BUY", 2, 110.5), ("SELL", 1, 1120.5)]
+    assert send(cl, OTHER, ok=False, columns=cols(cols={"qty": -1}))["detail"] == "colonne non valide"
+
+
+def test_user_changes_recognised_columns():
+    f = xlsx(HEAD, order(q=2, p=110), HEAD, order(q=3, p=111))      # header repeated, as on PDF pages
+    auto = readers.read_file("a", f)[2]
+    assert auto["cols"]["qty"] == 4 and not auto["error"]
+    o, _, t = readers.read_file("a", f, {"kind": "orders", "head": 0, "cols": {**auto["cols"], "price": 3}})
+    assert [x["price"] for x in o] == [2, 3] and t["cols"]["price"] == 3
+    assert readers.read_file("a", f, {"kind": "orders", "head": 99, "cols": None})[2]["error"]
+
+
+@pytest.mark.parametrize("s,v", [("2026-12-15", "2026-12-15"), ("2026-12-15T09:23:31Z", "2026-12-15T09:23:31"),
+                                 ("15/12/2026", "2026-12-15"), ("Totale", None)])
+def test_dates(s, v):
+    assert readers.when(s) == v

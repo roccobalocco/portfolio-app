@@ -7,7 +7,7 @@ import json
 import os
 import re
 import sqlite3
-from typing import Optional
+from typing import Literal, Optional
 
 from urllib.parse import urlsplit
 
@@ -17,7 +17,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, NonNegativeInt, TypeAdapter, ValidationError
 
 from . import analytics, cloud, db, exposure, importer, ledger, prices, readers
 
@@ -165,6 +165,12 @@ class ManualPrice(BaseModel):
 class Strategy(BaseModel):
     name: str
     targets: dict[str, float]
+
+
+class Columns(BaseModel):
+    kind: Literal["orders", "positions"]
+    head: int = Field(ge=-1)  # header row, -1 = none
+    cols: Optional[dict[str, NonNegativeInt]] = None  # field -> column; None = guess from the header
 
 
 class Component(BaseModel):
@@ -378,8 +384,10 @@ def set_strategies(items: list[Strategy]):
 
 @api.post("/api/import")
 def import_files(files: list[UploadFile] = File(default=[]), text: str = Form(""), date: str = Form(""),
-                 opening: str = Form(""), mapping: str = Form("{}"), preview: bool = Form(True)):
-    """Files and/or pasted text. With preview the same work is done and then thrown away."""
+                 opening: str = Form(""), mapping: str = Form("{}"), columns: str = Form("[]"),
+                 preview: bool = Form(True)):
+    """Files and/or pasted text. With preview the same work is done and then thrown away.
+    columns: one item per file (then the pasted text), null = automatic."""
     sources = []
     for f in files:
         data = f.file.read(MAX_UPLOAD + 1)
@@ -395,16 +403,24 @@ def import_files(files: list[UploadFile] = File(default=[]), text: str = Form(""
         assert isinstance(names, dict)
     except (ValueError, AssertionError):
         raise HTTPException(400, "abbinamenti non validi")
-    orders, positions = [], []
-    for name, data in sources:
-        o, p = readers.read_file(name, data)
+    try:
+        chosen = TypeAdapter(list[Optional[Columns]]).validate_json(columns)
+    except ValidationError:
+        raise HTTPException(400, "colonne non valide")
+    orders, positions, tables = [], [], []
+    for i, (name, data) in enumerate(sources):
+        manual = chosen[i].model_dump() if i < len(chosen) and chosen[i] else None
+        o, p, table = readers.read_file(name, data, manual)
+        if table["error"] and not preview:
+            raise HTTPException(400, f"{name}: {table['error']}")
         orders.append(o)
+        tables.append(table)
         if p and positions:
             raise HTTPException(400, "Carica un solo estratto del portafoglio alla volta: ognuno ha la sua data")
         positions = positions or p
     db.current().discard = preview
     return _clean({**importer.run(orders, positions, _iso(date, analytics.today()), names, _iso(opening)),
-                   "preview": preview})
+                   "preview": preview, "files": tables})
 
 
 @api.get("/api/export")

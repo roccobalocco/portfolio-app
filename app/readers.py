@@ -22,7 +22,9 @@ def num(v):
     if isinstance(v, (int, float)):
         return float(v)
     s = re.sub(r"[€%\s\u00a0]", "", str(v or ""))
-    if "," in s:
+    if "," in s and s.rfind(".") > s.rfind(","):  # 1,234.56
+        s = s.replace(",", "")
+    elif "," in s:
         s = s.replace(".", "").replace(",", ".")
     elif re.fullmatch(r"[+-]?[1-9]\d{0,2}(\.\d{3})+", s):
         s = s.replace(".", "")
@@ -38,6 +40,11 @@ def when(v):
         return v.isoformat(timespec="seconds")
     if isinstance(v, dt.date):
         return v.isoformat()
+    try:
+        t = dt.datetime.fromisoformat(str(v).strip()).replace(tzinfo=None)
+        return t.isoformat(timespec="seconds") if ":" in str(v) else t.date().isoformat()
+    except ValueError:
+        pass
     m = re.search(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?:\D+(\d{1,2}):(\d{2})(?::(\d{2}))?)?", str(v or ""))
     if not m:
         return None
@@ -80,7 +87,8 @@ def text_rows(text):
     for sep in ("\t", ";"):
         if sum(sep in x for x in lines) > len(lines) / 2:
             return list(csv.reader(lines, delimiter=sep))
-    return [re.split(r"\s{2,}", x.strip()) for x in lines]
+    rows = [re.split(r"\s{2,}", x.strip()) for x in lines]
+    return rows if any(len(r) > 1 for r in rows) else list(csv.reader(lines))
 
 
 NUM = r"[+-]?[\d.,]+"
@@ -91,12 +99,18 @@ ORDER_HEAD = ["Titolo", "Stato", "Segno", "Q.tà eseguita", "P.zo medio", "Merca
 
 def _pdf(data):
     import pdfplumber
-    rows, lines = [], []
+    rows, lines, loose = [], [], []
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         for page in pdf.pages[:60]:
             for t in page.extract_tables():
                 rows += [[re.sub(r"\s+", " ", c or "").strip() for c in r] for r in t]
             lines += (page.extract_text() or "").splitlines()
+        if max(map(len, rows), default=0) < 3:  # no ruling lines: columns split where the text has wide gaps
+            # shortcut: an empty cell shifts the rest of its row, align the cells to the header if such files turn up
+            for page in pdf.pages[:60]:
+                words = page.extract_words(keep_blank_chars=True, x_tolerance_ratio=.5)
+                loose += [[w["text"].strip() for w in sorted(line, key=lambda w: w["x0"])]
+                          for line in pdfplumber.utils.cluster_objects(words, "top", 3)]
     if not lines and not rows:
         raise ReadError("il PDF non contiene testo (è una scansione?): usa l'Excel")
     if any(_header(r) for r in rows):
@@ -105,7 +119,7 @@ def _pdf(data):
     found = [[m["n"], m["st"], m["k"], m["q"], m["p"], m["m"], m["d"]] for m in map(ORDER_LINE.match, lines) if m]
     if found:
         return [ORDER_HEAD] + found
-    return [r for r in (_position_line(x) for x in lines) if r]
+    return [r for r in (_position_line(x) for x in lines) if r] or loose or rows
 
 
 def _position_line(line):
@@ -138,8 +152,19 @@ COLS = {  # field: accepted headers, best first
 }
 
 
-def _header(row):
-    """Map fields to column numbers; returns (kind, columns) or None."""
+# what the user can assign to a column, by kind of file
+FIELDS = {
+    "orders": {"name": "Titolo", "isin": "ISIN", "side": "Segno (acquisto/vendita)", "qty": "Quantità", "price": "Prezzo",
+               "when": "Data", "fees": "Commissioni", "status": "Stato"},
+    "positions": {"name": "Titolo", "isin": "ISIN", "qty": "Quantità", "avg_price": "Prezzo medio di carico",
+                  "cost": "Valore di carico", "last": "Prezzo di mercato", "accrued": "Rateo", "instrument": "Strumento",
+                  "currency": "Valuta", "market": "Mercato", "broker_symbol": "Simbolo"},
+}
+REQUIRED = {"orders": ("qty", "price", "when"), "positions": ("isin", "qty", "avg_price")}
+
+
+def _columns(row):
+    """Map fields to column numbers."""
     names = [norm(c) for c in row]
     col = {}
     for f, opts in COLS.items():
@@ -147,6 +172,12 @@ def _header(row):
             if o in names:
                 col[f] = names.index(o)
                 break
+    return col
+
+
+def _header(row):
+    """Returns (kind, columns) or None."""
+    col = _columns(row)
     if {"name", "side", "qty", "price", "when"} <= col.keys():
         return "orders", col
     if {"name", "isin", "qty", "avg_price"} <= col.keys():
@@ -154,12 +185,15 @@ def _header(row):
     return None
 
 
-def _order(get):
-    raw = {"name": str(get("name") or "").strip(), "isin": str(get("isin") or "").strip().upper(),
+def _order(get, signed=False):
+    """signed: there is no buy/sell column, a negative quantity is a sale."""
+    raw = {"name": str(get("name") or get("isin") or "").strip(), "isin": str(get("isin") or "").strip().upper(),
            "status": str(get("status") or "").strip()}
     side = norm(get("side"))
-    kind = "BUY" if side[:3] in ("acq", "buy") or side == "a" else "SELL" if side[:3] in ("ven", "sel") or side == "v" else None
+    kind = "BUY" if side[:3] in ("acq", "buy") or side in ("a", "compra") else "SELL" if side[:3] in ("ven", "sel") or side == "v" else None
     d, qty, price = when(get("when")), num(get("qty")), num(get("price"))
+    if signed and qty:
+        kind = "BUY" if qty > 0 else "SELL"
     if not raw["name"] or (d is None and kind is None):
         return None
     out = {**raw, "kind": kind, "when": d, "qty": abs(qty or 0), "price": price, "fees": abs(num(get("fees")) or 0)}
@@ -186,11 +220,15 @@ POS_FIXED = {k: i for i, k in enumerate(["name", "isin", "broker_symbol", "marke
                                          "avg_price", None, "cost", "last"]) if k} | {"accrued": 16}
 
 
-def extract(rows):
-    orders, positions, head = [], [], None
-    for r in rows:
+def extract(rows, manual=None):
+    """manual: (kind, header row or -1, columns) chosen by the user."""
+    orders, positions, head = [], [], manual and (manual[0], manual[2])
+    at = manual[1] if manual else -1
+    for r in rows[at + 1:]:
         r = list(r)
         h = _header(r)
+        if h and manual and (at < 0 or r == list(rows[at])):
+            continue  # the same header again, e.g. on the next page
         if h:
             head = h
             continue
@@ -199,13 +237,38 @@ def extract(rows):
         def get(f):
             i = col.get(f)
             return r[i] if i is not None and i < len(r) else None
-        x = (_order if kind == "orders" else _position)(get)
+        x = _order(get, "side" not in col) if kind == "orders" else _position(get)
         if x:
             (orders if kind == "orders" else positions).append(x)
     return orders, positions
 
 
-def read_file(name, data):
+def _cell(v):
+    return (when(v) if isinstance(v, dt.date) else str(v if v is not None else "").strip())[:60]
+
+
+def _table(rows, kind, at, col):
+    """What the user sees to check or change the columns."""
+    body = [[_cell(c) for c in r] for r in rows[at + 1:at + 40]]
+    head = [_cell(c) for c in rows[at]] if 0 <= at < len(rows) else []
+    width = max((i + 1 for r in [head, *body] for i, c in enumerate(r) if c), default=0)
+    pad = [r[:width] + [""] * (width - len(r)) for r in [head] + [r for r in body if any(r)][:4]]
+    return {"kind": kind, "head": at, "cols": {f: i for f, i in col.items() if f in FIELDS[kind] and i < width},
+            "fields": FIELDS[kind], "names": pad[0], "sample": pad[1:]}
+
+
+def _guess(rows):
+    """Unknown headers: the first row about as full as the fullest one, with the names that are known."""
+    full = [sum(_cell(c) != "" for c in r) for r in rows]
+    at = next((i for i, n in enumerate(full) if n >= max(full) * .6), -1)
+    col = _columns(rows[at]) if rows else {}
+    return "positions" if "avg_price" in col else "orders", at, col
+
+
+def read_file(name, data, manual=None):
+    """Returns orders, positions and the table with its columns. A readable table that is not understood
+    comes back with an "error", so the user can assign the columns: manual = {kind, head, cols or None}."""
+    error = None
     try:
         if data[:4] == b"%PDF":
             rows = _pdf(data)
@@ -217,12 +280,35 @@ def read_file(name, data):
             raise ReadError("formato non riconosciuto")
         else:
             rows = _text(data)
-        orders, positions = extract(rows)
+        if manual:
+            kind, at, col = manual["kind"], manual["head"], manual["cols"]
+            if col is None:
+                col = _columns(rows[at]) if 0 <= at < len(rows) else {}
+            miss = [FIELDS[kind][f] for f in REQUIRED[kind] if f not in col]
+            if kind == "orders" and not {"name", "isin"} & col.keys():
+                miss.insert(0, "Titolo o ISIN")
+            orders, positions = ([], []) if miss else extract(rows, (kind, at, col))
+            error = "colonne da indicare: " + ", ".join(miss) if miss else None
+            if not miss and not positions and all(o.get("skip") for o in orders):
+                error = "nessuna riga leggibile con queste colonne"
+        else:
+            orders, positions = extract(rows)
+            at = next((i for i, r in enumerate(rows) if _header(r)), -1)
+            if at >= 0:
+                kind, col = _header(rows[at])
+            elif positions:
+                kind, col = "positions", POS_FIXED
+            else:
+                kind, at, col = _guess(rows)
+        table = {"name": name, **_table(rows, kind, at, col)}
     except ReadError as e:
         raise ReadError(f"{name}: {e}")
     except Exception as e:
         raise ReadError(f"{name}: file non leggibile ({type(e).__name__})")
-    if not orders and not positions:
-        raise ReadError(f"{name}: non trovo né ordini né posizioni. Servono le colonne Titolo, Segno, Quantità, "
-                        "Prezzo e Data (ordini) oppure Titolo, ISIN, Quantità e Prezzo medio di carico (portafoglio)")
-    return orders, positions
+    if not manual and not orders and not positions:
+        if len(table["names"]) > 1:
+            error = "colonne non riconosciute: indica tu cosa contengono"
+        else:
+            raise ReadError(f"{name}: non trovo né ordini né posizioni. Servono le colonne Titolo, Segno, Quantità, "
+                            "Prezzo e Data (ordini) oppure Titolo, ISIN, Quantità e Prezzo medio di carico (portafoglio)")
+    return orders, positions, {**table, "error": error}
