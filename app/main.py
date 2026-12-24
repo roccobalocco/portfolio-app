@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, NonNegativeInt, TypeAdapter, ValidationError
@@ -854,14 +854,15 @@ def refresh():
 # ------------------------------------------------------------------ frontend
 app.include_router(api)
 app.include_router(admin)
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+static = StaticFiles(directory=STATIC)
+app.mount("/static", static, name="static")
 
 
 @app.get("/")
-def index():
-    return FileResponse(os.path.join(STATIC, "index.html"))
+async def index(request: Request):  # through StaticFiles: it answers 304 when the browser already has the page
+    return await static.get_response("index.html", request.scope)
 
 
 @app.get("/informazioni")
-def about():  # a page of its own: it can be read, and linked, before the login
-    return FileResponse(os.path.join(STATIC, "informazioni.html"))
+async def about(request: Request):  # a page of its own: it can be read, and linked, before the login
+    return await static.get_response("informazioni.html", request.scope)
