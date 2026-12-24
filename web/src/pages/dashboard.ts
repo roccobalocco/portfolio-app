@@ -11,9 +11,9 @@ import {renderRibbon} from './ribbon';
 import {invest, refreshStrategy, useStrategy} from './strategy';
 import type {Portfolio, Position, Share, Totals} from '../lib/types';
 let sortKey = 'value', sortDir = -1;
-export async function loadPortfolio(force = false) {
+export async function loadPortfolio(answer = api<Portfolio>('/api/portfolio')) {
   try {
-    S.pf = force ? await api<Portfolio>('/api/refresh', {method: 'POST'}) : await api<Portfolio>('/api/portfolio');
+    S.pf = await answer;
     renderDashboard();
     $('updated').textContent = 'Aggiornato ' + new Date().toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'});
   } catch (e) { $('updated').textContent = 'Errore: ' + message(e); return e }

@@ -5,7 +5,7 @@ import {esc} from './lib/format';
 import {app, atLimit, LAB_KEY, S, VIEWS} from './lib/state';
 import {loadTerms, mark} from './lib/terms';
 import {readColors} from './lib/theme';
-import type {Benchmark, Page, Settings} from './lib/types';
+import type {Benchmark, Page, Portfolio, Settings} from './lib/types';
 import {initDialog, openDialog, toggleHide} from './dialog';
 import {retry, start} from './login';
 import * as dashboard from './pages/dashboard';
@@ -71,7 +71,9 @@ async function boot() {
   document.body.classList.remove('signed-out');
   if (S.started) return; S.started = true;
   readColors();
-  const terms = loadTerms();
+  // together: the pages need all of them, and none needs another
+  const terms = loadTerms(), bench = api<Benchmark[]>('/api/benchmarks').catch(() => []), first = api<Portfolio>('/api/portfolio');
+  first.catch(() => {}); // loadPortfolio shows the error; if the settings fail nobody waits for this one
   const cfg = await api<Settings>('/api/settings').catch((e): Partial<Settings> => { if (auth.token || (e instanceof ApiError && e.status === 429)) throw e; return {} }); // without them the saved strategies would look empty and could be overwritten
   S.opening = cfg.opening_date ?? null; S.strats = cfg.strategies || [];
   const titles: Record<string, string> = {dashboard: 'Riepilogo', esposizione: 'Esposizione', andamento: 'Andamento', analisi: 'Analisi', simulazioni: 'Simulazioni', movimenti: 'Movimenti', admin: 'Admin'};
@@ -92,10 +94,10 @@ async function boot() {
   $('hide').onclick = toggleHide;
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
   $('inc-months').addEventListener('change', loadIncome);
-  S.bench = await api<Benchmark[]>('/api/benchmarks').catch(() => []);
+  S.bench = await bench;
   if (!location.hash) history.replaceState(null, '', '#' + UI.p.start);
   window.addEventListener('hashchange', route);
-  await dashboard.loadPortfolio();
+  await dashboard.loadPortfolio(first);
   route();
   const minutes = auth.token ? 15 : 1; // online every refresh uses up the daily limit, and the company list is the heaviest answer
   if (auth.token) document.querySelector('[data-pref=auto]')!.nextSibling!.textContent = ' Aggiorna i prezzi ogni 15 minuti';
@@ -103,7 +105,7 @@ async function boot() {
   const refresh = $<HTMLButtonElement>('refresh');
   refresh.onclick = async () => {
     refresh.disabled = true; $('updated').textContent = 'Aggiornamento…';
-    const e = await dashboard.loadPortfolio(true); refresh.disabled = false; toast(e ? 'Errore: ' + message(e) : 'Prezzi aggiornati');
+    const e = await dashboard.loadPortfolio(api('/api/refresh', {method: 'POST'})); refresh.disabled = false; toast(e ? 'Errore: ' + message(e) : 'Prezzi aggiornati');
   };
 }
 start(boot).catch(e => {
