@@ -4,6 +4,7 @@ import datetime as dt
 import io
 import re
 import unicodedata
+import zipfile
 
 ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}\d$")
 
@@ -57,6 +58,9 @@ def when(v):
 
 
 # ------------------------------------------------------------------ files -> rows of cells
+MAX_CELLS, MAX_UNPACKED = 1_000_000, 60 * 1024 * 1024
+
+
 def _xls(data):
     import xlrd
     wb = xlrd.open_workbook(file_contents=data)
@@ -66,20 +70,30 @@ def _xls(data):
                    for c in sh.row(i)]
 
 
-def _xlsx(data):
+def _xlsx(data, sheets=None):
     import openpyxl
+    # a file of a few KB can declare billions of cells or unpack to gigabytes: stop before the memory ends
+    if sum(i.file_size for i in zipfile.ZipFile(io.BytesIO(data)).infolist()) > MAX_UNPACKED:
+        raise ReadError("file troppo grande")
     wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-    for sh in wb.worksheets:
+    cells = 0
+    for sh in wb.worksheets[:sheets]:
         for r in sh.iter_rows(values_only=True):
+            cells += len(r) or 1
+            if cells > MAX_CELLS:
+                raise ReadError("file troppo grande: togli le righe e le colonne vuote")
             yield ["" if c is None else c for c in r]
 
 
-def _text(data):
+def decode(data):
     try:
-        text = data.decode("utf-8-sig")
+        return data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        text = data.decode("cp1252", "replace")
-    return text_rows(text)
+        return data.decode("cp1252", "replace")
+
+
+def _text(data):
+    return text_rows(decode(data))
 
 
 def text_rows(text):
@@ -105,6 +119,7 @@ def _pdf(data):
             for t in page.extract_tables():
                 rows += [[re.sub(r"\s+", " ", c or "").strip() for c in r] for r in t]
             lines += (page.extract_text() or "").splitlines()
+            page.close()  # frees what was read of the page
         if max(map(len, rows), default=0) < 3:  # no ruling lines: columns split where the text has wide gaps
             # shortcut: an empty cell shifts the rest of its row, align the cells to the header if such files turn up
             for page in pdf.pages[:60]:

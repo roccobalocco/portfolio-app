@@ -30,20 +30,31 @@ def guess_symbol(isin, broker_symbol="", market=""):
         sufs = MARKET_SUFFIX.get((market or "").upper(), []) + MARKET_SUFFIX.get(bsuf.upper(), [])
         tries = [base + s for s in dict.fromkeys(sufs + [".MI", ".DE"])]
     for s in tries:
-        q = prices._safe(prices._quote_one, s)
+        q = prices._load_quote(s)
         if q and q["currency"] == "EUR":
             return s
     cands = prices.resolve(isin)
     return cands[0]["symbol"] if cands else ""
 
 
-def _guess_asset(r):
+def find_symbol(isin):
+    """Symbol with a quote for an ISIN alone, "" if none. Only the exact bond: a nearby one is a guess that needs the user."""
+    bond = "BIT:" + isin
+    return bond if prices._load_quote(bond) else guess_symbol(isin)
+
+
+def _guess_asset(r, known):
     bond = "obblig" in r["instrument"].lower() or r["isin"].startswith("IT000")
     base = dict(isin=r["isin"], name=r["name"], instrument=r["instrument"], currency=r["currency"] or "EUR",
                 notes="")
     if bond:
         cands = prices.bond_candidates(r["isin"], r["price"])
         sym = "BIT:" + cands[0]["isin"] if cands else ""
+    else:
+        sym = overrides().get(r["isin"], {}).get("symbol") or guess_symbol(r["isin"], r.get("broker_symbol"), r.get("market"))
+    if not sym and (sym := known(r["isin"])):  # the symbol says better than the ISIN if it is a bond
+        bond = sym.startswith("BIT:") or "obblig" in r["instrument"].lower()
+    if bond:
         base.update(symbol=sym, proxy_symbol="", asset_class="Obbligazionario", area="Obbligazioni",
                     region="Italia (governativo)", price_source="yahoo" if sym else "manual", price_mult=0.01,
                     manual_price=r["price"], accrued=r["accrued"] or 0)
@@ -52,7 +63,6 @@ def _guess_asset(r):
             base["proxy_symbol"] = k["proxy"]
         return base
     k = overrides().get(r["isin"], {})
-    sym = k.get("symbol") or guess_symbol(r["isin"], r.get("broker_symbol"), r.get("market"))
     proxy, region, area = k.get("proxy", ""), k.get("region", ""), k.get("area", "Sviluppati")
     base.update(symbol=sym, proxy_symbol=proxy, asset_class="Azionario", area=area, region=region,
                 price_source="yahoo" if sym else "manual", price_mult=1.0,
@@ -64,14 +74,14 @@ def _insert_asset(spec):
     return db.execute(f"INSERT INTO assets({','.join(spec)}) VALUES ({','.join('?' * len(spec))})", tuple(spec.values()))
 
 
-def _import_positions(positions, date):
+def _import_positions(positions, date, known):
     """Record the statement; ledger.rebuild() turns it into opening balance and adjustments."""
     out = []
     by_isin = {a["isin"]: a for a in analytics.assets() if a["isin"]}
     for r in positions:
         a = by_isin.get(r["isin"])
         if a is None:
-            spec = _guess_asset(r)
+            spec = _guess_asset(r, known)
             a = by_isin[r["isin"]] = {**spec, "id": _insert_asset(spec)}
             out.append({"isin": r["isin"], "name": r["name"], "action": "nuovo titolo",
                         "symbol": spec["symbol"] or "prezzo manuale"})
@@ -97,7 +107,7 @@ def _import_positions(positions, date):
     return out
 
 
-def _import_orders(files_orders, mapping):
+def _import_orders(files_orders, mapping, known):
     out = []
     al = analytics.assets()
     by_isin = {a["isin"]: a["id"] for a in al if a["isin"]}
@@ -132,8 +142,10 @@ def _import_orders(files_orders, mapping):
         if aid is None:
             choice = str(mapping.get(o["name"], ""))
             if choice == "new":
-                aid = _insert_asset(dict(name=o["name"], isin=o["isin"], symbol="", price_source="manual",
-                                         price_mult=1.0, manual_price=o["price"]))
+                sym = known(o["isin"]) if o["isin"] else ""
+                bond = dict(price_mult=0.01, asset_class="Obbligazionario", area="Obbligazioni") if sym.startswith("BIT:") else {}
+                aid = _insert_asset({**dict(name=o["name"], isin=o["isin"], symbol=sym, price_source="yahoo" if sym else "manual",
+                                            price_mult=1.0, manual_price=o["price"]), **bond})
                 ids.add(aid)
                 by_name[norm(o["name"])] = aid
             elif choice.isdigit() and int(choice) in ids:
@@ -156,15 +168,15 @@ def _import_orders(files_orders, mapping):
     return out
 
 
-def run(files_orders, positions, date, mapping=None, opening=None):
+def run(files_orders, positions, date, mapping=None, opening=None, known=lambda isin: ""):
     """files_orders: one list of orders per file. Works inside the current session: the caller decides
-    whether to keep the result (import) or discard it (preview)."""
+    whether to keep the result (import) or discard it (preview). known(isin): symbol found by other means, or ""."""
     if opening:
         ledger.set_opening_date(opening)
     elif not db.one("SELECT 1 AS x FROM settings WHERE key='opening_date'"):
         ledger.set_opening_date(date[:4] + "-01-01")
-    actions = _import_positions(positions, date)
-    orders = _import_orders(files_orders, mapping or {})
+    actions = _import_positions(positions, date, known)
+    orders = _import_orders(files_orders, mapping or {}, known)
     ledger.rebuild()
     names = {a["id"]: a for a in analytics.assets()}
     pos = analytics.compute_positions(list(names.values()), analytics.transactions())
