@@ -40,7 +40,7 @@ async function act(el, out, fn, google) {
   try { await fn() } catch (e) { say(out, why(e, google), true) } finally { el.removeAttribute('aria-busy'); el.classList.remove('loading') }
 }
 
-export function init({A, auth, api, download, leave, forget, isAdmin}) {
+export function init({A, auth, api, download, leave, forget, isAdmin, passwords}) {
   let mail = '', quiet = false;
   document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@500&text=Accedi%20con%20Google&display=swap">'); // the font Google asks for, only these letters
   // popup, not redirect: browsers that block third-party storage break the redirect when the app is not on the Firebase domain
@@ -68,10 +68,10 @@ export function init({A, auth, api, download, leave, forget, isAdmin}) {
   // ---- page before the login
   const PANELS = {
     in: () => `<p class="muted">Accedi per vedere i tuoi investimenti.</p>
-      <button type="button" class="gbtn" id="lg-google"><img src="/static/google-g.svg" alt="" width="20" height="20"><span>Accedi con Google</span></button>
+      <button type="button" class="gbtn" id="lg-google"><img src="/static/google-g.svg" alt="" width="20" height="20"><span>Accedi con Google</span></button>${passwords ? `
       <p class="or">oppure</p>
       <form>${mailField(mail)}${passField('Password', false)}${showPass}<button class="primary">Accedi</button></form>
-      <div class="links"><button type="button" class="ghost" data-go="forgot">Password dimenticata?</button><button type="button" class="ghost" data-go="new">Crea un account</button></div>`,
+      <div class="links"><button type="button" class="ghost" data-go="forgot">Password dimenticata?</button><button type="button" class="ghost" data-go="new">Crea un account</button></div>` : ''}`,
     new: () => `<h2 tabindex="-1">Crea un account</h2>
       <p class="note">Si entra solo su invito: l'amministratore deve aver già aggiunto la tua e-mail.</p>
       <form>${mailField(mail)}${passField('Scegli una password', true)}${showPass}${RULE}<button class="primary">Crea l'account</button></form>
@@ -143,7 +143,7 @@ export function init({A, auth, api, download, leave, forget, isAdmin}) {
       ${hasPw ? `<details><summary>Cambia la password di questa app</summary><form id="ac-pw">${hidden}${passField('Password attuale', false)}${passField('Nuova password', true, 'fresh')}${showPass}${RULE}
           <p class="note">Gli altri dispositivi dovranno accedere di nuovo entro pochi minuti.</p><button class="primary">Cambia la password</button></form></details>
         <button type="button" class="ghost" id="ac-mail">Non ricordi la password attuale?</button>`
-      : `<p class="note">Se vuoi, puoi aggiungere una password solo per questa app: ti mandiamo un link per sceglierla. Poi dovrai accedere di nuovo.</p><button type="button" id="ac-mail">Aggiungi una password</button>`}
+      : !passwords ? '' : `<p class="note">Se vuoi, puoi aggiungere una password solo per questa app: ti mandiamo un link per sceglierla. Poi dovrai accedere di nuovo.</p><button type="button" id="ac-mail">Aggiungi una password</button>`}
       <p id="ac-msg" class="small" role="status"></p>
       <h3>Elimina account</h3>
       <details><summary>Elimina i miei dati e il mio login</summary>
@@ -156,7 +156,7 @@ export function init({A, auth, api, download, leave, forget, isAdmin}) {
     const msg = $('ac-msg'), gone = $('ac-gone');
     $('ac-close').onclick = () => dlg.close();
     $('ac-out').onclick = () => leave();
-    $('ac-mail').onclick = e => act(e.currentTarget, msg, async () => { await resetMail(u.email); say(msg, `Ti abbiamo mandato un link a ${u.email}. Guarda anche nello spam.`) });
+    if ($('ac-mail')) $('ac-mail').onclick = e => act(e.currentTarget, msg, async () => { await resetMail(u.email); say(msg, `Ti abbiamo mandato un link a ${u.email}. Guarda anche nello spam.`) });
     if (hasPw) $('ac-pw').onsubmit = e => {
       e.preventDefault(); const f = e.currentTarget;
       act(f, msg, async () => {

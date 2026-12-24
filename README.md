@@ -60,6 +60,7 @@ Il server verifica il token di chi accede e usa quello stesso token per leggere 
 | `FIREBASE_PROJECT_ID` | ID del progetto; se manca l'app parte in modalità locale |
 | `FIREBASE_API_KEY` | identificativo web pubblico di Firebase, non è un segreto |
 | `FIREBASE_AUTH_DOMAIN` | facoltativa, predefinita `<progetto>.firebaseapp.com` |
+| `PASSWORD_LOGIN` | facoltativa: `1` mostra anche il login con e-mail e password; se manca si entra solo con Google |
 | `DATA_KEY` | **segreta**: chiave che cifra i dati; se manca il server non parte |
 
 ### Utenti e amministratori
@@ -68,9 +69,9 @@ Ogni documento `allowed/{email}` ha `role` (`user` o `admin`), `status` (`active
 
 ### Account e password
 
-Dal pulsante **Account** ognuno vede come entra, cambia o aggiunge la password, esce ed elimina il proprio account. Le password le gestisce Firebase: non passano mai dal server dell'app. Finché il metodo e-mail e password è spento, la pagina lo dice e il login con Google funziona come sempre.
+Dal pulsante **Account** ognuno vede come entra, cambia o aggiunge la password, esce ed elimina il proprio account. Le password le gestisce Firebase: non passano mai dal server dell'app. Di base si entra **solo con Google** e la pagina non mostra le password.
 
-Per attivarlo, nella console Firebase:
+Per attivare anche e-mail e password metti `PASSWORD_LOGIN=1` tra le variabili e, nella console Firebase:
 
 1. **Authentication → Metodo di accesso**: attiva **Email/Password**. Lascia spento "Link email".
 2. **Authentication → Impostazioni → Criteri per le password**: lunghezza minima 12, modalità "Richiedi", nessun altro requisito. La pagina chiede già 12 caratteri, ma è questa impostazione che li impone davvero, anche a chi sceglie la password dal link ricevuto.

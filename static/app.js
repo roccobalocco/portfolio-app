@@ -1053,7 +1053,7 @@ function retry(m) { $('login').hidden = $('login-go').hidden = false; $('login-i
 async function start() {
   const r = await fetch('/api/config');
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `il server non risponde (${r.status})`); // never mistake a failure for the local mode
-  const cfg = (await r.json()).firebase;
+  const {firebase: cfg, passwords} = await r.json();
   if (!cfg) return boot();
   const [{initializeApp}, A] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js')]);
   const auth = A.getAuth(initializeApp(cfg));
@@ -1061,7 +1061,7 @@ async function start() {
   // leaving always reloads the page: no amounts stay behind the login
   const forget = () => { try { localStorage.removeItem(LAB_KEY) } catch {} UI.p.ctl = {}; UI.save() }; // amounts, tickers and strategy names: the next person on this computer must not find them
   const leave = async m => { forget(); try { if (m) sessionStorage.setItem('login-msg', m) } catch {} await A.signOut(auth); location.reload() };
-  const Account = (await import('/static/account.js')).init({A, auth, api, download, leave, forget, isAdmin: () => ME.role === 'admin'});
+  const Account = (await import('/static/account.js')).init({A, auth, api, download, leave, forget, passwords, isAdmin: () => ME.role === 'admin'});
   let inside = false;
   const enter = async () => {
     ME = await api('/api/me'); inside = true; // the server decides who may enter

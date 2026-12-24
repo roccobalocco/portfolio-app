@@ -147,7 +147,8 @@ def healthz():
 def config():
     if not cloud.enabled():
         return {"firebase": None}
-    return {"firebase": {"apiKey": cloud.API_KEY, "authDomain": cloud.AUTH_DOMAIN, "projectId": cloud.PROJECT}}
+    return {"firebase": {"apiKey": cloud.API_KEY, "authDomain": cloud.AUTH_DOMAIN, "projectId": cloud.PROJECT},
+            "passwords": cloud.PASSWORDS}
 
 
 # ------------------------------------------------------------------ account and admin: never under SessionRoute, they open no portfolio
