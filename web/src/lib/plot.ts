@@ -5,16 +5,22 @@ import {C} from './theme';
 interface Plotly { react(el: HTMLElement, data: object[], layout: object, config: object): Promise<unknown>; relayout(el: HTMLElement, change: object): Promise<unknown>; purge(el: HTMLElement): void; Plots: {resize(el: Element): void} }
 /** An element once Plotly has drawn in it. */
 export interface Drawn extends HTMLElement { _fullLayout?: {_size: {w: number; h: number}}; on(event: 'plotly_click', fn: (e: {points: {pointIndex: number; data: {meta?: string}}[]}) => void): void }
-// 1.3 MB: downloaded with the first chart, never on the pages without one
-let ready: Promise<Plotly> | null = null, lib: Plotly | null = null;
-const charts = () => ready ??= new Promise<Plotly>((ok, no) => {
+// Two official bundles, downloaded with the first chart that needs them: the geographic one is only for the map
+const BUNDLES = {
+  cartesian: 'sha384-gKF7EaMDoWW1zLWkouldmVWF5jqEKrAswAciW73iNzqlomabVVPO60XkJvL5q/Ie',
+  geo: 'sha384-DmJKZWkm1LpUBdTdXGaLyycadGEvbnP2mDJsDNioDQw1uAWC6HVD/8rjaZqeF6X2',
+};
+const ready: {[k in keyof typeof BUNDLES]?: Promise<Plotly> | undefined} = {};
+const charts = (kind: keyof typeof BUNDLES) => ready[kind] ??= new Promise<Plotly>((ok, no) => {
   const s = document.createElement('script');
-  s.src = 'https://cdn.plot.ly/plotly-2.35.2.min.js'; s.integrity = 'sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7'; s.crossOrigin = 'anonymous';
-  s.onload = () => ok(lib = (window as unknown as {Plotly: Plotly}).Plotly); s.onerror = () => { ready = null; no() }; document.head.append(s);
+  s.src = `https://cdn.plot.ly/plotly-${kind}-2.35.2.min.js`; s.integrity = BUNDLES[kind]; s.crossOrigin = 'anonymous';
+  s.onload = () => ok((window as unknown as {Plotly: Plotly}).Plotly); // both use this name: keep the one just loaded
+  s.onerror = () => { delete ready[kind]; no() }; document.head.append(s);
 });
-export const purge = (id: string) => lib?.purge($(id));
-export const annotate = (el: Drawn, annotations: object[]) => lib?.relayout(el, {annotations});
-export const fit = (el: Element) => el.querySelectorAll<HTMLElement>('.js-plotly-plot').forEach(x => x.offsetParent && lib?.Plots.resize(x)); // hidden plots cannot be measured
+const owner = new WeakMap<Element, Plotly>(); // the bundle that drew each element
+export const purge = (id: string) => owner.get($(id))?.purge($(id));
+export const annotate = (el: Drawn, annotations: object[]) => owner.get(el)?.relayout(el, {annotations});
+export const fit = (el: Element) => el.querySelectorAll<HTMLElement>('.js-plotly-plot').forEach(x => x.offsetParent && owner.get(x)?.Plots.resize(x)); // hidden plots cannot be measured
 
 type Axis = Record<string, unknown>;
 export interface Layout { margin?: {l: number; r: number; t: number; b: number}; xaxis?: Axis; yaxis?: Axis; legend?: Record<string, unknown>; [k: string]: unknown }
@@ -40,7 +46,7 @@ export async function plot(id: string, data: Trace[], layout: Layout = {}) {
   if (narrow()) { l.margin = {...l.margin, l: Math.min(l.margin.l, 110), r: 4}; l.legend = {...l.legend, y: -0.3}; l.xaxis = {nticks: 8, ...l.xaxis} }
   if (p.hide && ax) { l[ax] = {...l[ax], showticklabels: false}; data = data.map(d => ({...d, ...(d.hovertemplate && {hovertemplate: MASK})})) }
   const el = $<Drawn>(id);
-  let P; try { P = await charts() } catch { el.innerHTML = '<p class="err">Grafico non scaricato: controlla la connessione e riapri la pagina.</p>'; return }
+  let P; try { P = await charts(data[0]?.type === 'choropleth' ? 'geo' : 'cartesian') } catch { el.innerHTML = '<p class="err">Grafico non scaricato: controlla la connessione e riapri la pagina.</p>'; return }
   if (!el._fullLayout) el.textContent = '';
-  P.react(el, data, l, {...PCFG, displayModeBar: TOUCH ? false : 'hover'});
+  owner.set(el, P); P.react(el, data, l, {...PCFG, displayModeBar: TOUCH ? false : 'hover'});
 }
