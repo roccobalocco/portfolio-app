@@ -1,11 +1,12 @@
 // "Analisi"
 import {$, busy, input, message, select} from '../lib/dom';
-import {MASK, esc, eur, fmtDate, num, pct, sgn} from '../lib/format';
+import {MASK, esc, eur, fmtDate, nf, num, pct, sgn} from '../lib/format';
 import {api} from '../lib/api';
-import {plot} from '../lib/plot';
+import {forms} from '../lib/forms';
+import {bars, chart, heat, instead, strips, yearColumns} from '../lib/panes';
 import {S} from '../lib/state';
 import {mark} from '../lib/terms';
-import {C, CUR, CUR_EQ, DASH, FILL, colorFor, swatch, variant} from '../lib/theme';
+import {C, CUR, CUR_EQ, DASH, colorFor, soft, swatch, variant} from '../lib/theme';
 import {strategyPortfolio} from '../lib/portfolios';
 import * as UI from '../ui';
 import {renderCorr} from './correlation';
@@ -65,12 +66,25 @@ function renderBacktest(r: Report) {
     line: {color: colorFor(s.name), dash: DASH[variant(s.name)], width: s.name === CUR ? 2.5 : 2}, hovertemplate: fmt}));
   const own = r.money.initial !== 10000 || r.money.monthly, lost = UI.p.hide && own;
   $('b-growth-title').textContent = `Crescita di ${eur(r.money.initial, 0)}${r.money.monthly ? ` più ${eur(r.money.monthly, 0)} al mese` : ''}${r.money.inflation ? ', in euro del primo giorno' : ''}`;
-  plot('b-growth', lines('wealth', lost ? MASK : '%{y:,.0f} €'), {yaxis: {type: log ? 'log' : 'linear', gridcolor: C.line, tickformat: ',.0f', showticklabels: !lost}});
-  plot('b-dd', lines('drawdown', '%{y:.1%}'), {yaxis: {gridcolor: C.line, tickformat: '.0%', zerolinecolor: C.muted}});
+  forms('b-growth', ['linee', 'barre'], f => {
+    input('b-log').closest('label')!.hidden = f === 'barre'; // bars start from zero
+    if (f === 'linee') return void chart('b-growth', '', lines('wealth', lost ? MASK : '%{y:,.0f} €'), {yaxis: {type: log ? 'log' : 'linear', gridcolor: C.line, tickformat: ',.0f', showticklabels: !lost}});
+    const end = r.results.map(s => ({name: s.name, v: s.wealth.findLast(v => v != null) ?? 0, paid: s.metrics.invested})).sort((a, b) => b.v - a.v), paid = r.money.inflation ? null : end[0]!.paid; // paid is not in euros of the first day
+    instead('b-growth', `Quanto vale ogni portafoglio il ${fmtDate(r.end)}, dal più alto.${paid ? ' La tacca è il totale versato.' : ''}`,
+      bars(end.map(s => ({head: swatch(s.name) + esc(s.name), value: (lost ? MASK : nf(0).format(s.v)) + ' €', to: s.v, color: colorFor(s.name), ...(paid && {mark: [paid, paid] as [number, number]})})), Math.max(end[0]!.v, paid ?? 0)));
+  });
+  forms('b-dd', ['linee', 'area'], f => {
+    if (f === 'linee') return void chart('b-dd', '', lines('drawdown', '%{y:.1%}'), {yaxis: {gridcolor: C.line, tickformat: '.0%', zerolinecolor: C.muted}});
+    strips('b-dd', 'Una striscia per portafoglio: più l\'area è larga, più tempo è rimasto sotto il massimo. A destra la discesa più profonda e il periodo più lungo sotto il massimo.',
+      r.results.map(s => ({name: s.name, note: `${pct(s.metrics.max_dd, 1)} · ${num((s.metrics.underwater ?? 0) / 365.25, 1)} anni`,
+        traces: [{x: r.dates, y: s.drawdown, type: 'scatter', mode: 'lines', fill: 'tozeroy', fillcolor: soft(colorFor(s.name)), line: {color: colorFor(s.name), width: 1.5}, hovertemplate: '%{y:.1%}'}]})),
+      84, {type: 'date'}, {tickformat: '.0%', range: [Math.min(...r.results.flatMap(s => s.drawdown.map(v => v ?? 0))) * 1.05, 0]}, {hoversubplots: 'axis'});
+  });
   renderRolling(r);
-  plot('b-years', r.results.map(s => ({x: s.yearly.map(y => String(y.year)), y: s.yearly.map(y => y.return), name: s.name, type: 'bar',
-    marker: {color: colorFor(s.name), pattern: {shape: FILL[variant(s.name)], size: 5, solidity: 0.45}, line: {color: C.panel, width: 1}}, hovertemplate: '%{y:+.1%}'})),
-    {barmode: 'group', bargap: 0.25, bargroupgap: 0.08, yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}, xaxis: {type: 'category', gridcolor: 'rgba(0,0,0,0)'}});
+  forms('b-years', ['colonne', 'tabella', 'punti'], f => {
+    if (f === 'colonne') yearColumns('b-years', '', r.results, variant);
+    else if (f === 'tabella') yearTable(r); else yearDots(r);
+  });
   const M = (UI.keys('rows-metrics') as (Metric | DateMetric)[]).map(k => { const [l, f] = METRICS[k]; return [l, k, f as (v: unknown) => string] as const });
   const signed = new Set<string>(['total', 'cagr', 'irr', 'max_dd', 'best_month', 'worst_month', 'best_year', 'worst_year', 'excess_cagr']);
   $('b-metrics').innerHTML = `<thead><tr><th>Metrica</th>${r.results.map(s => `<th class="num">${swatch(s.name)}${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
@@ -81,6 +95,21 @@ function renderBacktest(r: Report) {
   $('b-scen').innerHTML = `<thead><tr><th>Scenario</th>${r.results.map(s => `<th class="num">${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
     sc.map((x, i) => `<tr><td><b>${esc(x.name)}</b><br><small class="muted">${fmtDate(x.from)} – ${fmtDate(x.to)}</small></td>${r.results.map(s => { const v = s.scenarios[i]!.return; return `<td class="num ${sgn(v)}">${v == null ? 'n.d.' : pct(v, 1)}</td>` }).join('')}</tr>`).join('') + '</tbody>';
   mark($('v-analisi'));
+}
+function yearTable(r: Report) {
+  const of = r.results.map(s => new Map(s.yearly.map(y => [y.year, y.return]))), years = [...new Set(of.flatMap(m => [...m.keys()]))].sort((a, b) => b - a);
+  instead('b-years', 'Una riga per anno, dal più recente. Blu guadagno, rosso perdita, colore pieno da 25% in su.',
+    `<div class="scroll"><table class="heat pin"><thead><tr><th>Anno</th>${r.results.map(s => `<th class="num">${swatch(s.name)}${esc(s.name)}</th>`).join('')}</tr></thead><tbody>${years.map(y =>
+      `<tr><td><b>${y}</b></td>${of.map(m => heat(m.get(y), .25, pct(m.get(y), 1))).join('')}</tr>`).join('')}</tbody></table></div>`);
+}
+function yearDots(r: Report) {
+  strips('b-years', 'Ogni punto è un anno: a sinistra dello zero ha perso. La tacca è l\'anno mediano, le etichette sono l\'anno peggiore e il migliore.', r.results.map(s => {
+    const y = s.yearly.toSorted((a, b) => a.return - b.return), n = y.length, mid = n ? (y[(n - 1) >> 1]!.return + y[n >> 1]!.return) / 2 : null, zero = (l: unknown[]) => l.map(() => 0);
+    return {name: s.name, note: `${y.filter(v => v.return < 0).length} su ${n} in perdita`, traces: [
+      {x: [mid], y: [0], type: 'scatter', mode: 'markers', marker: {symbol: 'line-ns', size: 26, line: {width: 3, color: C.ink}}, hovertemplate: 'anno mediano: %{x:+.1%}<extra></extra>'},
+      {x: y.map(v => v.return), y: zero(y), customdata: y.map(v => v.year), text: y.map((v, i) => i === 0 || i === n - 1 ? String(v.year) : ''), textposition: 'bottom center', textfont: {size: 11, color: C.muted}, type: 'scatter', mode: 'markers+text', cliponaxis: false,
+        marker: {color: colorFor(s.name), size: 11, opacity: .65, line: {color: C.panel, width: 1}}, hovertemplate: '%{customdata}: %{x:+.1%}<extra></extra>'}]};
+  }), 76, {tickformat: '+.0%', type: 'linear', zeroline: true, zerolinecolor: C.muted}, {range: [-1.3, .8], showticklabels: false, showgrid: false, zeroline: false}, {hovermode: 'closest'});
 }
 
 export const load = () => { initBenchChecks(); return run() };

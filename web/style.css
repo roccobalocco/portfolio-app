@@ -166,6 +166,15 @@ dialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap:
 .forms { display: flex; justify-content: flex-end; gap: 2px; margin: 0 0 4px } .forms button { width: 36px; min-height: 36px; padding: 8px; border-color: transparent; background: none; color: var(--muted) }
 .forms svg { display: block; width: 18px; height: 18px } .forms path { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round }
 .forms [aria-pressed=true] { background: var(--ink); color: var(--bg) } @media (pointer: coarse) { .forms button { width: 44px; min-height: 44px; padding: 12px } }
+/* the same data in another form (panes.ts) */
+.caption { margin: 0 0 8px; position: relative; max-width: 75ch } .tick[hidden] + .q { display: none }
+.fb > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 7px 0; font-size: 14px } .fb b { font-weight: 600; font-variant-numeric: tabular-nums }
+.fb i { flex: 0 0 100%; position: relative; height: 16px; margin-top: 2px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 6%, transparent) }
+.fb s { position: absolute; top: 0; bottom: 0; border-radius: 4px } .fb u { position: absolute; top: -3px; bottom: -3px; min-width: 3px; margin-left: -1px; background: var(--ink); outline: 1px solid var(--panel) }
+.fb.one > div { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr) 56px; align-items: center; gap: 12px; padding: 2px 0; font-size: 13px } .fb.one span { line-height: 1.25 } .fb.one b { grid-column: 3; text-align: right } .fb.one i { grid-area: 1 / 2; height: 12px; margin: 0 } .fb.one u { top: 5px; bottom: 5px; min-width: 0; margin: 0 }
+[data-instead] h4 { margin: 12px 0 4px; font-size: 14px } .pairs td:last-child { width: 64px; text-align: center }
+@media (min-width: 761px) { .caption { margin-top: -40px; min-height: 40px; max-width: calc(75ch + 144px); padding: 2px 144px 0 0; pointer-events: none } .caption a { pointer-events: auto } } /* beside the buttons */
+@media (max-width: 760px) { .fb.one > div { grid-template-columns: minmax(0, 100px) minmax(0, 1fr) 52px; gap: 8px } }
 /* waiting for data: the logo moves. It comes late, so quick answers do not flash */
 .wait { position: relative; min-height: 96px; pointer-events: none }
 .wait > * { opacity: .45 }

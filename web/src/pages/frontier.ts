@@ -2,11 +2,13 @@
 import {$, busy, input, message, select} from '../lib/dom';
 import {esc, fmtDate, num, pct} from '../lib/format';
 import {api} from '../lib/api';
-import {annotate, plot, type Drawn, type Trace} from '../lib/plot';
+import {forms} from '../lib/forms';
+import {bars, chart, instead} from '../lib/panes';
+import {annotate, narrow, plot, type Drawn, type Trace} from '../lib/plot';
 import {S} from '../lib/state';
 import {mark} from '../lib/terms';
 import type {FrontierPoint, FrontierPortfolio, FrontierResult, LabRow} from '../lib/types';
-import {C, colorFor, CUR as NOW, CUR_EQ as NOW_EQ, series, soft} from '../lib/theme';
+import {C, colorFor, CUR as NOW, CUR_EQ as NOW_EQ, FILL, series, soft} from '../lib/theme';
 import {loadComponents, riskFree, strategyPortfolio} from '../lib/portfolios';
 const SHAPES: [symbol: string, text: string][] = [['circle', '●'], ['diamond', '◆'], ['square', '■'], ['triangle-up', '▲'], ['star', '★'], ['triangle-down', '▼'], ['pentagon', '⬟'], ['hexagon', '⬢']];
 const BOND = 'Obbligazionario';
@@ -141,9 +143,32 @@ function drawWeights(R: Result) {
   const w = (x: {weights: Weights}, k: string) => x.weights[k] || 0, cols = [own, vs].filter(x => !!x);
   const diff = (d: number) => { const v = Math.round(d * 1000) / 10; return v ? (v > 0 ? '+' : '') + num(v, 1) : '0,0' };
   const rows = R.assets.map(a => a.label).filter(k => p.range?.[k] || w(p, k) || cols.some(c => w(c, k))).sort((a, b) => w(p, b) - w(p, a));
+  forms('fr-w', ['tabella', 'barre', 'area'], f => {
+    $('fr-w').hidden = f !== 'tabella'; $('fr-range-note').hidden = f === 'area';
+    if (f === 'area') return drawMix(R, p);
+    const top = Math.max(...rows.flatMap(k => [w(p, k), p.range?.[k]?.[1] ?? 0, ...cols.map(c => w(c, k))]));
+    instead('fr-w-plot', f === 'barre' ? 'Il punto scelto accanto ai tuoi pesi. La riga sottile va da un estremo all\'altro di 8 simulazioni su 10.' : '', f !== 'barre' ? '' : rows.map(k => `<h4>${esc(k)}</h4>` +
+      bars([{head: 'Punto scelto', value: year(w(p, k)), to: w(p, k), color: series(6), ...(p.range?.[k] && {mark: p.range[k]})}, ...cols.map(c => ({head: esc(c.name), value: year(w(c, k)), to: w(c, k), color: colorFor(c.name)}))], top, 'one')).join(''));
+  });
   $('fr-weights').innerHTML = `<thead><tr><th>${R.body.components.some(c => c.group) ? 'Regione' : 'Titolo'}</th><th class="num">Punto scelto</th><th class="num">8 simulazioni su 10</th>${cols.map(c => `<th class="num">${esc(c.name)}</th><th class="num">Differenza (punti)</th>`).join('')}</tr></thead><tbody>${rows.map(k => {
     const [lo, hi] = p.range?.[k] || [0, 0];
     return `<tr><td class="name"><b title="${esc(k)}">${esc(k)}</b></td><td class="num"><b>${year(w(p, k))}</b></td><td class="num muted">${num(lo * 100, 0)}–${num(hi * 100, 0)}%</td>${cols.map(c => `<td class="num">${year(w(c, k))}</td><td class="num">${diff(w(p, k) - w(c, k))}</td>`).join('')}</tr>` }).join('')}</tbody>`;
+}
+// the same weights from the least to the most risk
+const BANDS = 7;
+function drawMix(R: Result, now: Result['resampled'][number]) {
+  const sum = (l: number[]) => l.reduce((a, v) => a + v, 0);
+  const pts = R.resampled.toSorted((a, b) => a.vol - b.vol), w = (k: string) => pts.map(p => p.weights[k] || 0), names = R.assets.map(a => a.label).map(k => ({k, y: w(k)})).filter(a => a.y.some(v => v > .0005)).sort((a, b) => sum(b.y) - sum(a.y));
+  const rest = names.slice(BANDS), list = [...names.slice(0, BANDS), ...(rest.length ? [{k: `Altri ${rest.length}`, y: pts.map((_, i) => sum(rest.map(x => x.y[i]!)))}] : [])], under = pts.map(() => 0), labels: object[] = [];
+  const crowd = list.length > (narrow() ? 2 : 4); // many bands: a number inside, the names below
+  list.forEach(({k, y}, i) => { // inside the band, where it is widest
+    const at = y.indexOf(Math.max(...y)); if (y[at]! >= .08) labels.push({x: pts[at]!.vol, y: under[at]! + y[at]! / 2, text: crowd ? String(i + 1) : esc(k.length > 22 ? k.slice(0, 21) + '…' : k), showarrow: false, xanchor: at < pts.length / 3 ? 'left' : at > pts.length * 2 / 3 ? 'right' : 'center', xshift: at < pts.length / 3 ? 6 : at > pts.length * 2 / 3 ? -6 : 0, bgcolor: C.panel, borderpad: 3, font: {size: 12, color: C.ink}});
+    y.forEach((v, i) => under[i]! += v);
+  });
+  chart('fr-w-plot', 'Quanto pesa ogni voce lungo la frontiera, da meno a più rischio. La linea verticale è il punto scelto.', list.map(({k, y}, i): Trace => ({x: pts.map(p => p.vol), y, name: crowd ? `${i + 1}. ${k}` : k, type: 'scatter', mode: 'lines', stackgroup: 'w', line: {width: 1.5, color: C.panel},
+    fillcolor: i < BANDS ? series(i) : C.other, fillpattern: {shape: FILL[i % FILL.length], fgcolor: C.panel, bgcolor: i < BANDS ? series(i) : C.other, size: 7, solidity: .2}, hovertemplate: '%{y:.1%}'})),
+    {xaxis: {type: 'linear', gridcolor: C.line, tickformat: '.1~%', hoverformat: '.1%', title: {text: 'Rischio (volatilità annua)', standoff: 8}}, yaxis: {range: [0, 1], gridcolor: C.line, tickformat: '.0%'}, legend: {orientation: 'h', y: -.2, traceorder: 'normal', font: {size: 12}}, annotations: labels,
+      shapes: [{type: 'line', x0: now.vol, x1: now.vol, yref: 'paper', y0: 0, y1: 1, line: {color: C.ink, width: 3}}]}, narrow() && crowd ? 380 + list.length * 18 : 0, list.map(({k}) => k).filter(k => now.weights[k]).map(k => `${k} ${year(now.weights[k]!)}`));
 }
 function drawNotes(R: Result) {
   const n = R.warnings.length;
