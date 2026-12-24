@@ -13,7 +13,7 @@ export function toast(msg: string) {
   const t = $('toast'); (document.querySelector('dialog[open]') || document.body).append(t);
   t.textContent = msg; t.classList.add('show'); clearTimeout(hide); hide = window.setTimeout(() => t.classList.remove('show'), 2600);
 }
-export function busy(el: Element | null, on: boolean) { el?.classList.toggle('loading', on) }
+export function busy(el: Element | null, on: boolean) { el?.classList.toggle('wait', on); el?.setAttribute('aria-busy', String(on)) }
 export type Fact = [label: string, value: string | number, cls?: string, small?: string];
 export const facts = (id: string, list: Fact[]) => { $(id).innerHTML = list.map(([l, v, c, s]) => `<div><dt>${esc(l)}</dt><dd class="${c || ''}">${esc(v)}${s ? `<small>${esc(s)}</small>` : ''}</dd></div>`).join(''); mark($(id)) };
 // two-step confirm on the button itself (confirm() is not used)

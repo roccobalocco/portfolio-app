@@ -58,6 +58,8 @@ header { position: sticky; top: 0; z-index: 10; background: var(--bg); border-bo
 a:focus-visible, summary:focus-visible { outline: 2px solid var(--s1); outline-offset: -2px }
 .status { flex: none; margin-left: auto; display: flex; gap: 4px; align-items: center; font-size: 13px; color: var(--muted); white-space: nowrap }
 #tools-open { display: flex; align-items: center; min-height: 44px; padding: 8px 12px; font-size: 15px; color: var(--muted) }
+.out { min-height: 44px !important; padding: 8px 12px !important; font-size: 15px; color: var(--muted) } .out:hover { color: var(--ink) }
+@media (max-width: 1020px) { .out { display: none } } /* there it is only in the menu */
 .icon { width: 44px; min-height: 44px; padding: 11px !important } .icon svg { width: 20px; height: 20px; display: block; margin: auto }
 .icon[aria-pressed=true] { background: var(--ink); color: var(--bg) }
 
@@ -152,6 +154,14 @@ dialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap:
 .heat td { text-align: center; font-size: 12px; padding: 6px 4px; font-variant-numeric: tabular-nums; border: 2px solid var(--panel) }
 .heat th { text-align: center }
 .loading { opacity: .55; pointer-events: none }
+/* waiting for data: the logo moves. It comes late, so quick answers do not flash */
+.wait { position: relative; min-height: 96px; pointer-events: none }
+.wait > * { opacity: .45 }
+.wait::after, .signed-out:has(> #login[hidden])::after { content: ''; position: absolute; inset: 0; z-index: 5; margin: auto; width: 56px; height: 56px; border-radius: 13px; background: url(/static/loader.svg) center / cover; box-shadow: 0 0 0 5px var(--bg); animation: late .2s .3s both }
+:is(main, .view, .grid).wait::after, .signed-out:has(> #login[hidden])::after { position: fixed }
+.wait .wait::after { content: none }
+@keyframes late { from { opacity: 0 } }
+@media (prefers-reduced-motion: reduce) { .wait::after, .signed-out:has(> #login[hidden])::after { background-image: url(/static/icon.svg) } }
 .toast { position: fixed; bottom: 16px; right: 16px; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-weight: 600; opacity: 0; transition: opacity .2s; z-index: 50 }
 .toast.show { opacity: 1 }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none } }
@@ -259,7 +269,7 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 /* daily limit, admin page, requests to the admin */
 #quota:not(:empty) { display: flex; align-items: center; justify-content: center; gap: 8px 16px; padding: 8px 16px; font-size: 14px; background: var(--slab); color: var(--slab-ink) }
 #quota a { color: inherit } #quota button { flex: none }
-.locked #nav, .locked .status > :not(#tools-open), .locked #tools > :not(#account, a), .locked .view:not(#v-admin) { display: none }
+.locked #nav, .locked .status > :not(#tools-open, .out), .locked #tools > :not(#account, [data-out], a), .locked .view:not(#v-admin) { display: none }
 .badge { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 10px; background: var(--neg); color: var(--bg); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center }
 @media (max-width: 760px) { #more { position: relative } #more .badge { position: absolute; top: 0; left: calc(50% + 4px); margin: 0 } }
 #v-admin .card { margin-bottom: 16px } #ad-email { width: min(320px, 100%) }

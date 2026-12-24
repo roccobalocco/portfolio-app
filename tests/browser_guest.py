@@ -2,7 +2,7 @@
 
     python tests/browser_guest.py [python with the app's packages] [folder for the pictures] [part of a check's name]
 
-It starts two servers on ports 8861 and 8862 (the second without a data controller) and stops them at the end."""
+It starts two servers on ports 8861 and 8862, or TEST_PORT and the next (the second without a data controller) and stops them at the end."""
 import json
 import os
 import re
@@ -14,7 +14,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BASE, OFF = "http://127.0.0.1:8861", "http://127.0.0.1:8862"
+PORT = int(os.environ.get("TEST_PORT", 8861))  # another one for each part run at the same time
+BASE, OFF = f"http://127.0.0.1:{PORT}", f"http://127.0.0.1:{PORT + 1}"
 
 
 # ------------------------------------------------------------------ server (python with the app's packages)
@@ -157,7 +158,7 @@ def check_guest_day(b):
     pg.wait_for_selector("#demo-bar:not([hidden])")
     for v in ("dashboard", "andamento", "analisi", "esposizione", "simulazioni", "movimenti"):
         pg.evaluate("v => { location.hash = v }", v)
-        pg.wait_for_selector(f"#v-{v}.on:not(.loading)")
+        pg.wait_for_selector(f"#v-{v}.on:not(.wait)")
         pg.wait_for_timeout(900)
     pg.evaluate("location.hash = 'simulazioni'")
     with pg.expect_response("**/api/guest"):
@@ -316,6 +317,70 @@ def check_google(b):
     assert not pg.errors, pg.errors
 
 
+def check_exit_is_at_hand(b):
+    for w in (1366, 390):
+        pg = open_page(b, w)
+        enter(pg)
+        pg.keyboard.press("Escape")
+        add_asset(pg, "Titolo inventato")
+        if w < 900:
+            pg.click("#tools-open")
+        shot(pg, f"10-esci-{w}")
+        pg.click("[data-out]:visible")
+        pg.wait_for_selector("text=Il tuo portafoglio è ancora in questo browser")
+        assert not pg.is_visible("main")
+        shot(pg, f"11-uscito-{w}")
+        pg.click("[data-w=guest]")
+        pg.wait_for_selector("main", state="visible")
+        assert pg.evaluate(STORED)["tables"]["assets"][0]["name"] == "Titolo inventato"
+        google_free(pg)
+    pg = open_page(b)
+    pg.evaluate("localStorage.setItem('fakeuser', 'io@example.com')")
+    pg.click("[data-w=google]")
+    pg.check("[name=privacy]")
+    pg.check("[name=terms]")
+    pg.wait_for_selector("#dlg-welcome[open]")
+    pg.keyboard.press("Escape")
+    pg.click("header .out")
+    pg.wait_for_selector("#lg-google")
+    assert pg.evaluate("localStorage.getItem('fakeuser')") is None and not pg.errors, pg.errors
+
+
+def check_waiting_shows_the_logo(b):
+    logo = "s => { const c = getComputedStyle(document.querySelector(s), '::after'); return c.content !== 'none' && c.backgroundImage }"
+    for w in (1366, 390):
+        pg = open_page(b, w, "light" if w > 900 else "dark")
+        enter(pg)
+        pg.keyboard.press("Escape")
+        pg.emulate_media(reduced_motion="no-preference")
+        add_asset(pg, "Titolo inventato")
+        held, hold = [], [True]  # answers wait until the picture is taken
+
+        def let_go():
+            hold[0] = False
+            while held:
+                held.pop().continue_()
+        pg.route("**/api/guest", lambda r: held.append(r) if hold[0] else r.continue_())
+        pg.evaluate("location.hash = 'andamento'")
+        pg.wait_for_selector("#v-andamento.wait")
+        assert "loader.svg" in pg.evaluate(logo, "#v-andamento")
+        pg.emulate_media(reduced_motion="reduce")
+        assert "icon.svg" in pg.evaluate(logo, "#v-andamento")
+        pg.emulate_media(reduced_motion="no-preference")
+        pg.wait_for_timeout(700)
+        shot(pg, f"12-attesa-{w}")
+        let_go()
+        pg.wait_for_selector("#v-andamento:not(.wait)")
+        hold[0] = True
+        pg.reload()
+        pg.wait_for_selector("main.wait")
+        pg.wait_for_timeout(300)
+        shot(pg, f"13-avvio-{w}")
+        let_go()
+        pg.wait_for_selector("main:not(.wait)")
+        assert not pg.errors, pg.errors
+
+
 def check_back_and_untick(b):
     pg = open_page(b)
     pg.click("[data-w=google]")
@@ -358,10 +423,10 @@ def run(python):
     from playwright.sync_api import sync_playwright
     PICS.mkdir(parents=True, exist_ok=True)
     servers = []
-    for port in (8861, 8862):
+    for port in (PORT, PORT + 1):
         tmp = tempfile.mkdtemp()
         env = {**os.environ, "PORTFOLIO_DB": f"{tmp}/p.db", "PRICE_CACHE_DB": f"{tmp}/c.db", "FIREBASE_PROJECT_ID": "demo", "FIREBASE_API_KEY": "x", "DATA_KEY": "A" * 43 + "=",
-               "PRIVACY_NAME": "Nome Inventato" if port == 8861 else "", "PRIVACY_EMAIL": "titolare@example.com"}
+               "PRIVACY_NAME": "Nome Inventato" if port == PORT else "", "PRIVACY_EMAIL": "titolare@example.com"}
         servers.append(subprocess.Popen([python, __file__, "serve", str(port)], cwd=ROOT, env=env))
     try:
         for base in (BASE, OFF):

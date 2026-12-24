@@ -23,6 +23,9 @@ const SAY: Record<Way | 'ways', string> = {
 const TICKS = `<label class="tick"><input type="checkbox" name="privacy" required><span>Ho letto l'<a href="/informazioni" target="_blank">informativa sulla privacy</a></span></label>
   <label class="tick"><input type="checkbox" name="terms" required><span>Accetto le <a href="/condizioni" target="_blank">condizioni d'uso</a></span></label>`;
 
+/** "Esci" in the header and in the menu. */
+const exit = (fn: (() => unknown) | null) => document.querySelectorAll<HTMLElement>('[data-out]').forEach(b => { b.hidden = !fn; b.onclick = fn });
+
 function view(name: Way | 'ways', focus = true) {
   $('login').hidden = false; $('login-go').hidden = true; $('login-err').textContent = $('login-in').textContent = $('login-save').textContent = '';
   $('ways').hidden = name !== 'ways'; $('step-head').hidden = name === 'ways'; $('login-say').innerHTML = SAY[name];
@@ -46,7 +49,7 @@ export async function start(boot: () => Promise<void>) {
   async function asGuest() {
     const {create, init} = await import('./guest');
     if (!await create()) { $('login-err').textContent = 'Questo browser non permette di salvare dati: succede in alcune finestre in incognito. Prova con una finestra normale.'; return }
-    accept('guest'); await init(); $('login').hidden = true;
+    accept('guest'); await init(); exit(() => { forgetWay(); location.replace('/') }); $('login').hidden = true; // the data stays in the browser
     await boot().catch(e => retry('Avvio non riuscito: ' + message(e)));
   }
   function guestStep(focus = true) {
@@ -77,6 +80,12 @@ export async function start(boot: () => Promise<void>) {
     $('ways').innerHTML = `<div><button type="button" class="primary" data-w="guest">Prova senza account</button><p class="note">Niente login: i dati restano in questo browser.</p></div>
       <div><button type="button" class="gbtn" data-w="google"><img src="/static/google-g.svg" alt="" width="20" height="20"><span>Accedi con Google</span></button><p class="note">Per chi è stato invitato: i dati si ritrovano su ogni dispositivo.</p></div>`;
     $('ways').querySelectorAll<HTMLElement>('[data-w]').forEach(b => b.onclick = () => b.dataset.w === 'guest' ? guestStep() : googleStep());
+    // after "Esci" the portfolio of a guest is still here: say it. The list of databases does not create one, opening it would
+    indexedDB.databases?.().then(l => {
+      if (!l.some(d => d.name === 'portafoglio-ospite')) return;
+      const b = $('ways').querySelector<HTMLElement>('[data-w=guest]')!; b.textContent = 'Riprendi senza account'; b.nextElementSibling!.textContent = 'Il tuo portafoglio è ancora in questo browser.';
+      b.onclick = () => accepted() ? asGuest() : guestStep();
+    }).catch(() => {});
   }
 
   let loaded: ReturnType<typeof firebase> | null = null;
@@ -105,7 +114,7 @@ export async function start(boot: () => Promise<void>) {
     A.onAuthStateChanged(fb, async u => {
       if (account.busy()) return;
       auth.token = u ? () => u.getIdToken() : null;
-      $('account').hidden = !u; $('login').hidden = !!u;
+      $('account').hidden = !u; exit(u && (() => leave())); $('login').hidden = !!u;
       if (!u) { auth.expired = null; if (inside) { forget(); location.reload() } return } // signed out here or in another tab
       if (!u.emailVerified) return account.show('verify');
       auth.expired = m => { auth.expired = null; leave(m) };

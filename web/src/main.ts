@@ -79,6 +79,7 @@ function addPages(list: Page[], titles: Record<string, string>) {
 async function boot() {
   document.body.classList.remove('signed-out');
   if (S.started) return; S.started = true;
+  const all = document.querySelector('main'); busy(all, true);
   readColors();
   // together: the pages need all of them, and none needs another
   const terms = loadTerms(), bench = api<Benchmark[]>('/api/benchmarks').catch(() => []), first = api<Portfolio>('/api/portfolio');
@@ -106,7 +107,7 @@ async function boot() {
   if (!location.hash) history.replaceState(null, '', '#' + UI.p.start);
   window.addEventListener('hashchange', route);
   await dashboard.loadPortfolio(first);
-  route();
+  busy(all, false); route();
   const minutes = online() ? 15 : 1; // online every refresh uses up the daily limit, and the company list is the heaviest answer
   if (online()) document.querySelector('[data-pref=auto]')!.nextSibling!.textContent = ' Aggiorna i prezzi ogni 15 minuti';
   setInterval(async () => {
@@ -116,8 +117,8 @@ async function boot() {
   }, minutes * 60000);
   const refresh = $<HTMLButtonElement>('refresh');
   refresh.onclick = async () => {
-    refresh.disabled = true; $('updated').textContent = 'Aggiornamento…';
-    const e = await dashboard.loadPortfolio(api('/api/refresh', {method: 'POST'})); refresh.disabled = false; toast(e ? 'Errore: ' + message(e) : 'Prezzi aggiornati');
+    const box = $('v-' + S.view); refresh.disabled = true; busy(box, true); $('updated').textContent = 'Aggiornamento…';
+    const e = await dashboard.loadPortfolio(api('/api/refresh', {method: 'POST'})); refresh.disabled = false; busy(box, false); toast(e ? 'Errore: ' + message(e) : 'Prezzi aggiornati');
   };
   onboarding.welcome();
 }
