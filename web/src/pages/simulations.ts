@@ -2,11 +2,13 @@
 import {api} from '../lib/api';
 import {$, busy, facts, input, message, select} from '../lib/dom';
 import {esc, eur, fmtDate, localISO, num, pct, type Num} from '../lib/format';
-import {plot, type Trace} from '../lib/plot';
+import {forms} from '../lib/forms';
+import {chart, instead, yearColumns} from '../lib/panes';
+import type {Trace} from '../lib/plot';
 import {loadComponents, riskFree} from '../lib/portfolios';
 import {LAB_KEY, S} from '../lib/state';
 import {mark} from '../lib/terms';
-import {C, colorFor, series} from '../lib/theme';
+import {C, colorFor, series, soft} from '../lib/theme';
 import type {Backtest, Component, Failed, LabRow, Metric, MonteCarlo} from '../lib/types';
 import * as frontier from './frontier';
 let lab: LabRow[] = [];
@@ -50,11 +52,19 @@ async function runLab() {
       {name: 'Attuale', components: S.comps.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))},
       {name: 'Laboratorio', components: components()}], rebalance: 'Y', rf: riskFree(), rolls: false}});
     if (r.error !== undefined) throw new Error(r.error);
-    plot('lab-plot', r.results.map(s => ({x: r.dates, y: s.index.map(v => (v ?? 0) * 10000), name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), width: 2}, hovertemplate: '%{y:,.0f} €'})), {margin: {l: 56, r: 16, t: 8, b: 30}});
+    forms('lab-plot', ['linee', 'colonne', 'area'], f => f === 'colonne' ? yearColumns('lab-plot', 'Il rendimento di ogni anno solare: a sinistra i pesi attuali, a destra, a righe, il laboratorio.', r.results, (_, i) => i) : f === 'area' ? drawGap(r) :
+      chart('lab-plot', '', r.results.map(s => ({x: r.dates, y: s.index.map(v => (v ?? 0) * 10000), name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), width: 2}, hovertemplate: '%{y:,.0f} €'})), {margin: {l: 56, r: 16, t: 8, b: 30}}));
     $('lab-metrics').innerHTML = `<thead><tr><th></th>${r.results.map(s => `<th class="num"><span class="sw" style="background:${colorFor(s.name)}"></span>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
       METRICS.map(([l, k, f]) => `<tr><td>${l}</td>${r.results.map(s => `<td class="num">${esc(f(s.metrics[k]))}</td>`).join('')}</tr>`).join('') +
       `<tr><td colspan="${r.results.length + 1}" class="small muted">Dal ${fmtDate(r.start)}, ribilanciamento annuale${r.warnings?.length ? ' · ' + esc(r.warnings.join('; ')) : ''}${r.proxies?.length ? ' · storico allungato con proxy per ' + new Set(r.proxies.map(x => x.asset)).size + ' titoli' : ''}</td></tr></tbody>`; mark($('lab-metrics'));
   } catch (e) { $('lab-metrics').innerHTML = `<tr><td class="err">${esc(message(e))}</td></tr>` } finally { busy(card, false) }
+}
+function drawGap(r: Backtest) { // how far the laboratory is from the current weights
+  const [now, next] = r.results as [Backtest['results'][number], Backtest['results'][number]], gap = next.index.map((v, i) => v == null || !now.index[i] ? null : v / now.index[i]! - 1), c = colorFor(next.name);
+  const all = gap.filter(v => v != null), end = all.at(-1) ?? 0;
+  chart('lab-plot', `Di quanto il laboratorio vale più (sopra zero) o meno (sotto) dei pesi attuali. Alla fine: ${Math.abs(end) < .0005 ? 'nessuna differenza' : pct(end, 1)}.`,
+    [{x: r.dates, y: gap, name: 'Differenza', type: 'scatter', mode: 'lines', fill: 'tozeroy', fillcolor: soft(c), line: {color: c, width: 2}, hovertemplate: '%{y:+.1%}<extra></extra>'}],
+    {showlegend: false, margin: {l: 56, r: 16, t: 8, b: 30}, yaxis: {gridcolor: C.line, tickformat: '+.1~%', zerolinecolor: C.muted, range: [Math.min(-.005, ...all) * 1.1, Math.max(.005, ...all) * 1.1]}});
 }
 const optional = (id: string, scale = 1) => input(id).value === '' ? null : Number(input(id).value) / scale;
 async function runMC() {
@@ -72,17 +82,21 @@ function drawMC(r: MonteCarlo) {
   const now = new Date(), xs = Array.from({length: r.months + 1}, (_, i) => localISO(new Date(now.getFullYear(), now.getMonth() + i, 1)));
   const b = r.bands, band = series(0), fill = (a: number) => band.replace('rgb', 'rgba').replace(')', `,${a})`);
   const line = (y: Num[], more: Trace): Trace => ({x: xs, y, type: 'scatter', line: {width: 0}, hovertemplate: '%{y:,.0f} €', ...more}), edge = {hoverinfo: 'skip', hovertemplate: undefined, showlegend: false};
-  plot('mc-fan', [
+  forms('mc-fan', ['area', 'tabella'], f => f === 'tabella' ? fanTable(r) : chart('mc-fan', '', [
     line(b['95'], edge), line(b['5'], {fill: 'tonexty', fillcolor: fill(0.15), name: '5–95° percentile'}),
     line(b['75'], edge), line(b['25'], {fill: 'tonexty', fillcolor: fill(0.3), name: '25–75° percentile'}),
     line(b['50'], {line: {color: band, width: 2.5}, name: 'Mediana'}), line(r.invested, {line: {color: C.muted, width: 2, dash: 'dot'}, name: 'Versato'}),
     line(b['95'], {name: '95°', showlegend: false}),
-  ]);
+  ], {}));
   const paid = r.invested.at(-1), e = r.histogram.edges, mids = e.slice(0, -1).map((x, i) => (x + e[i + 1]!) / 2);
-  plot('mc-hist', [{x: mids, y: r.histogram.counts.map(c => c / r.n), type: 'bar', marker: {color: band, line: {color: C.panel, width: 1}}, name: 'Probabilità', hovertemplate: '%{x:,.0f} €: %{y:.1%}<extra></extra>'}],
-    {hovermode: 'closest', bargap: 0.05, yaxis: {gridcolor: C.line, tickformat: '.0%'}, xaxis: {gridcolor: C.line, tickformat: ',.0f'}, showlegend: false,
-     shapes: [{type: 'line', x0: paid, x1: paid, yref: 'paper', y0: 0, y1: 1, line: {color: C.muted, dash: 'dot', width: 2}}],
-     annotations: [{x: paid, yref: 'paper', y: 1, text: 'versato', showarrow: false, xanchor: 'left', font: {color: C.muted}}]});
+  const paidLine = {shapes: [{type: 'line', x0: paid, x1: paid, yref: 'paper', y0: 0, y1: 1, line: {color: C.muted, dash: 'dot', width: 2}}],
+    annotations: [{x: paid, yref: 'paper', y: 1, text: 'versato', showarrow: false, xanchor: 'left', font: {color: C.muted}}]};
+  let sum = 0; const below = [0, ...r.histogram.counts.map(c => (sum += c) / r.n)];
+  forms('mc-hist', ['colonne', 'linee'], f => f === 'linee' ?
+    chart('mc-hist', `Quante simulazioni finiscono sotto ogni valore. Sotto il totale versato: ${pct(r.prob_loss, 1, false)}.`, [{x: e, y: below, type: 'scatter', mode: 'lines', fill: 'tozeroy', fillcolor: soft(band), line: {color: band, width: 2.5}, hovertemplate: '%{y:.0%} sotto %{x:,.0f} €<extra></extra>'}],
+      {hovermode: 'x', yaxis: {gridcolor: C.line, tickformat: '.0%', range: [0, 1.02]}, xaxis: {gridcolor: C.line, tickformat: ',.0f'}, showlegend: false, ...paidLine}) :
+    chart('mc-hist', '', [{x: mids, y: r.histogram.counts.map(c => c / r.n), type: 'bar', marker: {color: band, line: {color: C.panel, width: 1}}, name: 'Probabilità', hovertemplate: '%{x:,.0f} €: %{y:.1%}<extra></extra>'}],
+    {hovermode: 'closest', bargap: 0.05, yaxis: {gridcolor: C.line, tickformat: '.0%'}, xaxis: {gridcolor: C.line, tickformat: ',.0f'}, showlegend: false, ...paidLine}));
   const f = r.final;
   facts('mc-kpis', [
     ['Mediana finale', eur(f['50'], 0)], ['Scenario sfavorevole (5%)', eur(f['5'], 0)], ['Scenario favorevole (95%)', eur(f['95'], 0)],
@@ -91,4 +105,10 @@ function drawMC(r: MonteCarlo) {
   ]);
   $('mc-note').textContent = `${num(r.n, 0)} simulazioni su ${r.months} mesi. Metodo: ${r.method === 'bootstrap' ? 'blocchi di 6 mesi estratti a caso dallo storico' : 'rendimenti lognormali'} (${r.history_months} mesi di storico dal ${fmtDate(r.history_from)}: CAGR ${pct(r.hist_cagr)}, volatilità ${pct(r.hist_vol, 1, false)}).` +
     (r.inflation ? ` Valori in euro di oggi, al netto di un'inflazione del ${num(r.inflation * 100, 1)}%.` : '') + ' Il passato non garantisce i rendimenti futuri.'; mark($('mc-note').parentElement!);
+}
+function fanTable(r: MonteCarlo) {
+  const last = r.months / 12, at = [1, 2, 3, 5, 10, 15, 20, 25, 30, 35].filter(y => y < last).concat(last), cols: [string, (i: number) => Num][] = [['Versato', i => r.invested[i]], ['Sfavorevole (5%)', i => r.bands['5'][i]], ['25%', i => r.bands['25'][i]], ['Mediana', i => r.bands['50'][i]], ['75%', i => r.bands['75'][i]], ['Favorevole (95%)', i => r.bands['95'][i]]];
+  instead('mc-fan', 'Quanto potresti avere dopo un certo numero di anni. La percentuale dice quante simulazioni finiscono sotto quella cifra.',
+    `<div class="scroll"><table class="pin"><thead><tr><th>Dopo</th>${cols.map(c => `<th class="num">${c[0]}</th>`).join('')}</tr></thead><tbody>${at.map(y =>
+      `<tr><td class="nowrap">${y === 1 ? '1 anno' : num(y, 0) + ' anni'}</td>${cols.map(([l, v]) => `<td class="num">${l === 'Mediana' ? `<b>${eur(v(y * 12), 0)}</b>` : eur(v(y * 12), 0)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
 }
