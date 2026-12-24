@@ -38,7 +38,7 @@ MAX_BODY = 12 * 1024 * 1024  # a whole request: more than one file, or a backup
 CSP = "; ".join([
     "default-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
     "script-src 'self' https://cdn.plot.ly/plotly-2.35.2.min.js https://www.gstatic.com/firebasejs/ https://apis.google.com",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src https://fonts.gstatic.com",
+    "style-src 'self' 'unsafe-inline'", "font-src 'self'",
     "img-src 'self' data: blob:",
     "connect-src 'self' https://cdn.plot.ly https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
     f"frame-src https://{cloud.AUTH_DOMAIN}" if cloud.enabled() else "frame-src 'none'",

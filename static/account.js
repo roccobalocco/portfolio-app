@@ -42,7 +42,6 @@ async function act(el, out, fn, google) {
 
 export function init({A, auth, api, download, leave, forget, isAdmin, passwords}) {
   let mail = '', quiet = false;
-  document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@500&text=Accedi%20con%20Google&display=swap">'); // the font Google asks for, only these letters
   // popup, not redirect: browsers that block third-party storage break the redirect when the app is not on the Firebase domain
   const google = hint => { const p = new A.GoogleAuthProvider(); p.setCustomParameters({prompt: 'select_account', ...(hint && {login_hint: hint})}); return p };
   document.addEventListener('change', e => {

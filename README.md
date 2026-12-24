@@ -150,4 +150,4 @@ I messaggi dei commit seguono la convenzione di semantic-release (Conventional C
 
 Copyright (C) 2026 roccobalocco. Il codice è distribuito con licenza [GNU AGPL 3.0](LICENSE) (`AGPL-3.0-only`), senza alcuna garanzia: chi distribuisce una versione modificata, o la offre come servizio online, deve darne il codice sorgente con la stessa licenza.
 
-Restano con le proprie licenze i dati in `app/revenue.json` (MetricsHour, MIT; Banca Mondiale, CC BY 4.0). Il logo Google è un marchio di Google e non è coperto da questa licenza.
+Restano con le proprie licenze i dati in `app/revenue.json` (MetricsHour, MIT; Banca Mondiale, CC BY 4.0). I caratteri Manrope e Google Sans in `static/fonts/` hanno licenza SIL Open Font 1.1 (testi nella stessa cartella). Il logo Google è un marchio di Google e non è coperto da questa licenza.
