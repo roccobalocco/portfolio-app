@@ -19,9 +19,14 @@ const Share = (() => {
         <p id="sh-warn" role="status"></p>
         <div id="sh-out" aria-live="polite"></div>
         <div class="actions"><button type="button" id="sh-send" hidden>Invia…</button><button type="button" class="primary" id="sh-save" disabled>Scarica CSV</button></div>
+      </section>
+      <section aria-labelledby="sh-img"><h3 id="sh-img">Storia in immagini</h3>
+        <p class="note">Il tuo periodo raccontato in poche schede, da salvare o inviare come immagini. Gli importi partono nascosti.</p>
+        <div class="actions"><button type="button" id="sh-story">Apri la storia</button></div>
       </section></dialog>`);
     document.querySelectorAll('[data-share]').forEach(b => b.onclick = open);
     $('sh-close').onclick = () => $('dlg-share').close();
+    $('sh-story').onclick = () => { $('dlg-share').close(); import('/static/wrapped.js').then(m => m.open({api, toast})).catch(e => toast('Errore: ' + e.message)) };
     $('sh-mode').onchange = load; $('sh-save').onclick = save; $('sh-send').onclick = send;
     $('dlg-share').addEventListener('close', () => { asked++; file = null; $('sh-out').innerHTML = '' }); // a late answer must not appear in the next window
   }

@@ -299,7 +299,7 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 
 /* share (share.js) */
 #sh-mode { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 20px } #sh-mode input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--ink) }
-#sh-out { margin: 12px 0 } #sh-out h4 { margin: 0 0 6px } #sh-out .scroll { max-height: 40dvh; overflow: auto } #sh-out th, #sh-out td { white-space: nowrap } #sh-out td:first-child { white-space: normal; min-width: 130px }
+#sh-out { margin: 12px 0 } #dlg-share .note + .actions { margin-top: 12px } #sh-out h4 { margin: 0 0 6px } #sh-out .scroll { max-height: 40dvh; overflow: auto } #sh-out th, #sh-out td { white-space: nowrap } #sh-out td:first-child { white-space: normal; min-width: 130px }
 
 /* about and privacy page (informazioni.html) */
 .back { margin-left: auto; display: flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--ink) }

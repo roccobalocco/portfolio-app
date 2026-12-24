@@ -1,0 +1,33 @@
+/* the story of cards (wrapped.js): the picture as large as the screen allows, the commands around it and never over it */
+.wr { width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; box-shadow: none; overflow: hidden; padding: max(8px, env(safe-area-inset-top)) 12px max(8px, env(safe-area-inset-bottom)) }
+.wr[open] { display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 6px; justify-items: center }
+.wr-bars { grid-area: 1 / 1 } .wr-top { grid-area: 2 / 1 } .wr-stage { grid-area: 3 / 1 } .wr-out { grid-area: 4 / 1 }
+.wr-bars { display: flex; gap: 4px; width: 100%; height: 4px }
+.wr-bars i { flex: 1; border-radius: 2px; background: color-mix(in srgb, var(--ink) 20%, transparent); overflow: hidden }
+.wr-bars b { display: block; height: 100%; width: 0; background: var(--ink) }
+.wr-bars .done b, .paused .wr-bars .now b { width: 100% }
+.wr:not(.paused) .now b { animation: wr-go 9s linear forwards }
+@keyframes wr-go { from { width: 0 } to { width: 100% } }
+.wr-top, .wr-out { display: flex; gap: 8px; width: 100%; justify-content: space-between }
+.wr-out { justify-content: center } .wr-out button { flex: 1; max-width: 240px }
+.wr-top button { padding: 4px 10px; min-height: 40px } .wr-play { min-width: 88px }
+.wr-stage { position: relative; height: 100%; aspect-ratio: 9 / 16; max-width: 100%; place-self: center; touch-action: pan-y; user-select: none; -webkit-user-select: none; display: grid; place-items: center }
+.wr canvas { max-width: 100%; max-height: 100%; aspect-ratio: 9 / 16; display: block; border-radius: 10px }
+.wr-stage button { position: absolute; inset: 0 auto 0 0; width: 34%; border: 0; border-radius: 10px; background: none; opacity: 1; -webkit-tap-highlight-color: transparent }
+.wr-stage .wr-next { left: auto; right: 0; width: 66% }
+.wr-stage button:focus-visible { outline: none } .wr-stage:has(:focus-visible) canvas { outline: 3px solid var(--s1) } /* around the picture, not across it */
+.wr-msg { grid-area: 3 / 1; place-self: center; max-width: 44ch; text-align: center }
+.wr.empty :is(.wr-stage, .wr-out, .wr-last, .wr-play, .wr-bars) { visibility: hidden }
+.wr-panel { display: none; grid-area: 3 / 1; place-self: start stretch; z-index: 1; gap: 8px; padding: 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); max-height: 100%; overflow-y: auto }
+.opts-on .wr-panel { display: grid } .wr-panel p { margin: 0 } .wr-panel p:empty { display: none } .wr-panel .tick { min-height: 44px }
+@media (min-width: 1100px) {
+  .wr[open] { grid-template: auto minmax(0, 1fr) auto auto / 1fr auto 1fr; gap: 12px 88px; padding: 16px 24px }
+  .wr-bars { grid-area: 1 / 2 } .wr-stage, .wr-msg { grid-area: 2 / 2 / 5 / 3 } .wr-stage { min-width: 0; height: 100% }
+  .wr-top { grid-area: 1 / 3 / 3 / 4; align-self: start; justify-content: flex-end } .wr-open { display: none }
+  .wr-panel { display: grid; grid-area: 2 / 3; place-self: center start; width: min(320px, 100%); background: none; border: 0; padding: 4px }
+  .wr-out { grid-area: 3 / 3; flex-direction: column; width: min(320px, 100%); justify-self: start } .wr-out button { flex: none; max-width: none }
+  .wr-stage button { width: 56px; height: 56px; inset: calc(50% - 28px) auto auto -72px; border: 1px solid var(--line); border-radius: 50%; background: var(--bg) }
+  .wr-stage button:focus-visible { outline: 3px solid var(--s1); outline-offset: 2px } .wr-stage:has(:focus-visible) canvas { outline: none }
+  .wr-stage .wr-next { width: 56px; left: auto; right: -72px } .wr-stage [aria-disabled=true] { opacity: .3 }
+  .wr-stage button::before { content: ''; display: block; width: 12px; height: 12px; margin: auto; border: solid var(--ink); border-width: 3px 3px 0 0; transform: translateX(-3px) rotate(45deg) } .wr-prev::before { transform: translateX(3px) rotate(225deg) !important }
+}
