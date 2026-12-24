@@ -9,6 +9,7 @@ import os
 import re
 import sqlite3
 import threading
+import time
 from typing import Literal, Optional
 
 from urllib.parse import urlsplit
@@ -72,7 +73,7 @@ async def guard(request: Request, call_next):
                 cloud.limit_stranger(addr)
             elif path.startswith("/api/"):  # every other call, existing or not, needs a login
                 caller = await run_in_threadpool(cloud.enter, request.headers.get("authorization"), addr,
-                                                 path == "/api/me" or path.startswith("/api/admin/"))
+                                                 path in ("/api/me", "/api/account") or path.startswith("/api/admin/"))
             else:
                 cloud.limit_address(addr)
         request.state.caller = caller
@@ -163,6 +164,23 @@ def me(request: Request):
         except HTTPException:  # only a badge: the admin must be able to enter anyway
             pass
     return out
+
+
+@app.delete("/api/account")
+def delete_account(request: Request):
+    """Delete the caller's data and, unless admin, their entry in `allowed`. The page then deletes the Firebase login."""
+    if not cloud.enabled():
+        raise HTTPException(404, "L'account esiste solo nella versione online")
+    caller = request.state.caller
+    if time.time() - caller.auth_time > cloud.FRESH:
+        raise HTTPException(428, "Per eliminare l'account accedi di nuovo: nulla è stato eliminato")
+    # an admin keeps the entry: without any admin nobody could let people in from the app
+    mine = [] if caller.role == "admin" else [cloud.entry_name(caller.email)]
+    try:
+        vault.delete(caller.uid, caller.token, db.TABLES, mine)
+    finally:  # also after a failure: a lost answer may hide a deletion that did happen
+        cloud.forget(caller.uid, caller.email)
+    return {"access_removed": bool(mine)}
 
 
 def _admin(request: Request):

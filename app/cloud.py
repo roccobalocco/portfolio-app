@@ -19,6 +19,7 @@ PROJECT = os.environ.get("FIREBASE_PROJECT_ID", "").strip()
 API_KEY = os.environ.get("FIREBASE_API_KEY", "").strip()   # public web identifier, not a secret
 AUTH_DOMAIN = os.environ.get("FIREBASE_AUTH_DOMAIN", "").strip() or f"{PROJECT}.firebaseapp.com"
 MAX_SESSION = 30 * 86400  # after 30 days Google login is asked again
+FRESH = 300        # deleting the account needs a login made in the last 5 minutes, as Firebase itself asks
 RECHECK = 300  # a disabled account, a revoked session or a change made in the Firebase console is noticed within 5 minutes
 EMAIL = re.compile(r"[!-.0-?A-~]+@[a-z0-9.-]+")  # it becomes a document name: ASCII, no "/"
 _checked = {}  # uid -> (token, time of the last check); only allowed accounts get here
@@ -30,7 +31,7 @@ PER_STRANGER = 10         # /api calls a minute from one address without a valid
 PER_STRANGER_DAY = 100
 PER_USER = 60             # /api calls a minute
 PER_USER_DAY = 1_000      # `daily` in the allowed document replaces it
-PER_CONTROL = 30          # /api/me and /api/admin, counted apart: who ran out of calls can still look, and an admin can unlock
+PER_CONTROL = 30          # /api/me, /api/account and /api/admin, counted apart: who ran out of calls can still look or leave, an admin can unlock
 PER_CONTROL_DAY = 300
 PER_USER_TICKETS = 20     # /api/tickets calls a day
 RETRY_AFTER = 20 * 3600   # an open ticket is tried again at most once in this time
@@ -143,6 +144,7 @@ class Caller(NamedTuple):
     token: str
     email: str
     role: str
+    auth_time: int = 0  # when the person last proved who they are
 
 
 def enter(header, addr, control=False):
@@ -164,7 +166,7 @@ def enter(header, addr, control=False):
         raise _day_over(email)
     _check_account(claims, token)
     _seen[email] = time.time()
-    return Caller(claims["sub"], token, email, doc["role"])
+    return Caller(claims["sub"], token, email, doc["role"], claims["auth_time"])
 
 
 def _verify(header):
@@ -233,6 +235,10 @@ def _firestore(method, token, path, **kw):
 
 def _allowed(method, token, email="", **kw):
     return _firestore(method, token, "/allowed" + (email and "/" + quote(email, safe="")), **kw)
+
+
+def entry_name(email):
+    return f"projects/{PROJECT}/databases/(default)/documents/allowed/{email}"
 
 
 def _pages(token, path):
@@ -310,6 +316,13 @@ def set_user(token, email, doc):
 def remove_user(token, email):
     _allowed("DELETE", token, email)
     _remember(email, None, 0)
+
+
+def forget(uid, email):
+    """After the account is deleted, or when it may be: the next call reads everything again."""
+    _remember(email, None, 0)
+    _seen.pop(email, None)
+    _checked.pop(uid, None)
 
 
 def reset_user(email):
