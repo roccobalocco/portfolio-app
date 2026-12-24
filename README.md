@@ -42,13 +42,13 @@ In locale tutto sta in `data/`, che è **escluso da git**. Il repository contien
 
 ## Versione online (gratuita)
 
-- **Firebase**, piano Spark: login con Google e archivio Firestore. Ogni utente ha i propri documenti, cifrati e protetti da `firestore.rules`; a ogni modifica si riscrivono solo le tabelle cambiate.
+- **Firebase**, piano Spark: login con Google o con e-mail e password, archivio Firestore. Ogni utente ha i propri documenti, cifrati e protetti da `firestore.rules`; a ogni modifica si riscrivono solo le tabelle cambiate.
 - **Render**, piano free: esegue il server Python. Dopo 15 minuti senza visite si spegne e al primo accesso impiega circa un minuto a ripartire.
 
 Il server verifica il token di chi accede e usa quello stesso token per leggere Firestore. Entra solo chi ha un documento attivo nella raccolta `allowed`. Ogni 5 minuti controlla che l'account non sia disattivato o revocato; dopo 30 giorni chiede di nuovo il login.
 
-1. Nella console Firebase: attiva **Authentication → Google** (e nessun altro metodo), crea il database **Firestore** in modalità produzione e incolla `firestore.rules` nella scheda Regole.
-2. Nella scheda Dati crea a mano il primo amministratore: raccolta `allowed`, ID documento = la tua email Google in minuscolo (es. `nome@example.com`), campi di tipo stringa `role` = `admin` e `status` = `active`. Gli altri utenti si aggiungono poi dall'app.
+1. Nella console Firebase: attiva **Authentication → Google** (il login con password è facoltativo: vedi "Account e password"), crea il database **Firestore** in modalità produzione e incolla `firestore.rules` nella scheda Regole.
+2. Nella scheda Dati crea a mano il primo amministratore: raccolta `allowed`, ID documento = la tua email in minuscolo (es. `nome@example.com`), campi di tipo stringa `role` = `admin` e `status` = `active`. Gli altri utenti si aggiungono poi dall'app.
 3. Crea la chiave dei dati: `python -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())"`. **Tienine una copia fuori da Render**, per esempio in un gestore di password: se la perdi o la cambi, i dati salvati non si possono più leggere.
 4. Copia `.env.example` in `.env.firebase` e inserisci i tuoi valori. Prova in locale con `avvia-firebase.bat`.
 5. Su Render: **New → Blueprint**, scegli il repository (legge `render.yaml`) e inserisci le variabili richieste.
@@ -66,19 +66,42 @@ Il server verifica il token di chi accede e usa quello stesso token per leggere 
 
 Ogni documento `allowed/{email}` ha `role` (`user` o `admin`), `status` (`active` o `blocked`) e, se serve, `daily` (numero intero da 1 a 5.000: limite di chiamate al giorno di quell'account). Un amministratore può aggiungere, bloccare e rimuovere utenti, cambiarne il limite e azzerare il conteggio del giorno. Non può vedere i portafogli degli altri, né bloccare, declassare o rimuovere se stesso. Le modifiche fatte dall'app valgono subito, quelle fatte nella console Firebase entro 5 minuti. Rimuovere un utente toglie l'accesso ma non cancella i suoi dati.
 
+### Account e password
+
+Dal pulsante **Account** ognuno vede come entra, cambia o aggiunge la password, esce ed elimina il proprio account. Le password le gestisce Firebase: non passano mai dal server dell'app. Finché il metodo e-mail e password è spento, la pagina lo dice e il login con Google funziona come sempre.
+
+Per attivarlo, nella console Firebase:
+
+1. **Authentication → Metodo di accesso**: attiva **Email/Password**. Lascia spento "Link email".
+2. **Authentication → Impostazioni → Criteri per le password**: lunghezza minima 12, modalità "Richiedi", nessun altro requisito. La pagina chiede già 12 caratteri, ma è questa impostazione che li impone davvero, anche a chi sceglie la password dal link ricevuto.
+3. **Authentication → Impostazioni → Azioni utente**: controlla che la **protezione dall'enumerazione delle email** sia attiva (lo è nei progetti creati dal 15 settembre 2023). Nella stessa scheda lascia "un solo account per indirizzo email".
+4. **Authentication → Modelli**: lingua italiana e nome dell'app riconoscibile, per la verifica dell'indirizzo e per la reimpostazione della password.
+5. **Firestore → Regole**: ripubblica `firestore.rules`, altrimenti "Elimina account" non funziona.
+
+Cosa sapere:
+
+- Entra solo chi ha un'e-mail **confermata** e un documento attivo in `allowed`: registrarsi non basta.
+- La pagina risponde allo stesso modo se un indirizzo esiste oppure no. Chi interroga Firebase direttamente può però ancora scoprirlo provando a registrarlo: la protezione non copre la registrazione. Non scopre comunque chi è in `allowed`.
+- **Non aprire un link di conferma che non hai chiesto tu**: chi ha registrato la tua e-mail con una sua password potrebbe entrare al posto tuo. Se è successo usa "Password dimenticata?": la nuova password sostituisce la sua e chiude le sue sessioni. Se invece entri con Google prima di confermare, Firebase elimina quella password.
+- Google e password portano allo stesso account e agli stessi dati, perché l'ID utente non cambia.
+- Cambiare la password chiude le altre sessioni: il server se ne accorge entro 5 minuti.
+- Il piano gratuito manda al massimo 150 e-mail di reimpostazione e 1.000 di verifica al giorno.
+
+**Elimina account** chiede di confermare e di accedere di nuovo (il server accetta solo un accesso degli ultimi 5 minuti). Prima elimina insieme i documenti cifrati e la voce in `allowed`, poi il login. Se la seconda parte non riesce, l'app lo dice e permette di riprovare, anche dopo aver ricaricato la pagina. La voce in `allowed` di un amministratore resta, così l'app non rimane senza; le segnalazioni di titoli restano perché sono anonime.
+
 ### Titoli non ancora supportati
 
 Se un utente inserisce un titolo con un ISIN di cui l'app non trova il prezzo, nella raccolta `tickets` nasce una segnalazione **anonima**: contiene solo ISIN, stato, numero di tentativi, date ed eventuale simbolo, mai chi l'ha chiesto né importi. Ogni utente può farne 20 al giorno.
 
 Quando un amministratore apre l'app, le segnalazioni aperte vengono ritentate (al massimo 10 per volta, ognuna non più di una volta ogni 20 ore): se si trova un simbolo con una quotazione la segnalazione è chiusa e chi inserisce poi quell'ISIN riceve il simbolo; dopo tre tentativi falliti passa all'amministratore, che può indicare il simbolo a mano, riaprirla o eliminarla. Non c'è un processo automatico: se nessun amministratore apre l'app non si ritenta nulla. Un simbolo trovato da solo può essere sbagliato: conviene controllarlo nel pannello.
 
-Dopo un aggiornamento dell'app **ripubblica `firestore.rules`** nella console Firebase, altrimenti le segnalazioni non funzionano.
+Dopo un aggiornamento dell'app **ripubblica `firestore.rules`** nella console Firebase, altrimenti le segnalazioni e "Elimina account" non funzionano.
 
 ### Cosa protegge la cifratura
 
 Ogni utente ha una chiave diversa, ricavata da `DATA_KEY`. Chi legge solo Firestore (una regola sbagliata, una copia del database, la console Firebase) vede dati illeggibili; restano visibili email ammesse, ISIN segnalati (senza dire da chi), ID utente, nomi delle tabelle, dimensioni e date di modifica.
 
-**Non** protegge da chi controlla il server o l'account Render: il server deve decifrare i dati per fare i calcoli e lì c'è anche la chiave. Non protegge nemmeno se qualcuno entra nell'account Google dell'utente. Usa la verifica in due passaggi su Google, Render e GitHub. Il backup in JSON scaricato dall'app non è cifrato.
+**Non** protegge da chi controlla il server o l'account Render: il server deve decifrare i dati per fare i calcoli e lì c'è anche la chiave. Non protegge nemmeno se qualcuno entra nell'account Google o nella casella e-mail dell'utente. Usa la verifica in due passaggi su Google, Render e GitHub. Il backup in JSON scaricato dall'app non è cifrato.
 
 ### Limiti contro gli abusi
 
@@ -89,7 +112,7 @@ Solo online, il server limita le richieste per non consumare i piani gratuiti:
 | Indirizzo IP, chiamate `/api` senza un accesso valido | 10 | 100 |
 | Indirizzo IP, pagina e file | 60 | – |
 | Account, da qualsiasi indirizzo | 60 | 1.000, oppure `daily` |
-| Account, `/api/me` e pannello amministratore (conteggio separato) | 30 | 300 |
+| Account, `/api/me`, `/api/account` e pannello amministratore (conteggio separato) | 30 | 300 |
 
 Oltre il limite risponde 429. Finite le chiamate del giorno, l'utente deve aspettare la mezzanotte UTC o chiedere a un amministratore di sbloccarlo; un amministratore può sempre sbloccare anche se stesso. Ogni risposta riporta `X-Quota-Used` e `X-Quota-Limit`.
 
