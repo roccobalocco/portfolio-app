@@ -26,7 +26,6 @@ const Share = (() => {
     $('dlg-share').addEventListener('close', () => { asked++; file = null; $('sh-out').innerHTML = '' }); // a late answer must not appear in the next window
   }
   function open() {
-    $('dlg-more').close();
     document.querySelector('[name=sh-mode][value=""]').checked = true; // amounts are a new choice every time
     $('dlg-share').showModal(); load();
   }

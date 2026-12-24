@@ -147,6 +147,30 @@ const UI = (() => {
     };
     $('cz-close').onclick = () => $('dlg-custom').close();
   }
+  // ---- the two menus of the header: popovers, so the browser closes them on Esc or on a click outside
+  const button = m => document.querySelector(`[popovertarget="${m.id}"]`);
+  document.addEventListener('beforetoggle', e => {
+    const m = e.target; if (!m.matches('.menu')) return;
+    const b = button(m), r = b.getBoundingClientRect(); b.setAttribute('aria-expanded', e.newState === 'open');
+    for (const [k, v] of [['top', r.bottom + 6], ['left', r.left], ['right', root.clientWidth - r.right]]) m.style.setProperty('--' + k, v + 'px');
+  }, true);
+  document.addEventListener('click', e => { // before the action itself: a window opened from here gives the focus back to the menu button
+    const f = e.target.closest('[data-forget]'); // button of the privacy page
+    if (f) { try { localStorage.removeItem(KEY); localStorage.removeItem('portafoglio.lab.v1') } catch {} f.textContent = 'Scelte cancellate'; f.disabled = true }
+    const m = e.target.closest('.menu'); if (m && e.target.closest('a, button')) { m.hidePopover(); button(m).focus() }
+  }, true);
+  document.addEventListener('keydown', e => {
+    const step = {ArrowDown: 1, ArrowUp: -1, Home: 0, End: 0}[e.key]; if (step === undefined) return;
+    const b = e.target.closest('[popovertarget]'), m = b ? $(b.getAttribute('popovertarget')) : e.target.closest('.menu'); if (!m || b && !step) return;
+    e.preventDefault(); if (b) m.showPopover();
+    const all = [...m.querySelectorAll('a, button')].filter(x => x.getClientRects().length), i = all.indexOf(e.target);
+    all.at(e.key === 'Home' ? 0 : e.key === 'End' ? -1 : i < 0 ? (step > 0 ? 0 : -1) : (i + step) % all.length).focus();
+  });
+  let more; // the button of a group shows the open page when that page is inside the group
+  function menuHere() {
+    const a = document.querySelector('#pages a.on'); more ??= $('more-now').innerHTML;
+    $('more').classList.toggle('on', !!a); $('more-now').innerHTML = a ? `${esc(a.firstChild.data)}<span class="sr">, altre pagine</span>` : more;
+  }
   const toggleHide = () => { P.hide = !P.hide; save(); look(); onLook() };
-  return {get p() { return P }, save, list, keys, fit, initCards, foldNotes, initCaps, initKeep, initDialog, openDialog, toggleHide};
+  return {get p() { return P }, save, list, keys, fit, initCards, foldNotes, initCaps, initKeep, initDialog, openDialog, toggleHide, menuHere};
 })();

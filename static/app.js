@@ -145,9 +145,8 @@ let view = 'dashboard';
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : UI.p.start;
   VIEWS.forEach(x => $('v-' + x).classList.toggle('on', x === v));
-  document.querySelectorAll('#nav a').forEach(a => { const on = a.hash === '#' + v; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current') });
-  const tab = document.querySelector('#nav a.on'); if (tab) $('nav').scrollLeft = tab.offsetLeft - $('nav').offsetLeft - 40; // the bar scrolls on tablets
-  $('more').classList.toggle('on', !!document.querySelector('#nav a.extra.on')); $('dlg-more').close(); view = v;
+  document.querySelectorAll('#nav a, #pages a').forEach(a => { const on = a.hash === '#' + v; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current') });
+  UI.menuHere(); view = v;
   if (!loaded[v]) { loaded[v] = true; Promise.resolve(({dashboard: loadIncome, esposizione: loadExposure, andamento: loadPerf, analisi: loadBacktest, simulazioni: initSim, movimenti: loadMov}[v] || (() => drawPage(v)))()).catch(e => { loaded[v] = false; toast('Errore: ' + e.message) }) }
   setTimeout(() => UI.fit($('v-' + v)), 30);
 }
@@ -817,8 +816,8 @@ const cell = v => v && typeof v === 'object' ? `<span class="nowrap">${eur(v.eur
 function addPages(list, titles) {
   list.filter(p => /^[a-z]+$/.test(p.id) && !VIEWS.includes(p.id)).forEach(p => {
     PAGES[p.id] = p; VIEWS.push(p.id); titles[p.id] = p.title;
-    const link = cls => { const a = document.createElement('a'); a.href = '#' + p.id; a.className = cls; a.textContent = p.title; return a };
-    $('more').before(link('extra')); $('more-custom').before(link(''));
+    const a = document.createElement('a'); a.href = '#' + p.id; a.textContent = p.title;
+    $('pages').insertBefore(a, document.querySelector('#pages [href="#admin"]'));
     document.querySelector('[data-pref="start"]')?.append(new Option(p.title, p.id));
     $('v-movimenti').insertAdjacentHTML('afterend', `<section class="view" id="v-${p.id}"><h2>${esc(p.heading || p.title)}</h2><div class="cards">${p.cards.map((c, i) =>
       `<article class="card" data-card="${esc(c.id)}" data-title="${esc(c.title)}" ${c.wide ? 'data-wide' : ''} ${c.more ? 'data-extra' : ''} ${c.exp ? 'data-exp="Stima o dato poco sicuro"' : ''}><h3>${esc(c.title)}</h3><div id="pg-${p.id}-${i}"></div></article>`).join('')}</div></section>`);
@@ -868,9 +867,6 @@ async function boot() {
   const redraw = () => { readColors(); $('hide').setAttribute('aria-pressed', UI.p.hide); if (!PF) return; renderDashboard(); initBenchChecks(); Object.keys(loaded).forEach(k => loaded[k] = false); if (EX) renderExposure(); route() };
   UI.initDialog(redraw); $('hide').setAttribute('aria-pressed', UI.p.hide);
   $('custom').onclick = () => UI.openDialog(view, TITLES[view]);
-  $('more').onclick = () => $('dlg-more').showModal();
-  $('more-custom').onclick = () => { $('dlg-more').close(); $('custom').onclick() };
-  document.querySelectorAll('#dlg-more a').forEach(a => a.onclick = () => $('dlg-more').close());
   Share.init({api, esc, toast, hidden: () => UI.p.hide});
   document.querySelectorAll('.sheet').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close() }));
   $('hide').onclick = UI.toggleHide;
