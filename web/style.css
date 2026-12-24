@@ -162,6 +162,10 @@ dialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap:
 .heat td { text-align: center; font-size: 12px; padding: 6px 4px; font-variant-numeric: tabular-nums; border: 2px solid var(--panel) }
 .heat th { text-align: center }
 .loading { opacity: .55; pointer-events: none }
+/* form of a chart */
+.forms { display: flex; justify-content: flex-end; gap: 2px; margin: 0 0 4px } .forms button { width: 36px; min-height: 36px; padding: 8px; border-color: transparent; background: none; color: var(--muted) }
+.forms svg { display: block; width: 18px; height: 18px } .forms path { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round }
+.forms [aria-pressed=true] { background: var(--ink); color: var(--bg) } @media (pointer: coarse) { .forms button { width: 44px; min-height: 44px; padding: 12px } }
 /* waiting for data: the logo moves. It comes late, so quick answers do not flash */
 .wait { position: relative; min-height: 96px; pointer-events: none }
 .wait > * { opacity: .45 }
