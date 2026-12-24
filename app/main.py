@@ -1,8 +1,12 @@
 """FastAPI server: JSON API + static single-page frontend. Run: python -m uvicorn app.main:app
 
 Local mode (default): data in data/portfolio.db, no login, answers only to this computer.
-Cloud mode (FIREBASE_PROJECT_ID set): Firebase login required, data encrypted in the user's Firestore documents."""
+Cloud mode (FIREBASE_PROJECT_ID set): Firebase login required, data encrypted in the user's Firestore documents.
+In cloud mode people may also enter as guests, without an account: their data stays in their browser (guest.py)."""
+import contextlib
 import datetime as dt
+import hashlib
+import html
 import json
 import logging
 import os
@@ -17,12 +21,14 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, NonNegativeInt, TypeAdapter, ValidationError
+from starlette.formparsers import MultiPartParser
+from starlette.routing import Match
 
-from . import analytics, cloud, db, demo, exposure, frontier, importer, insights, ledger, prices, readers, share, vault
+from . import analytics, cloud, db, demo, exposure, frontier, guest, importer, insights, ledger, prices, readers, share, vault
 
 cloud.check_config()
 if cloud.enabled():
@@ -34,6 +40,7 @@ STATIC = os.path.join(db.BASE_DIR, "static")
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 MAX_UPLOAD = 5 * 1024 * 1024
 MAX_BODY = 12 * 1024 * 1024  # a whole request: more than one file, or a backup
+MultiPartParser.spool_max_size = MAX_BODY  # an uploaded file stays in memory: above 1 MB it would go to the disk
 
 CSP = "; ".join([
     "default-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
@@ -51,6 +58,9 @@ def _hostname(netloc):
         return urlsplit("//" + netloc).hostname
     except ValueError:
         return None
+
+
+app.add_middleware(guest.Door, may=lambda scope: any(r.matches(scope)[0] is Match.FULL for r in api.routes))  # added first: it runs after guard
 
 
 @app.middleware("http")
@@ -71,7 +81,10 @@ async def guard(request: Request, call_next):
         if cloud.enabled() and path != "/healthz":  # Render's health check must always pass
             addr = cloud.address(request.headers, request.client and request.client.host)
             if path == "/api/config":
-                cloud.limit_stranger(addr)
+                cloud.limit_address(addr)  # every visitor asks it once: with the limit for strangers an office could not open the page
+            elif path == "/api/guest":
+                cloud.limit_guest(addr)
+                request.state.address = addr
             elif path.startswith("/api/"):  # every other call, existing or not, needs a login
                 caller = await run_in_threadpool(cloud.enter, request.headers.get("authorization"), addr,
                                                  path in ("/api/me", "/api/account") or path.startswith("/api/admin/"))
@@ -115,18 +128,30 @@ class SessionRoute(APIRoute):
         handler = super().get_route_handler()
 
         async def wrapped(request: Request):
-            if cloud.enabled():
+            tables = request.scope.get("guest")  # set only by guest.Door
+            async with guest.place() if tables is not None else contextlib.nullcontext():
+                return await answer(request, tables)
+
+        async def answer(request, tables):
+            caller = None
+            if tables is not None:
+                c, sent = await run_in_threadpool(guest.open_memory, tables)
+            elif cloud.enabled():
                 caller = request.state.caller  # checked in guard
                 c, state = await run_in_threadpool(_open_cloud, caller)
             else:
-                c, caller = db.open_local(), None
+                c = db.open_local()
             try:
                 before = c.total_changes
-                with db.session(c) as s:
+                with db.session(c, guest=tables is not None) as s:
                     demo.guard(request.method, request.url.path)
                     resp = await handler(request)
-                if caller and not s.discard and c.total_changes != before:
+                if s.discard or c.total_changes == before:
+                    return resp
+                if caller:
                     await run_in_threadpool(vault.save, caller.uid, caller.token, db.dump(c), state)
+                elif s.guest:
+                    return await run_in_threadpool(guest.answer, resp, db.dump(c), sent)
                 return resp
             finally:
                 c.close()
@@ -152,7 +177,7 @@ def config():
     if not cloud.enabled():
         return {"firebase": None}
     return {"firebase": {"apiKey": cloud.API_KEY, "authDomain": cloud.AUTH_DOMAIN, "projectId": cloud.PROJECT},
-            "passwords": cloud.PASSWORDS}
+            "passwords": cloud.PASSWORDS, "guest": cloud.guests_allowed()}
 
 
 # ------------------------------------------------------------------ account and admin: never under SessionRoute, they open no portfolio
@@ -282,7 +307,7 @@ def admin_remove_ticket(isin: str, caller=Depends(_admin)):
 
 def _ticket_symbol(request, isin):
     """Symbol of a solved ticket, "" if there is none."""
-    if not cloud.enabled():
+    if not request.state.caller:  # local mode, or a guest
         return ""
     try:
         ticket = cloud.get_ticket(request.state.caller.token, cloud.clean_isin(isin))
@@ -713,8 +738,11 @@ class FrontierReq(BaseModel):
 
 @api.post("/api/frontier")
 def run_frontier(r: FrontierReq):
+    if db.guest():
+        r.n = min(r.n, 300)
     if r.components:
         comps = [c.model_dump() for c in r.components]
+        guest.check_size([comps])
     else:
         comps = analytics.current_components()
         if r.by_region:
@@ -837,6 +865,7 @@ _heavy = threading.Lock()  # one heavy calculation at a time: the free server ha
 def run_backtest(r: BacktestReq):
     ports = [{"name": p.name, "is_benchmark": p.is_benchmark, "components": [c.model_dump() for c in p.components]}
              for p in r.portfolios]
+    guest.check_size([p["components"] for p in ports])
     with _heavy:
         return _clean(analytics.backtest(ports, r.start, r.end, r.rebalance, r.rf, band=r.band, band_rel=r.band_rel,
                                      initial=r.initial, monthly=r.monthly, inflation=r.inflation, rolls=r.rolls))
@@ -850,12 +879,13 @@ def get_correlation(start: Optional[str] = None):
 @api.post("/api/montecarlo")
 def run_mc(r: MCReq):
     comps = [c.model_dump() for c in r.components] if r.components else analytics.current_components()
+    guest.check_size([comps])
     initial = r.initial
     if initial is None:
         initial = analytics.portfolio()["totals"]["value"] or 10000
     n = min(r.n, 20000)
     if cloud.enabled():  # the free server has 512 MB of memory
-        n = max(200, min(n, int(1_500_000 / max(r.years * 12, 1))))
+        n = max(200, min(n, int((600_000 if db.guest() else 1_500_000) / max(r.years * 12, 1))))
     with _heavy:
         return _clean(analytics.montecarlo(comps, r.years, initial, r.monthly, n, r.method,
                                            r.exp_return, r.exp_vol, r.inflation, start=r.start, rebalance=r.rebalance))
@@ -887,4 +917,17 @@ async def index(request: Request):  # through StaticFiles: it answers 304 when t
 
 @app.get("/informazioni")
 async def about(request: Request):  # a page of its own: it can be read, and linked, before the login
-    return await static.get_response("informazioni.html", request.scope)
+    name, email = map(html.escape, cloud.CONTROLLER)
+    if not (cloud.enabled() and name and email):
+        return await static.get_response("informazioni.html", request.scope)
+    with open(os.path.join(STATIC, "informazioni.html"), encoding="utf-8") as f:
+        page = re.sub(r"<!-- titolare -->.*?<!-- /titolare -->", lambda _: f'<p>Il titolare del trattamento è <b>{name}</b>. '
+                      f'Per qualsiasi domanda o richiesta sui tuoi dati scrivi a <a href="mailto:{email}">{email}</a>.</p>', f.read(), flags=re.S)
+    tag = f'"{hashlib.sha256(page.encode()).hexdigest()[:32]}"'
+    same = tag in request.headers.get("if-none-match", "")
+    return Response(status_code=304, headers={"ETag": tag}) if same else HTMLResponse(page, headers={"ETag": tag})
+
+
+@app.get("/condizioni")
+async def terms(request: Request):
+    return await static.get_response("condizioni.html", request.scope)

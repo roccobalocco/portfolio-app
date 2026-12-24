@@ -50,7 +50,7 @@ def guard(method, path):
 def load():
     answered()  # written first: it takes the write lock, so two calls at once cannot both find the account empty
     if not _empty():
-        raise HTTPException(409, "L'esempio si carica solo in un account senza titoli e movimenti: nessuna modifica")
+        raise HTTPException(409, "L'esempio si carica solo in un portafoglio senza titoli e movimenti: nessuna modifica")
     new = []
     for a in DATA["assets"]:
         a = dict(a)

@@ -108,8 +108,9 @@ TABLES = ("assets", "transactions", "manual_prices", "statements", "compositions
 
 
 class Session:
-    def __init__(self, c):
+    def __init__(self, c, guest=False):
         self.conn = c
+        self.guest = guest
         self.discard = False  # True: throw the changes away at the end (preview)
 
 
@@ -130,14 +131,15 @@ def open_local():
 
 def open_memory():
     c = _open(":memory:")
+    c.execute("PRAGMA temp_store = MEMORY")  # large sorts would use a temporary file
     c.executescript(SCHEMA)
     return c
 
 
 @contextlib.contextmanager
-def session(c):
+def session(c, guest=False):
     """Bind connection `c` to the current request. Commits on success, rolls back on error or preview."""
-    s = Session(c)
+    s = Session(c, guest)
     token = _session.set(s)
     try:
         yield s
@@ -147,6 +149,12 @@ def session(c):
         raise
     finally:
         _session.reset(token)
+
+
+def guest():
+    """Is this the request of a guest? False outside a request."""
+    s = _session.get()
+    return s is not None and s.guest
 
 
 def current():

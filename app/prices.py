@@ -16,6 +16,7 @@ import httpx
 import numpy as np
 import pandas as pd
 import yfinance as yf
+from fastapi import HTTPException
 
 from . import cloud, db
 
@@ -96,6 +97,18 @@ def _expires(sym, fetched, data_day, live):
 
 def http():
     return cloud._http  # created once at start
+
+
+SYMBOL = re.compile(r"[A-Z0-9.:^=-]{1,20}")
+
+
+def spend(symbols):
+    """Called before every download. For a guest it counts them, and refuses what is not a symbol: these names stay in the
+    shared cache. The threads of _load_quotes have no session, so nothing is counted twice."""
+    if db.guest():
+        if not all(SYMBOL.fullmatch(s) for s in symbols):
+            raise HTTPException(400, "simbolo non valido: usa solo lettere, numeri e . : ^ = -")
+        cloud.guest_downloads(len(symbols))
 
 
 # ---------------------------------------------------------------- history
@@ -196,8 +209,9 @@ def _stale_history(symbols, start, force):
 
 def ensure_history(symbols, start=HIST_START, force=False):
     symbols = sorted({s for s in symbols if s})
-    if not _stale_history(symbols, start, force):
+    if not (todo := _stale_history(symbols, start, force)):
         return
+    spend([s for s, *_ in todo])
     # shortcut: one history download at a time for all users; use a lock per symbol if they start to queue
     with _hist_lock:
         todo = _stale_history(symbols, start, force)  # another request may have just downloaded them
@@ -281,6 +295,8 @@ def closes(symbols, adjusted=True, eur=True):
             _tables.move_to_end(key)
             return _tables[key]
     wide = _closes(symbols, adjusted, eur)
+    if db.guest():  # the list of symbols held by a guest must not outlive the request
+        return wide
     with _lock:
         _tables[key] = wide
         while len(_tables) > 8:
@@ -387,6 +403,7 @@ def _load_quote(sym, force=False):
         e = _fresh(sym, force)
         if e:
             return e[2]
+        spend([sym])
         now = time.time()
         q = _safe(_quote_one, sym)
         if q:
@@ -409,6 +426,7 @@ def _load_quotes(symbols, force=False):
     todo = [s for s, e in out.items() if e is None]
     out = {s: e and e[2] for s, e in out.items()}
     if todo:
+        spend(todo)
         with ThreadPoolExecutor(max_workers=8) as ex:
             out.update(zip(todo, ex.map(lambda s: _load_quote(s, force), todo)))
     return out

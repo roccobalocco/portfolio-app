@@ -114,11 +114,15 @@ def _download(isin):
     return rows, title if re.fullmatch(r"\d{4}-\d\d-\d\d", title) else analytics.today()
 
 
+def _stale(isin, c, now):
+    return (c is None or now - c["fetched_at"] > TTL) and now - _failed.get(isin, 0) > RETRY
+
+
 def published(isin):
     """Issuer composition from the cache, refreshed when old. An old copy is better than none."""
     c = db.cache_one("SELECT * FROM compositions WHERE isin=?", (isin,))
     now = time.time()
-    if (c is None or now - c["fetched_at"] > TTL) and now - _failed.get(isin, 0) > RETRY:
+    if _stale(isin, c, now):
         try:
             rows, day = _download(isin)
             with db.cache() as k:
@@ -209,6 +213,8 @@ def _load():
     pos = [p for p in analytics.portfolio()["positions"] if p["qty"] > 0 and p["value"] > 0]
     uploads = {u["asset_id"]: u for u in db.rows("SELECT * FROM compositions")}
     want = sorted({i for p in pos if p["id"] not in uploads for i in _needs(p)} | ({WORLD} if pos else set()))
+    if db.guest():
+        prices.spend([i for i in want if _stale(i, db.cache_one("SELECT fetched_at FROM compositions WHERE isin=?", (i,)), time.time())])
     with ThreadPoolExecutor(max_workers=3) as ex:
         pub = dict(zip(want, ex.map(published, want)))
     # some issuer files omit the sector: take it from the others, by ISIN
