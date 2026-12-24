@@ -8,6 +8,7 @@ import {S} from '../lib/state';
 import {mark} from '../lib/terms';
 import {C, CUR, CUR_EQ, DASH, colorFor, soft, swatch, variant} from '../lib/theme';
 import {strategyPortfolio} from '../lib/portfolios';
+import {limited, substitutes} from '../lib/substitutes';
 import * as UI from '../ui';
 import {renderCorr} from './correlation';
 import {renderRolling} from './rolling';
@@ -36,20 +37,14 @@ async function run() {
       band: (+input('b-band').value || 0) / 100, band_rel: (+input('b-bandr').value || 0) / 100, initial: +input('b-init').value || 10000, monthly: +input('b-month').value || 0, inflation: (+input('b-infl').value || 0) / 100}});
     if (r.error !== undefined) throw new Error(r.error);
     const money = {initial: +input('b-init').value || 10000, monthly: +input('b-month').value || 0, inflation: +input('b-infl').value || 0};
+    v.querySelector<HTMLElement>('.cards')!.hidden = false;
     renderBacktest(lastBT = {...r, warnings: [...warn, ...r.warnings], money});
     api<Correlation>('/api/correlation' + (input('b-start').value ? '?start=' + input('b-start').value : '')).then(renderCorr).catch(() => {});
-  } catch (e) { $('b-warn').innerHTML = `<div class="warn err">${esc(message(e))}</div>` } finally { busy(v, false) }
-}
-function proxyNote(r: Report) {
-  const px = r.proxies.filter(x => x.portfolio === 'Attuale' || x.portfolio === 'Laboratorio');
-  if (!px.length) return '';
-  return `<details class="note" style="margin:6px 0 10px"><summary>Storico allungato con le alternative più vicine: ${px.length} tratti con proxy (clic per i dettagli)</summary>
-    <div class="scroll"><table><thead><tr><th>Titolo</th><th>Proxy usato</th><th>Dal</th><th>Al</th></tr></thead><tbody>${px.map(x =>
-      `<tr><td class="name"><b>${esc(x.asset)}</b></td><td>${esc(x.proxy)}</td><td>${fmtDate(x.from)}</td><td>${fmtDate(x.to)}</td></tr>`).join('')}</tbody></table></div></details>`;
+  } catch (e) { v.querySelector<HTMLElement>('.cards')!.hidden = true; /* the old numbers would look like the answer */ $('b-warn').innerHTML = `<div class="warn err">${esc(message(e))}</div>` } finally { busy(v, false) }
 }
 function histNote(r: Report) {
   const n = Object.keys(r.repairs).length;
-  return `<p class="note" style="margin:0 0 10px">Storico comune dal ${fmtDate(r.limit.date)}: il limite è ${esc(r.limit.label)}.${n ? ` Corretti salti di prezzo falsi di Yahoo in ${n} titoli (${Object.entries(r.repairs).map(([k, v]) => `${esc(k)}: ${v}`).join(', ')}).` : ''}</p>`;
+  return `<p class="note" style="margin:0 0 10px">${limited(r)}${n ? ` Corretti salti di prezzo falsi di Yahoo in ${n} titoli (${Object.entries(r.repairs).map(([k, v]) => `${esc(k)}: ${v}`).join(', ')}).` : ''}</p>`;
 }
 const METRICS: Record<Metric, [label: string, show: (v: number) => string]> & Record<DateMetric, [label: string, show: (v: string) => string]> = {total: ['Rendimento totale', pct], cagr: ['Rendimento medio annuo (CAGR)', pct], final: ['Capitale finale', v => eur(v, 0)], invested: ['Versato in tutto', v => eur(v, 0)], irr: ['IRR annuo con i versamenti', pct],
   vol: ['Volatilità annua', v => pct(v, 1, false)], sharpe: ['Sharpe', v => num(v)], sortino: ['Sortino', v => num(v)],
@@ -59,7 +54,7 @@ const METRICS: Record<Metric, [label: string, show: (v: number) => string]> & Re
   rebalances: ['Ribilanciamenti', v => num(v, 0)], beta: ['Beta', v => num(v)], corr: ['Correlazione', v => num(v)], tracking_error: ['Tracking error', v => pct(v, 1, false)],
   excess_cagr: ['Extra rendimento annuo', pct], info_ratio: ['Information ratio', v => num(v)]};
 function renderBacktest(r: Report) {
-  $('b-warn').innerHTML = r.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('') + proxyNote(r) + histNote(r);
+  $('b-warn').innerHTML = r.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('') + substitutes(r, true) + histNote(r);
   const log = input('b-log').checked;
   // a new array each time: Plotly leaves the axes alone when it gets the same one
   const lines = (key: 'wealth' | 'drawdown', fmt: string) => r.results.map(s => ({x: r.dates, y: [...s[key]], name: s.name, type: 'scatter', mode: 'lines',

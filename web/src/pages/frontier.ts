@@ -9,6 +9,7 @@ import {S} from '../lib/state';
 import {mark} from '../lib/terms';
 import type {FrontierPoint, FrontierPortfolio, FrontierResult, LabRow} from '../lib/types';
 import {C, colorFor, CUR as NOW, CUR_EQ as NOW_EQ, FILL, series, soft} from '../lib/theme';
+import {substitutes} from '../lib/substitutes';
 import {loadComponents, riskFree, strategyPortfolio} from '../lib/portfolios';
 const SHAPES: [symbol: string, text: string][] = [['circle', '●'], ['diamond', '◆'], ['square', '■'], ['triangle-up', '▲'], ['star', '★'], ['triangle-down', '▼'], ['pentagon', '⬟'], ['hexagon', '⬢']];
 const BOND = 'Obbligazionario';
@@ -131,6 +132,7 @@ function verdict(p: FrontierPortfolio) {
 }
 const REF: Record<string, (R: Result) => string> = {'Rischio minimo': () => 'la combinazione che ha oscillato meno.', 'Massimo Sharpe': R => `il miglior rapporto tra rendimento e rischio, con un tasso privo di rischio del ${num(R.method.rf * 100)}% (si cambia in Analisi).`};
 function drawList(R: Result) {
+  $('fr-subs').innerHTML = substitutes({...R, limit: {date: R.history.from, label: R.limit}}, true);
   $('fr-list').innerHTML = marks(R).map(p => { const t = REF[p.name];
     return `<li><span aria-hidden="true" style="color:${p.color}">${p.shape[1]}</span><div><b>${esc(p.name)}</b> <span class="muted small">rischio ${year(p.vol)}, rendimento ${year(p.ret)} l'anno</span><br>${esc(p.ref && t ? t(R) : verdict(p))}</div></li>` }).join('');
 }
@@ -174,7 +176,5 @@ function drawNotes(R: Result) {
   const n = R.warnings.length;
   $('fr-notes').innerHTML = `<summary>Avvisi, storico usato e strumenti simili${n ? ` (${n === 1 ? '1 avviso' : n + ' avvisi'})` : ''}</summary>
     ${n ? `<ul>${R.warnings.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    <p>Rendimenti mensili in euro da ${month(R.history.from)} a ${month(R.history.to)}: il periodo parte quando esistono i dati di tutti.</p>
-    ${R.proxies.length ? `<p>Prima della quotazione dei tuoi titoli sono stati usati questi strumenti simili:</p><div class="scroll"><table><thead><tr><th>Titolo</th><th>Strumento usato</th><th>Dal</th><th>Al</th></tr></thead><tbody>${R.proxies.map(x =>
-      `<tr><td class="name"><b>${esc(x.asset)}</b></td><td>${esc(x.proxy)}</td><td>${fmtDate(x.from)}</td><td>${fmtDate(x.to)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+    <p>Rendimenti mensili in euro da ${month(R.history.from)} a ${month(R.history.to)}: il periodo parte quando esistono i dati di tutti, e decide ${esc(R.limit)}.</p>`;
 }

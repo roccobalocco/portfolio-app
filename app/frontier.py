@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from . import prices
-from .analytics import _f, extend, spliced
+from .analytics import _f, extend, no_history, refused_substitutes, spliced, symbols, used_substitutes
 
 MIN_MONTHS, SHORT_MONTHS = 24, 120
 CHUNK = 100     # resamples solved together: keeps the memory flat
@@ -175,20 +175,25 @@ def chance(R, w, lo, hi, shrink, block, rng, n=200):
 # ====================================================================== data
 def monthly_returns(components, start=None):
     """Monthly EUR returns of the assets over their common history. Components with the same `group` become one asset
-    (mix by their weights, rebalanced monthly). Returns (DataFrame, proxies used, warnings)."""
+    (mix by their weights, rebalanced monthly). Returns (DataFrame, {proxies, refused, limit}, warnings)."""
     chains = [extend(c["chain"]) for c in components]
-    adj = prices.closes(sorted({s for ch in chains for s in ch}), adjusted=True)
-    series, groups, pieces, warnings = {}, {}, [], []
+    adj = prices.closes(symbols([{"chain": ch} for ch in chains]), adjusted=True)
+    series, groups, pieces, warnings, lost = {}, {}, [], [], []
     for i, (c, chain) in enumerate(zip(components, chains)):
         label = c.get("label") or chain[0]
-        segs = []
-        s = spliced(chain, adj, segs)
-        if s is None or s.empty:
-            warnings.append(f"Nessuno storico per {label}: escluso dal calcolo")
+        notes = {}
+        s = spliced(chain, adj, notes)
+        if s is None:
+            if c.get("weight"):
+                lost.append((label, notes))
+            else:
+                warnings.append(f"Nessuno storico per {label}: escluso dal calcolo")
             continue
         series[i] = s
         groups.setdefault(c.get("group") or label, []).append(i)
-        pieces += [(label, *x) for x in segs if x[0] != "fixed" and x[0] != chain[0]]
+        pieces.append((label, notes))
+    if lost:
+        raise ValueError(f"Calcolo non possibile. {no_history(lost)}")
     if len(groups) < 2:
         raise ValueError("Servono almeno due strumenti (o regioni) con uno storico")
     df = pd.DataFrame(series).sort_index()
@@ -211,9 +216,8 @@ def monthly_returns(components, start=None):
     for g, ids in groups.items():
         w = np.array([max(float(components[i].get("weight") or 0), 0) for i in ids])
         out[g] = m[ids].values @ (w / w.sum() if w.sum() else np.full(len(ids), 1 / len(ids)))
-    used = [{"asset": label, "proxy": sym, "from": f"{max(a, df.index[0]):%Y-%m-%d}", "to": f"{b:%Y-%m-%d}"}
-            for label, sym, a, b in pieces if b > df.index[0]]
-    return pd.DataFrame(out, index=m.index), used, warnings
+    return pd.DataFrame(out, index=m.index), {"proxies": used_substitutes(pieces, df.index[0]), "refused": refused_substitutes(pieces),
+                                              "limit": components[late].get("label") or chains[late][0]}, warnings
 
 
 def _limits(labels, min_w, max_w, limits):
@@ -260,7 +264,7 @@ def frontier(components, portfolios=None, min_w=0.0, max_w=1.0, limits=None, rf=
         raise ValueError("Nessuno strumento")
     if not (0 <= n <= 1000 and 2 <= points <= 40 and 1 <= block <= MIN_MONTHS and -0.05 <= rf <= 0.5):
         raise ValueError("Parametri fuori dai limiti")
-    df, proxies, warnings = monthly_returns(components, start)
+    df, past, warnings = monthly_returns(components, start)
     labels, R = list(df.columns), df.values
     T, N = R.shape
     if N > 40:
@@ -355,10 +359,10 @@ def frontier(components, portfolios=None, min_w=0.0, max_w=1.0, limits=None, rf=
         corr = np.corrcoef(R.T)
     for i, j in zip(*np.where(np.triu(corr, 1) > 0.98)):
         warnings.append(f"{labels[i]} e {labels[j]} sono quasi identici: la divisione tra i due è arbitraria")
-    if proxies:
-        names = list(dict.fromkeys(p["asset"] for p in proxies))
+    if past["proxies"]:
+        names = list(dict.fromkeys(p["asset"] for p in past["proxies"]))
         warnings.append(f"Storico allungato con strumenti simili per: {', '.join(names)}")
     return {**res, "history": {"from": f"{df.index[0]:%Y-%m}", "to": f"{df.index[-1]:%Y-%m}", "months": T},
             "method": {"returns": "shrunk" if shrink else "historical", "mean_shrinkage": _f(k_mu, 3),
                        "cov_shrinkage": _f(k_cov, 3), "resamples": n, "block": block, "rf": rf, "seed": seed},
-            "proxies": proxies, "warnings": warnings}
+            **past, "warnings": warnings}

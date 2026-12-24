@@ -6,6 +6,7 @@ import {forms} from '../lib/forms';
 import {chart, instead, yearColumns} from '../lib/panes';
 import type {Trace} from '../lib/plot';
 import {loadComponents, riskFree} from '../lib/portfolios';
+import {limited, substitutes} from '../lib/substitutes';
 import {LAB_KEY, S} from '../lib/state';
 import {mark} from '../lib/terms';
 import {C, colorFor, series, soft} from '../lib/theme';
@@ -27,7 +28,7 @@ export function init() {
 export async function load() {
   await loadComponents();
   let old: LabRow[] | null = null; try { old = JSON.parse(localStorage.getItem(LAB_KEY) || 'null') } catch {}
-  if (old) lab = old; else reset();
+  if (old) lab = old.map(r => ({...r, chain: S.comps.find(c => c.label === r.label)?.chain ?? r.chain})); else reset(); // the substitutes may have changed since
   render();
   if (S.pf) input('mc-init').value = String(Math.round(S.pf.totals.value));
   runLab(); runMC(); frontier.draw();
@@ -35,7 +36,7 @@ export async function load() {
 const total = () => lab.reduce((a, b) => a + (b.w || 0), 0);
 function render() {
   $('lab-table').innerHTML = `<thead><tr><th>Titolo</th><th class="num">Attuale</th><th class="num">Nuovo %</th><th></th></tr></thead><tbody>` +
-    lab.map((r, i) => `<tr><td class="name"><b title="${esc(r.label)}">${esc(r.label)}</b><small>${esc(r.chain.join(' → '))}</small></td><td class="num">${r.cur == null ? '–' : num(r.cur, 1)}</td>
+    lab.map((r, i) => `<tr><td class="name"><b title="${esc(r.label)}">${esc(r.label)}</b><small>${esc(r.chain.map(x => x.replace('+', '')).join(' → ') || 'senza storico')}</small></td><td class="num">${r.cur == null ? '–' : num(r.cur, 1)}</td>
       <td class="num"><input type="number" step="0.5" min="0" data-i="${i}" value="${r.w}" style="width:90px" aria-label="Peso ${esc(r.label)}"></td>
       <td><button class="ghost danger" data-del="${i}" title="Rimuovi" aria-label="Rimuovi">✕</button></td></tr>`).join('') + '</tbody>';
   renderSum();
@@ -56,7 +57,7 @@ async function runLab() {
       chart('lab-plot', '', r.results.map(s => ({x: r.dates, y: s.index.map(v => (v ?? 0) * 10000), name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), width: 2}, hovertemplate: '%{y:,.0f} €'})), {margin: {l: 56, r: 16, t: 8, b: 30}}));
     $('lab-metrics').innerHTML = `<thead><tr><th></th>${r.results.map(s => `<th class="num"><span class="sw" style="background:${colorFor(s.name)}"></span>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
       METRICS.map(([l, k, f]) => `<tr><td>${l}</td>${r.results.map(s => `<td class="num">${esc(f(s.metrics[k]))}</td>`).join('')}</tr>`).join('') +
-      `<tr><td colspan="${r.results.length + 1}" class="small muted">Dal ${fmtDate(r.start)}, ribilanciamento annuale${r.warnings?.length ? ' · ' + esc(r.warnings.join('; ')) : ''}${r.proxies?.length ? ' · storico allungato con proxy per ' + new Set(r.proxies.map(x => x.asset)).size + ' titoli' : ''}</td></tr></tbody>`; mark($('lab-metrics'));
+      `<tr><td colspan="${r.results.length + 1}" class="small muted">Dal ${fmtDate(r.start)}, ribilanciamento annuale${r.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('') || '<br>'}${limited(r)}${substitutes(r)}</td></tr></tbody>`; mark($('lab-metrics'));
   } catch (e) { $('lab-metrics').innerHTML = `<tr><td class="err">${esc(message(e))}</td></tr>` } finally { busy(card, false) }
 }
 function drawGap(r: Backtest) { // how far the laboratory is from the current weights
@@ -104,7 +105,7 @@ function drawMC(r: MonteCarlo) {
     ['Probabilità di raddoppiare', pct(r.prob_double, 1, false)], ['Drawdown tipico lungo il percorso', pct(r.worst_path_dd, 1), 'neg'],
   ]);
   $('mc-note').textContent = `${num(r.n, 0)} simulazioni su ${r.months} mesi. Metodo: ${r.method === 'bootstrap' ? 'blocchi di 6 mesi estratti a caso dallo storico' : 'rendimenti lognormali'} (${r.history_months} mesi di storico dal ${fmtDate(r.history_from)}: CAGR ${pct(r.hist_cagr)}, volatilità ${pct(r.hist_vol, 1, false)}).` +
-    (r.inflation ? ` Valori in euro di oggi, al netto di un'inflazione del ${num(r.inflation * 100, 1)}%.` : '') + ' Il passato non garantisce i rendimenti futuri.'; mark($('mc-note').parentElement!);
+    (r.inflation ? ` Valori in euro di oggi, al netto di un'inflazione del ${num(r.inflation * 100, 1)}%.` : '') + ' Il passato non garantisce i rendimenti futuri.'; $('mc-note').insertAdjacentHTML('beforeend', `<br>${limited(r)}${substitutes(r)}`); mark($('mc-note').parentElement!);
 }
 function fanTable(r: MonteCarlo) {
   const last = r.months / 12, at = [1, 2, 3, 5, 10, 15, 20, 25, 30, 35].filter(y => y < last).concat(last), cols: [string, (i: number) => Num][] = [['Versato', i => r.invested[i]], ['Sfavorevole (5%)', i => r.bands['5'][i]], ['25%', i => r.bands['25'][i]], ['Mediana', i => r.bands['50'][i]], ['75%', i => r.bands['75'][i]], ['Favorevole (95%)', i => r.bands['95'][i]]];

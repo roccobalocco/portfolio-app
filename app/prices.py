@@ -55,11 +55,14 @@ _US = ("America/New_York", "09:30", "16:00")
 _ALL_DAY = ("Europe/London", "00:00", "23:59")  # currencies on Yahoo follow the London day
 
 
+CRYPTO = re.compile(r"[A-Z0-9]+-(EUR|USD|GBP)")
+
+
 def _hours(sym):
     """(time zone, open, close, trading days a week) of the market of a symbol."""
     if sym.startswith("BIT:"):
         return (*_HOURS["MI"], 5)
-    if re.fullmatch(r"[A-Z0-9]+-(EUR|USD|GBP)", sym):  # crypto never closes
+    if CRYPTO.fullmatch(sym):  # crypto never closes
         return (*_ALL_DAY, 7)
     if sym.startswith(("^", "SYN:")) or "=" in sym:
         return (*_ALL_DAY, 5)
@@ -208,7 +211,7 @@ def _stale_history(symbols, start, force):
 
 
 def ensure_history(symbols, start=HIST_START, force=False):
-    symbols = sorted({s for s in symbols if s})
+    symbols = sorted({s.lstrip("+") for s in symbols if s})  # "+": see analytics.asset_chain
     if not (todo := _stale_history(symbols, start, force)):
         return
     spend([s for s, *_ in todo])
@@ -559,7 +562,7 @@ FUND_WORDS = [(re.compile(p, re.I), v) for p, v in (
     (r"\bcorp(orate)?\b.*\bbonds?\b|high yield.*bond", ("Obbligazionario", "Obbligazioni", "Obbligazioni societarie")),
     (r"\bbonds?\b|treasur|\bgilts?\b|\bgovt\b|aggregate", ("Obbligazionario", "Obbligazioni", "Obbligazioni")),
     (r"\bminers?\b|\bmining\b|producers", ("Azionario", "Globale", "Mondo")),
-    (r"\bgold\b|\bsilver\b|commodit|precious metal", ("Materie prime", "Altro", "Materie prime")),
+    (r"\bgold\b|\bsilver\b|\bplatinum\b|\bpalladium\b|\bcopper\b|crude oil|natural gas|commodit|precious metal", ("Materie prime", "Altro", "Materie prime")),
     (r"real estate|property|\breits?\b", ("Immobiliare", "Globale", "Mondo")),
     (r"latin america", ("Azionario", "Emergenti", "America Latina")),
     (r"(em|emerging)( markets?)? asia|asia.*emerging", ("Azionario", "Emergenti", "Asia emergente")),
@@ -571,10 +574,28 @@ FUND_WORDS = [(re.compile(p, re.I), v) for p, v in (
     (r"europe|stoxx|\bemu\b|eurozone", ("Azionario", "Sviluppati", "Europa")))]
 
 
+COINS = re.compile(r"\b(bitcoin|btc|ethereum|solana|xrp|litecoin|cr[iy]pto\w*)\b", re.I)
+GOODS = re.compile(r"\b(gold|silver|platinum|palladium|copper|oro|argento|platino|palladio|commodit\w+|precious metals?)\b", re.I)
+FIRMS = re.compile(r"\b(miners?|mining|producers?|compan\w+|equit\w+|stocks?|blockchain|innovators|group|inc|corp\w*|ltd|plc|se|ag|spa)\b", re.I)
+HELD = re.compile(r"\b(etc|etp|etn|physical\w*|fisic\w+|bullion|xetra)\b", re.I)  # a metal in a safe, not a company with "gold" in its name
+
+
+def nature(name, instrument=""):
+    """"cripto", "materie" (commodities) or None, from the name: brokers and Yahoo call many of these products shares."""
+    if FIRMS.search(name):
+        return None
+    if COINS.search(name):
+        return "cripto"
+    return "materie" if GOODS.search(name) and HELD.search(f"{name} {instrument}") else None
+
+
 def _classify(name, kind, country):
     """(class, area, region) or None: Yahoo does not say them, so this is a guess that the user checks."""
-    if kind == "CRYPTOCURRENCY":
+    what = nature(name)
+    if kind == "CRYPTOCURRENCY" or what == "cripto":
         return "Altro", "Altro", "Criptovalute"
+    if what:
+        return "Materie prime", "Altro", "Materie prime"
     if kind != "EQUITY":
         for words, found in FUND_WORDS:
             if words.search(name):

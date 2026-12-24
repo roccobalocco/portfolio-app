@@ -152,14 +152,14 @@ export function build(d: Data, period: Period, {money, names}: {money: boolean; 
   // ---- countries and companies, as they are today
   const total = ex ? ex.assets.reduce((a, x) => a + x.value, 0) : 0, by: Record<string, number> = {};
   if (ex && total) ex.assets.forEach(a => Object.entries(a.countries).forEach(([c, w]) => by[c] = (by[c] || 0) + w * a.value / total));
-  const unknown = by.ND || 0, lands = Object.entries(by).filter(([c, w]) => c !== 'ND' && w > 0).sort((a, b) => b[1] - a[1]);
-  if (!ex || !lands.length || unknown > .5) skipped.push(ex ? 'paesi e società: la composizione è nota per meno di metà del portafoglio' : 'paesi e società: dati non disponibili adesso');
+  const unknown = by.ND || 0, nowhere = by.XX || 0, lands = Object.entries(by).filter(([c, w]) => c !== 'ND' && c !== 'XX' && w > 0).sort((a, b) => b[1] - a[1]);
+  if (!ex || !lands.length || unknown + nowhere > .5) skipped.push(ex ? 'paesi e società: meno di metà del portafoglio ha un Paese conosciuto' : 'paesi e società: dati non disponibili adesso');
   else {
-    const blank = new Set(ex.assets.filter(a => a.method === 'missing').map(a => a.name)), firms = (companies || []).filter(c => !blank.has(c[0])), stock = (companies || []).reduce((a, c) => a + c[4], 0);
+    const blank = new Set(ex.assets.filter(a => ['missing', 'none'].includes(a.method)).map(a => a.name)), firms = (companies || []).filter(c => !blank.has(c[0])), stock = (companies || []).reduce((a, c) => a + c[4], 0);
     const head = (firms.length ? `Dentro ci ${firms.length === 1 ? 'è' : 'sono'} ${count(firms.length, 'società', 'società')} e ` : 'Dentro ci ' + (lands.length === 1 ? 'è ' : 'sono ')) + count(lands.length, 'paese', 'paesi');
     const top = names && firms.length > 1 ? `La più grande: ${firms[0]![0]}, ${share(firms[0]![4] / stock)} delle azioni` : '';
     const first = lands.length > 8 ? lands.slice(0, 7) : lands, rest = lands.slice(first.length), rows = [...first.map(([c, w]): Slice => [ex.countries[c]!.name, w]), ...(rest.length ? [[`altri ${rest.length} paesi`, rest.reduce((a, x) => a + x[1], 0)] as Slice] : [])].map(([n, w]): Slice => [n, coarse(w)]);
-    const fine = `Composizione di oggi, per sede legale; obbligazioni comprese nei paesi.${ex.assets.some(a => ['index', 'estimate'].includes(a.method)) ? ' Alcuni ETF sono stimati dall\'indice.' : ''}${unknown >= .005 ? ` Non classificato: ${share(unknown)}.` : ''}`;
+    const fine = `Composizione di oggi, per sede legale; obbligazioni comprese nei paesi.${ex.assets.some(a => ['index', 'estimate'].includes(a.method)) ? ' Alcuni ETF sono stimati dall\'indice.' : ''}${unknown >= .005 ? ` Non classificato: ${share(unknown)}.` : ''}${nowhere >= .005 ? ` Senza Paese (materie prime, cripto, liquidità): ${share(nowhere)}.` : ''}`;
     add('mondo', `${head}. ${rows.map(x => `${x[0]} ${share(x[1])}`).join(', ')}. ${top && top + '. '}${fine}`, p => {
       let y = p.para(head, 130, 112) + (top ? 36 : 0); if (top) y = p.para(top, y, 52, {weight: 600, rows: 3}); y += 64;
       const bottom = p.note(fine), h = Math.min(170, (bottom - y + 10) / rows.length), most = Math.max(...rows.map(x => x[1])), s = Math.min(56, h * .42);

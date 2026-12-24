@@ -35,7 +35,7 @@ function useFound(_: string, symbol: string) { // in the dialog the symbol only 
 function drawNothing(q: string) {
   const known = ISIN.test(q) ? q : input('af-isin').value.trim().toUpperCase();
   $('af-cands').innerHTML = `<div class="small"><p><b>Nessun risultato per ${esc(q)}.</b> ${auth.token ? 'Puoi chiedere agli admin di aggiungerlo. La richiesta è anonima: parte solo l\'ISIN, senza nome, quantità o importi.' : auth.guest ? 'Per chiedere agli admin di aggiungerlo serve un account.' : ''}</p>
-    <p>Intanto puoi usarlo lo stesso: in «Fonte prezzo» scegli «Manuale» e scrivi il prezzo. Per le analisi metti in «Proxy storico extra» il simbolo di un ETF quotato simile (IITB.MI, proposto in automatico, è un ETF di BTP).</p>
+    <p>Intanto puoi usarlo lo stesso: in «Fonte prezzo» scegli «Manuale» e scrivi il prezzo. Per le analisi metti in «Proxy storico extra» il simbolo di un ETF quotato simile, per esempio IITB.MI per i BTP: viene usato anche se non si può misurare quanto è simile, con un avviso.</p>
     ${auth.token ? `<div class="adm"><div><label>ISIN da chiedere<input id="af-ask" value="${esc(known)}" placeholder="es. IE00BK5BQT80" maxlength="12" autocomplete="off"></label></div><div id="af-ask-go"></div></div>` : ''}</div>`;
   if (!auth.token) return;
   const ask = input('af-ask'), go = $('af-ask-go');
@@ -82,7 +82,6 @@ export function initAssetDialog() {
   $('af-close').onclick = () => dialog('dlg-asset').close();
   ['af-isin', 'af-symbol', 'af-source'].forEach(id => $(id).addEventListener('input', drawAssetReport));
   $('asset-form').addEventListener('input', e => { mine.add((e.target as HTMLElement).id); drawFx() });
-  $('af-source').onchange = () => { if (select('af-source').value === 'manual' && !input('af-proxy').value) input('af-proxy').value = 'IITB.MI' };
   $('af-resolve').onclick = async () => {
     const q = input('af-search').value.trim(); if (!q) return;
     $('af-cands').innerHTML = '<span class="muted small">Ricerca…</span>';

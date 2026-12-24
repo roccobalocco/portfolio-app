@@ -8,7 +8,8 @@ import {mark} from '../lib/terms';
 import {C} from '../lib/theme';
 import type {Correlation} from '../lib/types';
 export function renderCorr(c: Correlation) {
-  if (!c.matrix || !c.matrix.length) { $('b-corr-note').textContent = 'Storico comune insufficiente.'; return }
+  $('b-corr').hidden = !c.matrix?.length;
+  if (!c.matrix || !c.matrix.length) { $('b-corr-note').textContent = c.error || 'Storico comune insufficiente.'; $('b-risk').innerHTML = ''; return }
   const cut = (l: string) => l.replace(/UCITS ETF|USD|EUR|\(Acc\)|\(Dist\)|Swap|Screened|1C|iShares|Xtrackers|Amundi IS|Amundi|Core/g, '').replace(/\s+/g, ' ').trim();
   // two funds on the same index get the issuer back: equal names would merge into one row
   const short = c.labels.map((l, i) => c.labels.some((x, j) => j !== i && cut(x) === cut(l)) ? `${l.split(' ')[0]} ${cut(l)}` : cut(l));

@@ -1,5 +1,5 @@
 // Answers of the API used by the pages (requests are checked by the server).
-type N = number | null;
+export type N = number | null;
 export interface Asset {
   id: number; isin: string; name: string; symbol: string; proxy_symbol: string; asset_class: string; area: string; region: string; instrument: string; currency: string;
   price_source: string; price_mult: N; manual_price: N; accrued: N; notes: string; replication: string; ter: N; tax_rate: N; coupon: string; coupon_freq: number;
@@ -59,12 +59,14 @@ export interface BacktestResult {
   name: string; vs: string | null; metrics: Partial<Record<Metric, N> & Record<DateMetric, string | null>>;
   index: N[]; wealth: N[]; drawdown: N[]; rolling: Record<string, Rolling>; yearly: {year: number; return: number}[]; scenarios: {name: string; from: string; to: string; return: N}[];
 }
-export interface Proxy { portfolio?: string; asset: string; proxy: string; from: string; to: string }
+export interface Proxy { asset: string; proxy: string; from: string; to: string; similarity: N }
+/** Substitutes used (the least similar first) and refused, and the instrument whose prices start last. */
+export interface History { proxies: Proxy[]; refused: Pick<Proxy, 'asset' | 'proxy' | 'similarity'>[]; limit: {date: string; label: string} }
 /** The lines share `dates`; every rolling line starts at the beginning of `rolling_dates`. */
-export interface Backtest { error?: undefined; dates: string[]; rolling_dates: string[]; start: string; end: string; results: BacktestResult[]; warnings: string[]; proxies: Proxy[]; repairs: Record<string, number>; limit: {date: string; label: string} }
+export interface Backtest extends History { error?: undefined; dates: string[]; rolling_dates: string[]; start: string; end: string; results: BacktestResult[]; warnings: string[]; repairs: Record<string, number> }
 /** What the analysis page keeps: the answer plus the amounts it was asked with. */
 export type Report = Backtest & {money: {initial: number; monthly: number; inflation: number}};
-export interface Correlation { labels: string[]; matrix: N[][]; months: number; weight: number[]; risk: number[]; from: string; to: string }
+export interface Correlation { error?: string; labels: string[]; matrix: N[][]; months: number; weight: number[]; risk: number[]; from: string; to: string }
 
 export interface LabRow { label: string; chain: string[]; w: number; cur: number | null }
 export interface FrontierPoint { vol: number; ret: number }
@@ -72,10 +74,10 @@ export interface FrontierPortfolio extends FrontierPoint { name: string; weights
 type Weighted = FrontierPoint & {weights: Record<string, number>; range?: Record<string, [number, number]>};
 export interface FrontierResult {
   frontier: Weighted[]; resampled: Weighted[]; band: {vol: number; lo: number; hi: number}[]; portfolios: FrontierPortfolio[]; assets: (FrontierPoint & {label: string})[];
-  references: Record<'min_variance' | 'max_sharpe' | 'equal_weight', Weighted | null>; history: {from: string; to: string; months: number}; method: {rf: number}; proxies: Proxy[]; warnings: string[];
+  references: Record<'min_variance' | 'max_sharpe' | 'equal_weight', Weighted | null>; history: {from: string; to: string; months: number}; method: {rf: number}; proxies: Proxy[]; refused: History['refused']; limit: string; warnings: string[];
 }
 type P = '5' | '10' | '25' | '50' | '75' | '90' | '95';
-export interface MonteCarlo {
+export interface MonteCarlo extends History {
   error?: undefined; months: number; n: number; method: string; history_months: number; history_from: string; hist_cagr: N; hist_vol: N;
   bands: Record<P, N[]>; invested: number[]; final: Record<P, N>; prob_loss: N; prob_double: N; worst_path_dd: N;
   histogram: {counts: number[]; edges: number[]}; inflation: number;

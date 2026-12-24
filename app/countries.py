@@ -4,6 +4,7 @@ import re
 from .readers import norm
 
 UNKNOWN = "ND"
+NOWHERE = "XX"  # gold, bitcoin, cash: no country by nature, while UNKNOWN means that the data is missing
 # ISO3 | names used by data providers | Italian name
 _T = {
     ("Nord America", "Sviluppati"): "USA|United States/United States of America|Stati Uniti;CAN|Canada|Canada",
@@ -31,7 +32,8 @@ _T = {
     ("Asia emergente", "Altri mercati"): "VNM|Vietnam/Viet Nam|Vietnam;PAK|Pakistan|Pakistan;BGD|Bangladesh|Bangladesh",
     ("Centri offshore", "Altri mercati"): "CYM|Cayman Islands|Isole Cayman;BMU|Bermuda|Bermuda;VGB|Virgin Islands, British/British Virgin Islands|Isole Vergini Britanniche",
 }
-COUNTRIES = {UNKNOWN: {"name": "Non classificato", "region": "Non classificato", "area": "Non classificato"}}
+COUNTRIES = {UNKNOWN: {"name": "Non classificato", "region": "Non classificato", "area": "Non classificato"},
+             NOWHERE: dict.fromkeys(("name", "region", "area"), "Senza Paese: materie prime, cripto e liquidità")}
 _BY_NAME = {}
 for (_region, _area), _rows in _T.items():
     for _r in _rows.split(";"):

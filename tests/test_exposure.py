@@ -69,6 +69,19 @@ def test_methods_and_regional_indices(cl, files):
     assert all(sum(x["countries"].values()) == pytest.approx(1) for x in a.values())
 
 
+def test_gold_crypto_and_cash_have_no_country(cl, files):
+    for name, instr, cls, isin in (("Pinco Physical Gold ETC", "Azione", "Azionario", "DE0000000016"), ("Pinco Bitcoin ETN", "Azione", "Azionario", "DE0000000024"),
+                                   ("Conto", "Conto", "Liquidità", ""), ("Pinco Azionario Italia", "Fondo", "Azionario", "IT0000000015"), ("Pinco spa", "Azione", "Azionario", "IT0000000023")):
+        aid = cl.post("/api/assets", json={"name": name, "instrument": instr, "asset_class": cls, "isin": isin, "price_source": "manual", "manual_price": 10}).json()["id"]
+        cl.post("/api/transactions", json={"asset_id": aid, "date": "2026-02-02", "kind": "BUY", "quantity": 10, "price": 10})
+    a = get(cl)
+    for n, sector in (("Pinco Physical Gold ETC", "Materie prime"), ("Pinco Bitcoin ETN", "Criptovalute"), ("Conto", "Liquidità e monetario")):
+        assert a[n]["method"] == "none" and a[n]["countries"] == a[n]["operations"] == {countries.NOWHERE: 1} and a[n]["sectors"] == {sector: 1}
+    assert a["Pinco Azionario Italia"]["method"] == "missing" and a["Pinco Azionario Italia"]["countries"] == {"ND": 1}  # a fund, not an Italian company
+    assert a["Pinco spa"]["countries"] == {"ITA": 1}
+    assert cl.get("/api/exposure/overlap").json()["labels"] == []
+
+
 def test_replication_can_be_set_by_hand(cl, files):
     send(cl, xlsx(POS, position(1, 100, "Pinco MSCI World ETF", "IE0000000075")))
     x = cl.get("/api/assets").json()[0]
