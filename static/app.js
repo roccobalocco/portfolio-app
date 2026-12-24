@@ -641,7 +641,7 @@ async function initSim() {
   if (PF) $('mc-init').value = Math.round(PF.totals.value);
   runLab(); runMC(); Frontier.draw();
 }
-function resetLab() { LAB = COMPONENTS.map(c => ({label: c.label, chain: c.chain, w: +(c.weight * 100).toFixed(2), cur: +(c.weight * 100).toFixed(2)})); saveLab() }
+function resetLab() { LAB = COMPONENTS.map(c => ({label: c.label, chain: c.chain, w: +(c.weight * 100).toFixed(2), cur: +(c.weight * 100).toFixed(2)})); try { localStorage.removeItem(LAB_KEY) } catch {} } // only weights changed by hand are kept in the browser
 function saveLab() { try { localStorage.setItem(LAB_KEY, JSON.stringify(LAB)) } catch {} }
 function renderLab() {
   const sum = LAB.reduce((a, b) => a + (+b.w || 0), 0);
@@ -1054,10 +1054,12 @@ async function start() {
   const {firebase: cfg, passwords} = await r.json();
   if (!cfg) return boot();
   const [{initializeApp}, A] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js')]);
-  const auth = A.getAuth(initializeApp(cfg));
+  const app = initializeApp(cfg);
+  app.container?.providers?.delete('heartbeat'); // the SDK would keep its usage dates in the browser and send them to Google: the login does not need it. Internal name: check it when FB changes
+  const auth = A.getAuth(app);
   auth.languageCode = 'it';
   // leaving always reloads the page: no amounts stay behind the login
-  const forget = () => { try { localStorage.removeItem(LAB_KEY) } catch {} UI.p.ctl = {}; UI.save() }; // amounts, tickers and strategy names: the next person on this computer must not find them
+  const forget = () => { try { localStorage.removeItem(LAB_KEY) } catch {} if (Object.keys(UI.p.ctl).length) { UI.p.ctl = {}; UI.save() } }; // amounts, tickers and strategy names: the next person on this computer must not find them
   const leave = async m => { forget(); try { if (m) sessionStorage.setItem('login-msg', m) } catch {} await A.signOut(auth); location.reload() };
   const Account = (await import('/static/account.js')).init({A, auth, api, download, leave, forget, passwords, isAdmin: () => ME.role === 'admin'});
   let inside = false;

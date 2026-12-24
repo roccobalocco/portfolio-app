@@ -67,7 +67,9 @@ export function init({A, auth, api, download, leave, forget, isAdmin, passwords}
   // ---- page before the login
   const PANELS = {
     in: () => `<p class="muted">Accedi per vedere i tuoi investimenti.</p>
-      <button type="button" class="gbtn" id="lg-google"><img src="/static/google-g.svg" alt="" width="20" height="20"><span>Accedi con Google</span></button>${passwords ? `
+      <button type="button" class="gbtn" id="lg-google"><img src="/static/google-g.svg" alt="" width="20" height="20"><span>Accedi con Google</span></button>
+      <label class="tick"><input type="checkbox" id="lg-stay"> Resta collegato su questo dispositivo</label>
+      <p class="note">Se lo scegli, l'accesso resta salvato in questo browser anche quando lo chiudi. Altrimenti finisce con questa scheda.</p>${passwords ? `
       <p class="or">oppure</p>
       <form>${mailField(mail)}${passField('Password', false)}${showPass}<button class="primary">Accedi</button></form>
       <div class="links"><button type="button" class="ghost" data-go="forgot">Password dimenticata?</button><button type="button" class="ghost" data-go="new">Crea un account</button></div>` : ''}`,
@@ -105,6 +107,8 @@ export function init({A, auth, api, download, leave, forget, isAdmin, passwords}
     },
     out: async f => { await prove(f.password?.value); await deleteLogin() },
   };
+  // a login that outlives the browser is stored only for who asks for it (WP29 opinion 04/2012, 3.2). Set before the click: a wait after it would block the Google window
+  const stay = on => auth.authStateReady().then(() => auth.currentUser || A.setPersistence(auth, on ? A.indexedDBLocalPersistence : A.browserSessionPersistence)).catch(() => {});
   async function show(name, message) {
     const pw = name === 'out' && await byPassword(), box = $('login-in'), err = $('login-err');
     box.innerHTML = PANELS[name](pw) + '<p id="login-ok" class="small" role="status"></p>'; $('login').hidden = false; say(err, message || '', true);
@@ -112,6 +116,7 @@ export function init({A, auth, api, download, leave, forget, isAdmin, passwords}
     if (form) form.onsubmit = e => { e.preventDefault(); say($('login-ok'), ''); act(form, err, () => ACTIONS[name](form), name === 'out' && !pw) };
     box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { mail = form.email.value; show(b.dataset.go); (box.querySelector('h2') || $('lg-google')).focus() });
     box.querySelectorAll('[data-leave]').forEach(b => b.onclick = () => leave());
+    if (name === 'in') { stay(false); $('lg-stay').onchange = e => stay(e.target.checked) }
     if (name === 'in') $('lg-google').onclick = e => act(e.currentTarget, err, () => A.signInWithPopup(auth, google()), true);
     if (name === 'verify') {
       $('lg-done').onclick = e => act(e.currentTarget, err, async () => {
