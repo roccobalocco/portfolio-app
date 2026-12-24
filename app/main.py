@@ -203,6 +203,18 @@ class BacktestReq(BaseModel):
     inflation: float = Field(0, ge=-0.05, le=0.5)
 
 
+class Payment(BaseModel):
+    asset_id: int
+    key: dt.date
+    date: dt.date
+    net: float = Field(gt=0, le=1e9)
+
+
+class Skip(BaseModel):
+    asset_id: int
+    key: dt.date
+
+
 class InvestReq(BaseModel):
     amount: float = Field(gt=0, le=1e9)
     min_order: float = Field(0, ge=0)
@@ -518,6 +530,40 @@ def get_portfolio(force: bool = False):
 @api.get("/api/income")
 def get_income(months: int = Query(12, ge=1, le=360)):
     return _clean(insights.income(months))
+
+
+@api.get("/api/income/due")
+def income_due():
+    return _clean(insights.due())
+
+
+@api.post("/api/income/confirm")
+def income_confirm(items: list[Payment]):
+    """Records only the money received, net of tax: never a purchase."""
+    for p in items:
+        if p.date > dt.date.today():
+            raise HTTPException(400, "la data dell'incasso è nel futuro")
+        if not db.one("SELECT 1 AS x FROM assets WHERE id=?", (p.asset_id,)):
+            raise HTTPException(400, "titolo inesistente")
+        ext = f"inc:{p.key}"
+        if db.one("SELECT 1 AS x FROM transactions WHERE asset_id=? AND ext_id=?", (p.asset_id, ext)):
+            raise HTTPException(409, "incasso già registrato: ricarica la pagina")
+        db.execute("INSERT INTO transactions(asset_id,date,kind,quantity,price,fees,note,ext_id) VALUES (?,?,'DIV',0,?,0,?,?)",
+                   (p.asset_id, p.date.isoformat(), p.net, "Incasso netto", ext))
+    return {"added": len(items)}
+
+
+@api.post("/api/income/skip")
+def income_skip(s: Skip):
+    v = sorted({*insights.skipped_payments(), f"{s.asset_id}:{s.key}"})
+    db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('income_skip',?)", (json.dumps(v),))
+    return {"ok": True}
+
+
+@api.delete("/api/income/skip")
+def income_unskip():
+    db.execute("DELETE FROM settings WHERE key='income_skip'")
+    return {"ok": True}
 
 
 @api.post("/api/invest")

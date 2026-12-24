@@ -4,6 +4,9 @@
 Market prices are not personal data and live in a separate cache file."""
 import contextlib
 import contextvars
+import datetime as dt
+import glob
+import logging
 import os
 import sqlite3
 
@@ -163,6 +166,24 @@ def cache():
         c.close()
 
 
+def backup(keep=10):
+    """One copy a day of the portfolio in data/backup, made at start-up; the oldest copies beyond `keep` are removed."""
+    if not os.path.exists(DB_PATH):
+        return
+    folder = os.path.join(os.path.dirname(DB_PATH), "backup")
+    path = os.path.join(folder, f"portfolio-{dt.date.today().isoformat()}.db")
+    if os.path.exists(path):
+        return
+    os.makedirs(folder, exist_ok=True)
+    with contextlib.closing(open_local()) as src, contextlib.closing(sqlite3.connect(path + ".tmp")) as dst:
+        if src.execute("PRAGMA quick_check").fetchone()[0] != "ok":  # a damaged file must not push out the good copies
+            raise sqlite3.DatabaseError("database danneggiato")
+        src.backup(dst)
+    os.replace(path + ".tmp", path)
+    for old in sorted(glob.glob(os.path.join(glob.escape(folder), "portfolio-????-??-??.db")))[:-keep]:
+        os.remove(old)
+
+
 def init(local=True):
     os.makedirs(os.path.dirname(CACHE_PATH), exist_ok=True)
     with cache() as c:
@@ -170,6 +191,10 @@ def init(local=True):
     if not local:
         return
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    try:
+        backup()
+    except (OSError, sqlite3.Error) as e:  # e.g. disk full: the app still starts
+        logging.getLogger("uvicorn.error").error("Copia del database NON riuscita: %s", e)
     c = open_local()
     try:
         c.executescript(SCHEMA)

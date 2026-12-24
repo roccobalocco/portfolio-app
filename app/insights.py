@@ -1,10 +1,11 @@
 """Planning helpers: money-weighted return, Italian tax and cost estimates, expected income, buy-only plan."""
 import datetime as dt
+import json
 import re
 
 import pandas as pd
 
-from . import analytics, prices
+from . import analytics, db, prices
 
 TAX, TAX_GOV, STAMP = 0.26, 0.125, 0.002  # Italy: capital gains, government bonds, yearly stamp duty
 
@@ -103,6 +104,49 @@ def income(months=12):
     events.sort(key=lambda e: (e["date"], e["name"]))
     paid = [e for e in events if e["kind"] != "rimborso"]
     return {"events": events, "missing": missing, "gross": sum(e["gross"] for e in paid), "net": sum(e["net"] for e in paid)}
+
+
+def due():
+    """Payments of the last 12 months that should have arrived and are not among the transactions. Amounts are estimates
+    on the quantity held the day before; `key` is the nominal date and identifies the payment once confirmed."""
+    today = dt.date.today()
+    since = today - dt.timedelta(days=365)
+    txs = analytics.transactions()
+    skipped, out = set(skipped_payments()), []
+    for a in analytics.assets():
+        mine = [t for t in txs if t["asset_id"] == a["id"]]
+        divs = [t for t in mine if t["kind"] == "DIV"]
+        sym, unit = a["symbol"], []  # (date, kind, gross for one share or one euro of nominal value)
+        if a["coupon"]:
+            unit = [e for e in _coupons({**a, "qty": 1}, since, today) or [] if e[1] == "cedola"]
+        elif a["price_source"] == "yahoo" and sym and mine and a["asset_class"] != "Obbligazionario":
+            px = prices.closes([sym], adjusted=False)[sym].dropna()
+            for d, y in prices.distributions(sym):
+                before = px[px.index < pd.Timestamp(d)]
+                if len(before):
+                    unit.append((dt.date.fromisoformat(d), "dividendo", y * before.iloc[-1]))
+        for d, kind, g in sorted(unit):
+            key = d.isoformat()
+            if kind == "cedola":  # banks pay on the next working day
+                d += dt.timedelta(days=7 - d.weekday() if d.weekday() > 4 else 0)
+            qty = analytics.compute_positions([a], [t for t in mine if t["date"] < key])[a["id"]]["qty"]
+            if qty <= 0 or d > today:
+                continue
+            # already there: confirmed here, or written by hand / imported around that date
+            hit = next((t for t in divs if t["ext_id"] == "inc:" + key), None) or next(
+                (t for t in divs if not (t["ext_id"] or "").startswith("inc:")
+                 and -10 <= (dt.date.fromisoformat(t["date"]) - d).days <= 45), None)
+            if hit:
+                divs.remove(hit)
+            elif f"{a['id']}:{key}" not in skipped:
+                out.append({"asset_id": a["id"], "key": key, "date": d.isoformat(), "name": a["name"], "kind": kind,
+                            "gross": round(g * qty, 2), "net": round(g * qty * (1 - tax_rate(a)), 2)})
+    return {"items": sorted(out, key=lambda e: (e["date"], e["name"])), "skipped": len(skipped)}
+
+
+def skipped_payments():
+    r = db.one("SELECT value FROM settings WHERE key='income_skip'")
+    return json.loads(r["value"]) if r else []
 
 
 # ------------------------------------------------------------------ new money, no sales
