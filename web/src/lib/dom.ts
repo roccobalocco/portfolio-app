@@ -4,6 +4,9 @@ import {mark} from './terms';
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export const input = (id: string) => $<HTMLInputElement>(id);
 export const select = (id: string) => $<HTMLSelectElement>(id);
+export const button = (id: string) => $<HTMLButtonElement>(id);
+export const dialog = (id: string) => $<HTMLDialogElement>(id);
+export const form = (id: string) => $<HTMLFormElement>(id);
 export const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 let hide = 0;
 export function toast(msg: string) {

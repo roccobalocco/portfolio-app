@@ -13,7 +13,7 @@ import {loadIncome} from './pages/income';
 import * as UI from './ui';
 
 // ---- pages
-interface PageCode { init(): void; load(): Promise<unknown> }
+interface PageCode { init(): void; load(quiet?: boolean): Promise<unknown> }
 const PAGES: Record<string, () => Promise<PageCode>> = {
   esposizione: () => import('./pages/exposure'), andamento: () => import('./pages/performance'), analisi: () => import('./pages/backtest'),
   simulazioni: () => import('./pages/simulations'), movimenti: () => import('./pages/movements'),
@@ -99,7 +99,7 @@ async function boot() {
   route();
   const minutes = auth.token ? 15 : 1; // online every refresh uses up the daily limit, and the company list is the heaviest answer
   if (auth.token) document.querySelector('[data-pref=auto]')!.nextSibling!.textContent = ' Aggiorna i prezzi ogni 15 minuti';
-  setInterval(() => { if (UI.p.auto && !document.hidden && !atLimit()) { dashboard.loadPortfolio(); if (location.hash === '#esposizione') open('esposizione') } }, minutes * 60000);
+  setInterval(() => { if (UI.p.auto && !document.hidden && !atLimit()) { dashboard.loadPortfolio(); if (location.hash === '#esposizione') code.esposizione?.load(!!auth.token) } }, minutes * 60000);
   const refresh = $<HTMLButtonElement>('refresh');
   refresh.onclick = async () => {
     refresh.disabled = true; $('updated').textContent = 'Aggiornamento…';

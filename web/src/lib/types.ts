@@ -60,6 +60,8 @@ export interface BacktestResult {
 }
 export interface Proxy { portfolio?: string; asset: string; proxy: string; from: string; to: string }
 export interface Backtest { error?: undefined; start: string; end: string; results: BacktestResult[]; warnings: string[]; proxies: Proxy[]; repairs: Record<string, number>; limit: {date: string; label: string} }
+/** What the analysis page keeps: the answer plus the amounts it was asked with. */
+export type Report = Backtest & {money: {initial: number; monthly: number; inflation: number}};
 export interface Correlation { labels: string[]; matrix: N[][]; months: number; weight: number[]; risk: number[]; from: string; to: string }
 
 export interface LabRow { label: string; chain: string[]; w: number; cur: number | null }

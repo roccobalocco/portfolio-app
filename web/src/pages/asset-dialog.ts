@@ -1,0 +1,74 @@
+// The dialog of one instrument
+import {$, confirmBtn, dialog, input, message, select, toast} from '../lib/dom';
+import {esc, fmtDate, localISO, num} from '../lib/format';
+import {api} from '../lib/api';
+import {app} from '../lib/state';
+import {bindReport, reportBtn, unquoted} from './report';
+import type {Asset} from '../lib/types';
+let editingAsset: Asset | null = null;
+function drawAssetReport() { // in the dialog the symbol only fills the fields: the user still presses "Salva"
+  const isin = input('af-isin').value.trim().toUpperCase(), a = {...editingAsset, isin, symbol: input('af-symbol').value.trim().toUpperCase(), price_source: select('af-source').value}, box = $('af-report');
+  box.hidden = !unquoted(a); if (box.hidden || box.dataset.isin === isin) return;
+  box.dataset.isin = isin;
+  box.innerHTML = `<div class="adm"><div class="small">Titolo senza prezzo automatico? Chiedi all'admin di aggiungerlo. La segnalazione è anonima: parte solo l'ISIN, senza nome, quantità o importi.</div>${reportBtn(isin)}</div>`;
+  bindReport(box, (_, symbol) => { input('af-symbol').value = symbol; select('af-source').value = 'yahoo'; if (symbol.startsWith('BIT:')) select('af-mult').value = '0.01'; drawAssetReport(); $('af-save').focus(); toast('Simbolo inserito: ora premi Salva') });
+}
+export async function openAsset(a: Asset | null) {
+  editingAsset = a;
+  $('asset-title').textContent = a ? 'Modifica titolo' : 'Nuovo titolo';
+  const f: Record<string, keyof Asset> = {name: 'name', isin: 'isin', symbol: 'symbol', proxy: 'proxy_symbol', source: 'price_source', mult: 'price_mult', mprice: 'manual_price',
+             accrued: 'accrued', class: 'asset_class', area: 'area', region: 'region', instr: 'instrument', cur: 'currency', notes: 'notes', repl: 'replication', ter: 'ter', tax: 'tax_rate', coupon: 'coupon', freq: 'coupon_freq'};
+  const d: Partial<Asset> = a || {price_source: 'yahoo', price_mult: 1, asset_class: 'Azionario', area: 'Sviluppati', instrument: 'ETF', currency: 'EUR', accrued: 0, coupon_freq: 2};
+  Object.entries(f).forEach(([k, v]) => input('af-' + k).value = String(d[v] ?? ''));
+  select('af-mult').value = String(d.price_mult ?? 1);
+  input('af-search').value = a?.isin || ''; $('af-cands').innerHTML = '';
+  $('af-del').style.display = a ? '' : 'none';
+  $('af-mprices').innerHTML = ''; delete $('af-report').dataset.isin; drawAssetReport();
+  if (a && (a.price_source === 'manual' || (a.price_mult ?? 1) !== 1)) {
+    const mp = await api<{date: string; price: number}[]>(`/api/assets/${a.id}/prices`);
+    $('af-mprices').innerHTML = `<h3 style="margin-top:6px">Prezzi manuali registrati</h3>
+      <div class="controls"><label>Data<input type="date" id="mp-date" value="${localISO()}"></label><label>Prezzo<input type="number" step="any" id="mp-price"></label><label>Rateo €<input type="number" step="any" id="mp-acc" value="${esc(a.accrued ?? '')}"></label><button type="button" id="mp-add">Registra prezzo</button></div>
+      <div class="scroll" style="max-height:180px"><table><tbody>${mp.slice().reverse().map(p => `<tr><td>${fmtDate(p.date)}</td><td class="num">${num(p.price, 3)}</td><td><button type="button" class="ghost danger" data-mpd="${esc(p.date)}">✕</button></td></tr>`).join('')}</tbody></table></div>`;
+    $('mp-add').onclick = async () => {
+      if (!input('mp-price').value) return;
+      try { await api(`/api/assets/${a.id}/price`, {method: 'POST', body: {date: input('mp-date').value, price: +input('mp-price').value, accrued: input('mp-acc').value === '' ? null : +input('mp-acc').value}}) } catch (e) { toast('Errore: ' + message(e)); return }
+      toast('Prezzo registrato'); dialog('dlg-asset').close(); app.changed();
+    };
+    $('af-mprices').querySelectorAll<HTMLElement>('[data-mpd]').forEach(b => b.onclick = () => confirmBtn(b, async () => { await api(`/api/assets/${a.id}/prices/${b.dataset.mpd}`, {method: 'DELETE'}); dialog('dlg-asset').close(); app.changed() }));
+  }
+  dialog('dlg-asset').showModal();
+}
+
+export function initAssetDialog() {
+  $('af-close').onclick = () => dialog('dlg-asset').close();
+  ['af-isin', 'af-symbol', 'af-source'].forEach(id => $(id).addEventListener('input', drawAssetReport));
+  $('af-source').onchange = () => { if (select('af-source').value === 'manual' && !input('af-proxy').value) input('af-proxy').value = 'IITB.MI' };
+  $('af-resolve').onclick = async () => {
+    const q = input('af-search').value.trim(); if (!q) return;
+    $('af-cands').innerHTML = '<span class="muted small">Ricerca…</span>';
+    try {
+      const c = await api<{symbol: string; currency: string; desc?: string; bond?: boolean; last: number | null}[]>('/api/resolve?q=' + encodeURIComponent(q) + (input('af-mprice').value ? '&price=' + input('af-mprice').value : ''));
+      if (/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(q.toUpperCase()) && !input('af-isin').value) input('af-isin').value = q.toUpperCase();
+      drawAssetReport();
+      $('af-cands').innerHTML = c.length ? c.map(x => `<button type="button" data-s="${esc(x.symbol)}" data-c="${esc(x.currency)}" data-b="${x.bond ? 1 : ''}" title="${esc(x.desc || '')}">${esc(x.desc ? x.desc : x.symbol)} · ${num(x.last, 3)} ${esc(x.currency)}</button>`).join('') : '<span class="muted small">Nessun risultato: inserisci il simbolo a mano o usa il prezzo manuale.</span>';
+      $('af-cands').querySelectorAll('button').forEach(b => b.onclick = () => { input('af-symbol').value = b.dataset.s!; input('af-cur').value = b.dataset.c!; select('af-source').value = 'yahoo'; drawAssetReport();
+        if (b.dataset.b) { select('af-mult').value = '0.01'; select('af-class').value = 'Obbligazionario'; select('af-area').value = 'Obbligazioni'; input('af-instr').value = input('af-instr').value || 'Obbligazione' } });
+    } catch (e) { $('af-cands').innerHTML = `<span class="err small">${esc(message(e))}</span>` }
+  };
+  $('asset-form').onsubmit = async e => {
+    e.preventDefault();
+    const body = {name: input('af-name').value, isin: input('af-isin').value.trim().toUpperCase(), symbol: input('af-symbol').value.trim().toUpperCase(),
+      proxy_symbol: input('af-proxy').value.replace(/\s/g, '').toUpperCase(), price_source: select('af-source').value, price_mult: +select('af-mult').value,
+      manual_price: input('af-mprice').value === '' ? null : +input('af-mprice').value, accrued: +input('af-accrued').value || 0,
+      asset_class: select('af-class').value, area: select('af-area').value, region: input('af-region').value, instrument: input('af-instr').value,
+      currency: input('af-cur').value || 'EUR', notes: input('af-notes').value, replication: select('af-repl').value,
+      ter: input('af-ter').value === '' ? null : +input('af-ter').value, tax_rate: input('af-tax').value === '' ? null : +input('af-tax').value, coupon: input('af-coupon').value.trim(), coupon_freq: +select('af-freq').value || 2};
+    try {
+      await api('/api/assets' + (editingAsset ? '/' + editingAsset.id : ''), {method: editingAsset ? 'PUT' : 'POST', body});
+      dialog('dlg-asset').close(); toast('Titolo salvato'); app.changed();
+    } catch (err) { toast('Errore: ' + message(err)) }
+  };
+  $('af-del').onclick = () => confirmBtn($('af-del'), async () => {
+    await api('/api/assets/' + editingAsset!.id, {method: 'DELETE'}); dialog('dlg-asset').close(); toast('Titolo eliminato con i suoi movimenti'); app.changed();
+  });
+}
