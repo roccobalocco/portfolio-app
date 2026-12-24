@@ -38,6 +38,14 @@ In "Titoli e movimenti" trascina i file del broker (Excel, CSV o PDF con testo).
 
 Prima di salvare c'è sempre un'anteprima, dove puoi cambiare il contenuto di ogni colonna, il tipo di file e la riga delle intestazioni: così si caricano anche file di altri broker. Le date sono lette come giorno/mese/anno o AAAA-MM-GG. Ogni movimento si può anche inserire, modificare o eliminare a mano.
 
+## Primo accesso e portafoglio di esempio
+
+Un account senza titoli né movimenti vede una volta sola un breve benvenuto: può caricare un portafoglio di esempio oppure inserire i propri dati (file del broker, a mano, backup). La risposta è salvata tra i dati dell'utente, quindi vale su ogni dispositivo. Il benvenuto si rivede da "Personalizza".
+
+L'esempio è un classico 60% paesi sviluppati, 20% paesi emergenti, 20% titoli di Stato in euro, con tre ETF noti e circa 1.000 € al mese di acquisti inventati dal 2024 al 2026, ai prezzi di chiusura reali di Yahoo Finance letti il 24/12/2026 (`app/demo.json`, ricreato da `python -m scripts.demo`). **Non è un consiglio.**
+
+Finché è caricato una striscia lo ricorda in ogni pagina, i nomi dei titoli finiscono con "(esempio)" e il server rifiuta di aggiungere o cambiare titoli e movimenti: l'esempio e i dati veri non si mescolano mai. Per usare i propri dati si conferma una volta "Elimina l'esempio"; ciò che si stava inserendo non va perso.
+
 ## Condividere il portafoglio
 
 "Condividi" (in "Titoli e movimenti", sul telefono anche in "Altro") prepara un file CSV che si apre con Excel. Prima di scaricarlo o inviarlo si vede tutto il contenuto; l'app non pubblica nulla e non crea link.
