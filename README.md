@@ -190,8 +190,9 @@ I messaggi dei commit seguono la convenzione di semantic-release (Conventional C
 
 ## Note
 
-- Le obbligazioni (es. BTP) non hanno quotazioni su Yahoo: hanno il prezzo manuale (in % del nominale) e un ETF proxy (predefinito `IITB.MI`) per il backtest.
-- Per gli ETF nati da poco, lo storico del backtest si allunga con una catena di proxy (automatica per regione, oppure indicata a mano nel campo "Proxy storico extra", es. `EIMI.MI`). Prima del 2008 circa si usano fondi USA sugli stessi mercati convertiti in euro (fino al 1996 per un portafoglio con tutte le regioni), un MSCI World con dividendi stimati all'1,5% annuo e, per i titoli di Stato, un indice calcolato dai rendimenti a 10 anni (FRED). I salti di prezzo che il mercato di riferimento non conferma vengono corretti e contati nella pagina.
+- Le obbligazioni (es. BTP) non hanno quotazioni su Yahoo: hanno il prezzo manuale (in % del nominale) e un ETF proxy (predefinito `IITB.MI`) per il backtest. Senza prezzi veri la somiglianza del proxy non si può misurare, e la pagina lo segnala.
+- Per gli ETF nati da poco, lo storico del backtest si allunga con una catena di proxy (automatica per regione, oppure indicata a mano nel campo "Proxy storico extra", es. `EIMI.MI`). Prima del 2008 circa si usano fondi USA sugli stessi mercati convertiti in euro e un MSCI World con dividendi stimati all'1,5% annuo. Per oro, argento, platino e palladio si usano i future (`GC=F`, `SI=F`, `PL=F`, `PA=F`, dal 1997-2000), per i prodotti su bitcoin ed ethereum `BTC-EUR` (dal 2014) ed `ETH-EUR` (dal 2017).
+- Ogni proxy è confrontato con il titolo vero: coefficiente di concordanza di Lin sui rendimenti settimanali in euro, su almeno 52 settimane in comune. Come una correlazione, ma scende anche se le oscillazioni sono più ampie o più strette. Sotto il 75% il proxy non si usa, dal 75 all'85% la pagina avvisa che il risultato cambia, dall'85 al 95% è medio, dal 95% buono. L'indice dei titoli di Stato calcolato dai rendimenti a 10 anni (FRED) oggi non arriva al 75%. Senza storico e senza un proxy valido l'analisi non si fa, e la pagina dice per quale titolo. I salti di prezzo che il mercato di riferimento non conferma vengono corretti e contati nella pagina.
 - I dati di Yahoo Finance sono gratuiti e non ufficiali: vanno bene per l'analisi personale, non per operare.
 
 ## Licenza
