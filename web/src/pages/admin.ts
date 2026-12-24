@@ -11,8 +11,7 @@ const when = (s: string | null | undefined) => { const d = new Date(s ?? ''); re
 
 export function init() { // once, before the app starts: page and links do not exist for the others
   waiting = S.me.tickets || 0;
-  const link = (cls: string) => { const a = document.createElement('a'); a.href = '#admin'; a.className = cls; a.innerHTML = 'Admin<span class="badge" hidden></span>'; return a };
-  $('more').before(link('extra')); $('more-custom').before(link('')); $('more').insertAdjacentHTML('beforeend', '<span class="badge" hidden></span>');
+  $('pages').insertAdjacentHTML('beforeend', '<a href="#admin">Admin<span class="badge" hidden></span></a>'); $('more').insertAdjacentHTML('beforeend', '<span class="badge" hidden></span>');
   document.querySelector('main')!.insertAdjacentHTML('beforeend', `<section class="view" id="v-admin">
     <h2>Admin</h2>
     <p class="muted">Qui gestisci accessi, limiti e titoli da aggiungere. I portafogli delle persone non si vedono mai, nemmeno da questa pagina.</p>

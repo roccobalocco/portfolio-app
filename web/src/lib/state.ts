@@ -1,5 +1,6 @@
 // The few values that more than one page reads.
 import type {Asset, Benchmark, Due, Me, Owned, Page, Portfolio, Strategy} from './types';
+export {LAB_KEY} from './prefs';
 export const S = {
   pf: null as Portfolio | null, comps: [] as Owned[], bench: [] as Benchmark[], assets: [] as Asset[], due: {items: [], skipped: 0} as Due,
   strats: [] as Strategy[], picked: 0, // picked: the strategy on screen
@@ -9,7 +10,6 @@ export const S = {
   started: false,
 };
 export const VIEWS = ['dashboard', 'esposizione', 'andamento', 'analisi', 'simulazioni', 'movimenti'];
-export const LAB_KEY = 'portafoglio.lab.v1';
 export const atLimit = () => !!S.me.quota && S.me.quota.used >= S.me.quota.limit;
 /** Filled by main.ts: a page that imported main back would make a circle. */
 export const app = {

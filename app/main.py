@@ -10,7 +10,7 @@ import re
 import sqlite3
 import threading
 import time
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from urllib.parse import urlsplit
 
@@ -22,7 +22,7 @@ from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, NonNegativeInt, TypeAdapter, ValidationError
 
-from . import analytics, cloud, db, exposure, frontier, importer, insights, ledger, prices, readers, vault
+from . import analytics, cloud, db, exposure, frontier, importer, insights, ledger, prices, readers, share, vault
 
 cloud.check_config()
 if cloud.enabled():
@@ -39,7 +39,7 @@ CSP = "; ".join([
     "default-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
     "script-src 'self' https://cdn.plot.ly/plotly-cartesian-2.35.2.min.js https://cdn.plot.ly/plotly-geo-2.35.2.min.js "
     "https://www.gstatic.com/firebasejs/ https://apis.google.com",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src https://fonts.gstatic.com",
+    "style-src 'self' 'unsafe-inline'", "font-src 'self'",
     "img-src 'self' data: blob:",
     "connect-src 'self' https://cdn.plot.ly https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
     f"frame-src https://{cloud.AUTH_DOMAIN}" if cloud.enabled() else "frame-src 'none'",
@@ -336,6 +336,7 @@ class ManualPrice(BaseModel):
 class Strategy(BaseModel):
     name: str
     targets: dict[str, float]
+    proxies: Optional[dict[str, Annotated[list[str], Field(min_length=1, max_length=5)]]] = None  # price history for regions without owned assets, only to compare
 
 
 class Columns(BaseModel):
@@ -581,7 +582,10 @@ def set_strategies(items: list[Strategy]):
         tot = sum(s.targets.values())
         if any(not 0 <= v <= 100 for v in s.targets.values()) or abs(tot - 100) > 0.05:
             raise HTTPException(400, f"{s.name}: i pesi devono sommare a 100% (ora {tot:.2f}%)")
-    out = [s.model_dump() for s in items]
+        s.proxies = {k: ch for k, ch in (s.proxies or {}).items() if k in s.targets} or None
+        if any(not re.fullmatch(r"[A-Z0-9.:^=-]{1,20}", c) for ch in (s.proxies or {}).values() for c in ch):
+            raise HTTPException(400, f"{s.name}: simboli non validi")
+    out = [s.model_dump(exclude_none=True) for s in items]
     db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('strategies',?)", (json.dumps(out),))
     db.execute("DELETE FROM settings WHERE key='targets'")
     return out
@@ -615,6 +619,8 @@ def import_files(request: Request, files: list[UploadFile] = File(default=[]), t
     orders, positions, tables = [], [], []
     for i, (name, data) in enumerate(sources):
         manual = chosen[i].model_dump() if i < len(chosen) and chosen[i] else None
+        if share.is_shared(readers.text_rows(readers.decode(data.split(b"\n", 1)[0][:2000]))):  # somebody else's holdings must never enter the user's
+            raise HTTPException(400, f"{name}: è un portafoglio condiviso, non un file del broker: nessuna modifica")
         o, p, table = readers.read_file(name, data, manual)
         if table["error"] and not preview:
             raise HTTPException(400, f"{name}: {table['error']}")
@@ -658,6 +664,11 @@ def tx_csv():
                               (r["date"], r["asset_name"], a.get("isin", ""), r["kind"], r["quantity"], r["price"],
                                r["fees"], r["note"] or "")))
     return PlainTextResponse("\n".join(lines), headers={"Content-Disposition": "attachment; filename=movimenti.csv"})
+
+
+@api.get("/api/share")
+def share_table(amounts: bool = False):
+    return share.table(amounts)
 
 
 class FrontierPortfolio(BaseModel):
@@ -849,3 +860,8 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 @app.get("/")
 def index():
     return FileResponse(os.path.join(STATIC, "index.html"))
+
+
+@app.get("/informazioni")
+def about():  # a page of its own: it can be read, and linked, before the login
+    return FileResponse(os.path.join(STATIC, "informazioni.html"))

@@ -12,7 +12,9 @@ export function strategyPortfolio(s: Strategy, warn: string[]) {
   const comps: (Component & {label: string})[] = [];
   Object.entries(s.targets).filter(([, w]) => w > 0).forEach(([k, w]) => {
     const mine = S.comps.filter(c => region[c.asset_id] === k), tot = mine.reduce((a, c) => a + c.weight, 0);
-    if (!mine.length) warn.push(`${s.name}: non hai titoli in "${k}" (${num(w)}%), quota ripartita sul resto`);
+    const proxy = s.proxies?.[k];
+    if (!mine.length && proxy) comps.push({chain: proxy, label: `${k} (${proxy[0]})`, weight: w}); // not owned: compared with the ETF chosen for that region
+    else if (!mine.length) warn.push(`${s.name}: non hai titoli in "${k}" (${num(w)}%), quota ripartita sul resto`);
     mine.forEach(c => comps.push({chain: c.chain, label: c.label, weight: w * c.weight / tot}));
   });
   return {name: s.name, components: comps};

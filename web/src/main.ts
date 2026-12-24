@@ -1,5 +1,5 @@
 // Start and navigation. The code of a page arrives the first time it is opened.
-import {api, ApiError, auth} from './lib/api';
+import {api, ApiError, auth, download} from './lib/api';
 import {$, busy, message, toast} from './lib/dom';
 import {esc} from './lib/format';
 import {app, atLimit, LAB_KEY, S, VIEWS} from './lib/state';
@@ -8,8 +8,10 @@ import {readColors} from './lib/theme';
 import type {Benchmark, Page, Portfolio, Settings} from './lib/types';
 import {initDialog, openDialog, toggleHide} from './dialog';
 import {retry, start} from './login';
+import {menuHere} from './menu';
 import * as dashboard from './pages/dashboard';
 import {loadIncome} from './pages/income';
+import * as share from './share';
 import * as UI from './ui';
 
 // ---- pages
@@ -40,13 +42,11 @@ async function open(v: string) {
 function route() {
   const hash = location.hash.slice(1), v = VIEWS.includes(hash) ? hash : UI.p.start;
   VIEWS.forEach(x => $('v-' + x).classList.toggle('on', x === v));
-  document.querySelectorAll<HTMLAnchorElement>('#nav a').forEach(a => { const on = a.hash === '#' + v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current') });
-  const tab = document.querySelector<HTMLElement>('#nav a.on'); if (tab) $('nav').scrollLeft = tab.offsetLeft - $('nav').offsetLeft - 40; // the bar scrolls on tablets
-  $('more').classList.toggle('on', !!document.querySelector('#nav a.extra.on')); more().close(); S.view = v;
+  document.querySelectorAll<HTMLAnchorElement>('#nav a, #pages a').forEach(a => { const on = a.hash === '#' + v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current') });
+  menuHere(); S.view = v;
   if (!S.loaded[v]) { S.loaded[v] = true; open(v).catch(e => { S.loaded[v] = false; toast('Errore: ' + message(e)) }) }
   setTimeout(() => UI.fit($('v-' + v)), 30);
 }
-const more = () => $<HTMLDialogElement>('dlg-more');
 const forgetPages = () => Object.keys(S.loaded).forEach(k => S.loaded[k] = false);
 app.resume = () => { forgetPages(); dashboard.loadPortfolio().then(route) };
 app.changed = async () => {
@@ -58,8 +58,8 @@ app.changed = async () => {
 function addPages(list: Page[], titles: Record<string, string>) {
   list.filter(p => /^[a-z]+$/.test(p.id) && !VIEWS.includes(p.id)).forEach(p => {
     S.pages[p.id] = p; VIEWS.push(p.id); titles[p.id] = p.title;
-    const link = (cls: string) => { const a = document.createElement('a'); a.href = '#' + p.id; a.className = cls; a.textContent = p.title; return a };
-    $('more').before(link('extra')); $('more-custom').before(link(''));
+    const a = document.createElement('a'); a.href = '#' + p.id; a.textContent = p.title;
+    $('pages').insertBefore(a, document.querySelector('#pages [href="#admin"]'));
     document.querySelector('[data-pref="start"]')?.append(new Option(p.title, p.id));
     $('v-movimenti').insertAdjacentHTML('afterend', `<section class="view" id="v-${p.id}"><h2>${esc(p.heading || p.title)}</h2><div class="cards">${p.cards.map((c, i) =>
       `<article class="card" data-card="${esc(c.id)}" data-title="${esc(c.title)}" ${c.wide ? 'data-wide' : ''} ${c.more ? 'data-extra' : ''} ${c.exp ? 'data-exp="Stima o dato poco sicuro"' : ''}><h3>${esc(c.title)}</h3><div id="pg-${p.id}-${i}"></div></article>`).join('')}</div></section>`);
@@ -85,11 +85,9 @@ async function boot() {
   const pressed = () => $('hide').setAttribute('aria-pressed', String(UI.p.hide));
   const redraw = () => { readColors(); pressed(); if (!S.pf) return; dashboard.renderDashboard(); forgetPages(); route() };
   initDialog(redraw); pressed();
-  const customize = () => openDialog(S.view, titles[S.view] ?? '');
-  $('custom').onclick = customize;
-  $('more').onclick = () => more().showModal();
-  $('more-custom').onclick = () => { more().close(); customize() };
-  document.querySelectorAll<HTMLElement>('#dlg-more a').forEach(a => a.onclick = () => more().close());
+  $('custom').onclick = () => openDialog(S.view, titles[S.view] ?? '');
+  document.querySelectorAll<HTMLElement>('[data-dl]').forEach(b => b.onclick = () => download(b.dataset.dl!, b.dataset.name!).catch(e => toast('Errore: ' + message(e))));
+  share.init();
   document.querySelectorAll<HTMLDialogElement>('.sheet').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close() }));
   $('hide').onclick = toggleHide;
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);

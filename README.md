@@ -8,12 +8,14 @@ App web per tracciare un portafoglio di ETF, azioni e obbligazioni, confrontarlo
 - **Copia automatica**: in modalità locale, a ogni avvio, una copia al giorno del database in `data/backup/` (le ultime 10).
 - **Pagine personali**: testi, tabelle e grafici salvati tra i dati dell'utente (`settings`, chiave `pages`), mostrati come schede aggiuntive. Seguono il backup e non fanno parte del codice.
 - **Personalizza**: ogni pagina ha riquadri da mostrare, nascondere, allargare e riordinare; si scelgono colonne, indicatori, metriche, tema, colore, spaziatura e pagina iniziale. L'occhio in alto nasconde gli importi. Le scelte restano nel browser del dispositivo.
+- **Menu**: Riepilogo, Andamento, Analisi ed Esposizione sono sempre a un clic; "Altre pagine" raccoglie Simulazioni, Movimenti, le pagine personali e Admin; "Menu" raccoglie condivisione, backup, Personalizza, glossario, informazioni e account.
 - **Riepilogo, strumenti**: striscia dei pesi attuali e desiderati, netto stimato dopo le imposte (26%, titoli di Stato 12,5%, modificabili per titolo; le perdite non compensano), costo annuo degli ETF, prossime cedole e dividendi stimati, piano di acquisto con nuova liquidità senza vendere.
 - **Esposizione**: composizione reale del portafoglio per paese, regione, area, settore e singola società, con o senza obbligazioni. Xtrackers: file giornaliero dell'emittente; ETF sintetici: indice; altri: file caricato a mano o stima dall'indice.
 - **Andamento**: andamento reale ricostruito dai movimenti; periodi 1M, 3M, 6M, YTD, 1 anno, 3 anni, tutto o date a scelta; TWR, guadagno in €, drawdown, contributo di ogni titolo, riepilogo mensile e annuale, confronto con un benchmark.
 - **Analisi**: backtest dei pesi attuali con o senza ribilanciamento, contro benchmark predefiniti o un simbolo a scelta; CAGR, volatilità, Sharpe, Sortino, max drawdown, beta, tracking error, rendimenti annuali, finestre mobili da 1 a 20 anni con una partenza ogni giorno di borsa, crescita media o tipica del capitale su tutte le partenze, griglia anno di entrata per anno di uscita, scenari di stress storici, matrice di correlazione.
 - **Simulazioni**: laboratorio per cambiare i pesi e confrontare con l'allocazione attuale; Monte Carlo (bootstrap dei mesi storici o parametrico) con versamenti mensili e inflazione.
 - **Titoli e movimenti**: aggiungi, modifica o elimina titoli e movimenti (acquisti, vendite, dividendi e cedole), caricamento dei file del broker, prezzi manuali per le obbligazioni, backup e ripristino in JSON, esportazione CSV.
+- **Condividi**: crea un file CSV del proprio portafoglio da dare a un'altra persona (vedi "Condividere il portafoglio").
 
 ## Avvio in locale (Windows)
 
@@ -35,6 +37,20 @@ In "Titoli e movimenti" trascina i file del broker (Excel, CSV o PDF con testo).
 - **portafoglio** ("Portafoglio di sintesi"): da qui ricava il **saldo iniziale**, cioè le posizioni all'inizio dello storico (1° gennaio, modificabile), tolti gli ordini noti. Se poi aggiungi ordini più vecchi, il saldo si riduce da solo e il totale resta quello del broker.
 
 Prima di salvare c'è sempre un'anteprima, dove puoi cambiare il contenuto di ogni colonna, il tipo di file e la riga delle intestazioni: così si caricano anche file di altri broker. Le date sono lette come giorno/mese/anno o AAAA-MM-GG. Ogni movimento si può anche inserire, modificare o eliminare a mano.
+
+## Condividere il portafoglio
+
+"Condividi" (in "Titoli e movimenti", sul telefono anche in "Altro") prepara un file CSV che si apre con Excel. Prima di scaricarlo o inviarlo si vede tutto il contenuto; l'app non pubblica nulla e non crea link.
+
+- **Solo composizione** (predefinito): nome, ISIN, simbolo, classe, area, regione, strumento e peso. I pesi sono in percentuale intera di proposito: gli ETF si comprano a pezzi interi e hanno prezzi pubblici, quindi con i decimali spesso si può risalire agli importi. Con portafogli di poche migliaia di euro anche la percentuale intera restringe le possibilità.
+- **Con importi**: aggiunge quantità, valore e costo.
+
+Non ci sono mai date, note, desiderate, pagine personali o dati dell'account. "Carica dal broker" rifiuta questo file, così i titoli di un altro non entrano tra i propri movimenti.
+
+"Storia in immagini", nella stessa finestra, racconta l'anno in corso, gli ultimi 12 mesi o tutto lo storico in al massimo 8 schede verticali (1080x1920) da salvare o inviare una per una: rendimento, confronto con l'MSCI World, mesi e titoli migliori e peggiori, mesi con acquisti, paesi e società, riepilogo. I numeri sono quelli di "Andamento" ed "Esposizione"; se i dati mancano o lo storico è troppo corto la scheda non c'è.
+
+- Gli importi partono **sempre nascosti** (percentuali e conteggi, pesi in percentuale intera anche nel disegno); si possono nascondere anche i nomi dei titoli. L'immagine è disegnata nel browser ed è identica a quella che si vede: niente viene caricato.
+- Prova nel browser con dati inventati (serve Playwright): `python tests/browser_wrapped.py .venv/Scripts/python.exe cartella-immagini`.
 
 ## Dati
 
@@ -121,6 +137,14 @@ Aprire la pagina costa 6 chiamate, visitare tutte le sezioni circa 20, una sched
 
 I contatori sono in memoria: ripartono da zero quando il server si riavvia. Il limite per indirizzo rallenta un abuso, ma non ferma chi usa molti indirizzi, e non vale per chi interroga Firestore direttamente: le regole negano i dati, ma con un account Google qualsiasi si possono consumare letture. Senza un metodo di pagamento registrato i servizi vengono sospesi fino al rinnovo del limite, senza addebiti. I valori si cambiano all'inizio di `app/cloud.py`.
 
+## Informazioni e privacy
+
+La pagina `/informazioni` (`web/informazioni.html`) si legge anche senza login: dice cos'è l'app, da dove vengono i dati e cosa viene salvato. Se cambi cosa si salva o quali servizi esterni si usano, aggiornala.
+
+L'app non crea cookie e non ha un banner: nel browser salva solo ciò che serve a quello che l'utente ha chiesto. Il login resta dopo la chiusura della scheda solo per chi spunta "Resta collegato". I caratteri arrivano da questo server; da altri siti arrivano solo la libreria dei grafici (`cdn.plot.ly`) e, online, il login di Google.
+
+Prima di aprire l'app ad altre persone, chi la gestisce deve aggiungere alla pagina: chi è il titolare del trattamento e come contattarlo, la base giuridica, dove si trova il database Firestore e su quali garanzie si basano i trasferimenti fuori dall'UE. Va anche controllato nel browser quali cookie aggiunge Render (Cloudflare) all'indirizzo pubblico.
+
 ## Sviluppo
 
 ```
@@ -138,7 +162,7 @@ npm run check
 npm run build
 ```
 
-`check` controlla i tipi, `build` riscrive `static/dist` e `static/index.html`: non modificarli a mano e aggiungili al commit insieme ai sorgenti, altrimenti la CI si ferma. In `web/src` c'è un file per pagina in `pages/`, il codice comune in `lib/`, l'avvio in `main.ts`; accesso e account sono in `login.ts` e `account.ts`. Le pagine si scaricano la prima volta che si aprono.
+`check` controlla i tipi, `build` riscrive `static/dist` e le due pagine in `static/`: non modificarli a mano e aggiungili al commit insieme ai sorgenti, altrimenti la CI si ferma. In `web/src` c'è un file per pagina in `pages/`, il codice comune in `lib/`, l'avvio in `main.ts`; accesso e account sono in `login.ts` e `account.ts`. Le pagine si scaricano la prima volta che si aprono.
 
 Con `pip install playwright` e `playwright install chromium`, pytest apre anche tutte le pagine in un browser con un titolo inventato; senza Playwright quella prova viene saltata.
 
@@ -154,4 +178,4 @@ I messaggi dei commit seguono la convenzione di semantic-release (Conventional C
 
 Copyright (C) 2026 roccobalocco. Il codice è distribuito con licenza [GNU AGPL 3.0](LICENSE) (`AGPL-3.0-only`), senza alcuna garanzia: chi distribuisce una versione modificata, o la offre come servizio online, deve darne il codice sorgente con la stessa licenza.
 
-Restano con le proprie licenze i dati in `app/revenue.json` (MetricsHour, MIT; Banca Mondiale, CC BY 4.0). Il logo Google è un marchio di Google e non è coperto da questa licenza.
+Restano con le proprie licenze i dati in `app/revenue.json` (MetricsHour, MIT; Banca Mondiale, CC BY 4.0). I caratteri Manrope e Google Sans in `static/fonts/` hanno licenza SIL Open Font 1.1 (testi nella stessa cartella). Il logo Google è un marchio di Google e non è coperto da questa licenza.

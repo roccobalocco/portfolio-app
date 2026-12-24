@@ -4,10 +4,13 @@ export interface Prefs {
   lists: Record<string, {order: string[]; off: string[]}>; wide: Record<string, boolean>; ctl: Record<string, string | number | boolean | [string, number]>;
 }
 const KEY = 'portafoglio.prefs.v1';
+export const LAB_KEY = 'portafoglio.lab.v1';
 const DEF: Prefs = {theme: 'auto', accent: 'giallo', density: 'comoda', dec: 2, hide: false, start: 'dashboard', auto: true, lists: {}, wide: {}, ctl: {}};
 function read(): Prefs { try { return {...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}')} } catch { return structuredClone(DEF) } }
 export const p = read();
 export const save = () => { try { localStorage.setItem(KEY, JSON.stringify(p)) } catch {} };
+/** Everything the app keeps in this browser. */
+export const forgetAll = () => { try { localStorage.removeItem(KEY); localStorage.removeItem(LAB_KEY) } catch {} };
 export function look() {
   const root = document.documentElement;
   if (p.theme === 'auto') delete root.dataset.theme; else root.dataset.theme = p.theme;

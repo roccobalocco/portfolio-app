@@ -3,12 +3,13 @@ export interface FirebaseUser {
   email: string; emailVerified: boolean; providerData: {providerId: string}[];
   getIdToken(refresh?: boolean): Promise<string>; getIdTokenResult(): Promise<{signInProvider: string | null; claims: {email_verified?: boolean}}>; reload(): Promise<void>;
 }
-export interface Auth { languageCode: string | null; currentUser: FirebaseUser | null }
-export interface AppModule { initializeApp(config: object): object }
+export interface Auth { languageCode: string | null; currentUser: FirebaseUser | null; authStateReady(): Promise<void> }
+export interface FirebaseApp { container?: {providers?: Map<string, unknown>} }
+export interface AppModule { initializeApp(config: object): FirebaseApp }
 interface Google { setCustomParameters(p: Record<string, string>): void }
 type Signed = Promise<{user: FirebaseUser}>;
 export interface AuthModule {
-  getAuth(app: object): Auth; signOut(auth: Auth): Promise<void>; onAuthStateChanged(auth: Auth, fn: (user: FirebaseUser | null) => void): void;
+  getAuth(app: FirebaseApp): Auth; signOut(auth: Auth): Promise<void>; setPersistence(auth: Auth, kind: object): Promise<void>; indexedDBLocalPersistence: object; browserSessionPersistence: object; onAuthStateChanged(auth: Auth, fn: (user: FirebaseUser | null) => void): void;
   GoogleAuthProvider: new () => Google; EmailAuthProvider: {credential(email: string, password: string): object};
   signInWithPopup(auth: Auth, provider: Google): Signed; signInWithEmailAndPassword(auth: Auth, email: string, password: string): Signed; createUserWithEmailAndPassword(auth: Auth, email: string, password: string): Signed;
   reauthenticateWithPopup(user: FirebaseUser, provider: Google): Signed; reauthenticateWithCredential(user: FirebaseUser, credential: object): Signed;

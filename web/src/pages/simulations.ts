@@ -11,7 +11,7 @@ import type {Backtest, Component, Failed, LabRow, Metric, MonteCarlo} from '../l
 import * as frontier from './frontier';
 let lab: LabRow[] = [];
 const save = () => { try { localStorage.setItem(LAB_KEY, JSON.stringify(lab)) } catch {} };
-const reset = () => { lab = S.comps.map(c => { const w = Number((c.weight * 100).toFixed(2)); return {label: c.label, chain: c.chain, w, cur: w} }); save() };
+const reset = () => { lab = S.comps.map(c => { const w = Number((c.weight * 100).toFixed(2)); return {label: c.label, chain: c.chain, w, cur: w} }); try { localStorage.removeItem(LAB_KEY) } catch {} }; // only weights changed by hand are kept in the browser
 export function init() {
   $('lab-go').onclick = runLab;
   $('lab-reset').onclick = () => { reset(); render(); runLab() };

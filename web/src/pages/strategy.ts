@@ -47,12 +47,12 @@ export function renderStrategy() {
   const read = () => { const t: Record<string, number> = {}; inputs.forEach(i => { if (i.value !== '') t[i.dataset.target!] = +i.value }); return t };
   $('st-name').oninput = () => { stDirty = true };
   $('st-pick').onchange = () => { if (stDirty) toast('Modifiche non salvate scartate'); useStrategy(+select('st-pick').value); renderStrategy(); renderRibbon() };
-  $('st-save').onclick = () => { const l = [...S.strats]; l[S.picked] = {name: input('st-name').value, targets: read()}; saveStrategies(l, S.picked, 'Desiderata salvata') };
+  $('st-save').onclick = () => { const l = [...S.strats]; l[S.picked] = {...l[S.picked], name: input('st-name').value, targets: read()}; saveStrategies(l, S.picked, 'Desiderata salvata') };
   // the copy takes the weights on screen, so unsaved changes become a new version and the original stays as it was
   $('st-copy').onclick = () => {
     const base = (S.strats[S.picked]!.name + ' (copia').slice(0, 35); let n = 1, name: string;
     do { name = base + (n > 1 ? ' ' + n : '') + ')'; n++ } while (S.strats.some(s => s.name.toLowerCase() === name.toLowerCase()));
-    saveStrategies([...S.strats, {name, targets: read()}], S.strats.length, 'Copia creata');
+    saveStrategies([...S.strats, {...S.strats[S.picked], name, targets: read()}], S.strats.length, 'Copia creata');
   };
   $('st-del').onclick = () => confirmBtn($('st-del'), () => saveStrategies(S.strats.filter((_, i) => i !== S.picked), 0, 'Desiderata eliminata'));
 }

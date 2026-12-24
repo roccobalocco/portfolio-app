@@ -1,7 +1,7 @@
 // "Movimenti": instruments and transactions
 import {$, confirmBtn, form, input, message, select, toast} from '../lib/dom';
 import {amt, esc, fmtDate, localISO, num} from '../lib/format';
-import {api, download} from '../lib/api';
+import {api} from '../lib/api';
 import {S, app} from '../lib/state';
 import {mark} from '../lib/terms';
 import {initAssetDialog, openAsset} from './asset-dialog';
@@ -53,7 +53,6 @@ export function init() {
     } catch (err) { toast('Errore: ' + message(err)) }
   };
   $('a-new').onclick = () => openAsset(null);
-  document.querySelectorAll<HTMLElement>('[data-dl]').forEach(b => b.onclick = () => download(b.dataset.dl!, b.dataset.name!).catch(e => toast('Errore: ' + message(e))));
   const restore = input('restore');
   restore.onchange = async () => {
     const f = restore.files?.[0]; if (!f) return;

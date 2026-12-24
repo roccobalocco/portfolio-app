@@ -1,7 +1,7 @@
 # the build must give the same bytes on every system
 web/** text eol=lf
 static/dist/** text eol=lf
-static/index.html text eol=lf
+static/*.html text eol=lf
 build.mjs text eol=lf
 package*.json text eol=lf
 tsconfig.json text eol=lf

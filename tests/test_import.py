@@ -160,6 +160,10 @@ def test_strategies(cl):
     two = [a, {**a, "name": "Mia (copia)"}]
     assert cl.put("/api/strategies", json=two).json() == two
     assert cl.get("/api/settings").json()["strategies"] == two
+    not_owned = {**a, "proxies": {"Nord": ["AAA.MI", "BBB"], "Tolta": ["CCC"]}}  # ETFs only to compare: no asset, no transaction
+    assert cl.put("/api/strategies", json=[not_owned]).json() == [{**a, "proxies": {"Nord": ["AAA.MI", "BBB"]}}]
+    assert cl.get("/api/assets").json() == []
+    assert cl.put("/api/strategies", json=[{**a, "proxies": {"Nord": ["../x"]}}]).status_code == 400
 
 
 def test_old_targets_become_a_strategy(cl):

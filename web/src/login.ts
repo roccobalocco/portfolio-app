@@ -16,10 +16,12 @@ export async function start(boot: () => Promise<void>) {
   const {firebase: cfg, passwords}: {firebase: object | null; passwords?: boolean} = await r.json();
   if (!cfg) return boot();
   const [{initializeApp}, A]: [AppModule, AuthModule] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js')]);
-  const fb = A.getAuth(initializeApp(cfg));
+  const app = initializeApp(cfg);
+  app.container?.providers?.delete('heartbeat'); // the SDK would keep its usage dates in the browser and send them to Google: the login does not need it. Internal name: check it when FB changes
+  const fb = A.getAuth(app);
   fb.languageCode = 'it';
   // leaving always reloads the page: no amounts stay behind the login
-  const forget = () => { try { localStorage.removeItem(LAB_KEY) } catch {} UI.p.ctl = {}; UI.save() }; // amounts, tickers and strategy names: the next person on this computer must not find them
+  const forget = () => { try { localStorage.removeItem(LAB_KEY) } catch {} if (Object.keys(UI.p.ctl).length) { UI.p.ctl = {}; UI.save() } }; // amounts, tickers and strategy names: the next person on this computer must not find them
   const leave = async (m?: string) => { forget(); try { if (m) sessionStorage.setItem('login-msg', m) } catch {} await A.signOut(fb); location.reload() };
   const account = (await import('./account')).init({A, auth: fb, leave, forget, passwords: !!passwords, isAdmin: () => S.me.role === 'admin'});
   let inside = false;

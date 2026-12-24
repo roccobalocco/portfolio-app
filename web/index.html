@@ -6,8 +6,7 @@
 <title>Portafoglio</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{style.css}}">
 <script src="{{head.ts}}"></script>
 <!-- preload -->
@@ -20,6 +19,7 @@
     <div id="login-in"></div>
     <button id="login-go" class="primary" hidden>Riprova</button>
     <p id="login-err" class="err small" role="alert"></p>
+    <p class="small"><a href="/informazioni">Informazioni e privacy</a></p>
   </div>
 </div>
 <header>
@@ -30,16 +30,23 @@
       <a href="#andamento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 10 11l4 4 6-9M20 11V6h-5"/></svg>Andamento</a>
       <a href="#analisi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg>Analisi</a>
       <a href="#esposizione"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c-6 5-6 13 0 18M12 3c6 5 6 13 0 18"/></svg>Esposizione</a>
-      <a href="#simulazioni" class="extra">Simulazioni</a>
-      <a href="#movimenti" class="extra">Movimenti</a>
-      <button id="more" class="more" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>Altro</button>
+      <button id="more" popovertarget="pages" aria-expanded="false" aria-controls="pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span id="more-now">Altre<span class="wide-only"> pagine</span></span><i class="caret"></i></button>
     </nav>
+    <nav id="pages" class="menu" popover aria-label="Altre pagine"><a href="#simulazioni">Simulazioni</a><a href="#movimenti">Movimenti</a></nav>
     <div class="status">
       <span id="updated">Caricamento…</span>
       <button id="hide" class="ghost icon" aria-pressed="false" aria-label="Nascondi gli importi" title="Nascondi gli importi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c5-8 15-8 20 0-5 8-15 8-20 0zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
       <button id="refresh" class="ghost icon" aria-label="Aggiorna prezzi e storico" title="Aggiorna prezzi e storico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.800M20 3v5h-5"/></svg></button>
-      <button id="custom" class="ghost">Personalizza</button>
-      <button id="account" class="ghost" aria-haspopup="dialog" hidden>Account</button>
+      <button id="tools-open" class="ghost" popovertarget="tools" aria-expanded="false" aria-controls="tools">Menu<i class="caret"></i></button>
+    </div>
+    <div id="tools" class="menu" popover role="group" aria-label="Menu">
+      <button data-share aria-haspopup="dialog">Condividi</button>
+      <button data-dl="/api/export" data-name="portafoglio-backup.json">Scarica backup</button>
+      <button id="custom" aria-haspopup="dialog">Personalizza</button>
+      <hr>
+      <button data-gloss aria-haspopup="dialog">Glossario dei termini</button>
+      <a href="/informazioni">Informazioni e privacy</a>
+      <button id="account" aria-haspopup="dialog" hidden>Account</button>
     </div>
   </div>
   <div id="quota" role="status"></div>
@@ -356,6 +363,7 @@
     <button id="a-new" class="primary">Nuovo titolo</button>
     <button data-dl="/api/export" data-name="portafoglio-backup.json">Scarica backup (JSON)</button>
     <button data-dl="/api/transactions.csv" data-name="movimenti.csv">Movimenti in CSV</button>
+    <button data-share aria-haspopup="dialog">Condividi</button>
     <label class="btn" style="display:inline-flex;align-items:center;color:var(--ink);font-size:15px">Ripristina backup<input type="file" id="restore" accept=".json" style="display:none"></label>
   </div>
   <div id="a-report"></div>
@@ -420,9 +428,6 @@
       <button type="submit" class="primary" id="af-save">Salva</button>
     </div>
   </form>
-</dialog>
-<dialog id="dlg-more" class="sheet" aria-label="Altre pagine">
-  <nav><a href="#simulazioni">Simulazioni</a><a href="#movimenti">Titoli e movimenti</a><button data-gloss>Glossario dei termini</button><button id="more-custom">Personalizza</button></nav>
 </dialog>
 <dialog id="dlg-custom" class="sheet" aria-labelledby="cz-title">
   <div class="head"><h2 id="cz-title">Personalizza</h2><button id="cz-close">Chiudi</button></div>

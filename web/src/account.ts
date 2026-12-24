@@ -1,7 +1,7 @@
 // Login, registration, passwords and the "Account" window. Online only: login.ts imports this file together with the Firebase SDK.
 // Firebase owns the passwords: they never reach our server.
 import {ApiError, api, download} from './lib/api';
-import {$, dialog, message} from './lib/dom';
+import {$, dialog, input, message} from './lib/dom';
 import type {Auth, AuthModule, Failure} from './lib/firebase';
 import {esc} from './lib/format';
 const MIN = 12; // the same length has to be set in the Firebase console, which is what really enforces it
@@ -50,7 +50,6 @@ type Panel = 'in' | 'new' | 'forgot' | 'verify' | 'out';
 export function init({A, auth, leave, forget, isAdmin, passwords}: Deps) {
   const me = () => auth.currentUser!; // asked only when somebody is signed in
   let mail = '', quiet = false;
-  document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@500&text=Accedi%20con%20Google&display=swap">'); // the font Google asks for, only these letters
   // popup, not redirect: browsers that block third-party storage break the redirect when the app is not on the Firebase domain
   const google = (hint?: string) => { const p = new A.GoogleAuthProvider(); p.setCustomParameters({prompt: 'select_account', ...(hint && {login_hint: hint})}); return p };
   document.addEventListener('change', e => {
@@ -77,7 +76,9 @@ export function init({A, auth, leave, forget, isAdmin, passwords}: Deps) {
   // ---- page before the login
   const PANELS: Record<Panel, (pw: boolean) => string> = {
     in: () => `<p class="muted">Accedi per vedere i tuoi investimenti.</p>
-      <button type="button" class="gbtn" id="lg-google"><img src="/static/google-g.svg" alt="" width="20" height="20"><span>Accedi con Google</span></button>${passwords ? `
+      <button type="button" class="gbtn" id="lg-google"><img src="/static/google-g.svg" alt="" width="20" height="20"><span>Accedi con Google</span></button>
+      <label class="tick"><input type="checkbox" id="lg-stay"> Resta collegato su questo dispositivo</label>
+      <p class="note">Se lo scegli, l'accesso resta salvato in questo browser anche quando lo chiudi. Altrimenti finisce con questa scheda.</p>${passwords ? `
       <p class="or">oppure</p>
       <form>${mailField(mail)}${passField('Password', false)}${showPass}<button class="primary">Accedi</button></form>
       <div class="links"><button type="button" class="ghost" data-go="forgot">Password dimenticata?</button><button type="button" class="ghost" data-go="new">Crea un account</button></div>` : ''}`,
@@ -115,6 +116,8 @@ export function init({A, auth, leave, forget, isAdmin, passwords}: Deps) {
     },
     out: async f => { await prove(f.password?.value); await deleteLogin() },
   };
+  // a login that outlives the browser is stored only for who asks for it (WP29 opinion 04/2012, 3.2). Set before the click: a wait after it would block the Google window
+  const stay = (on: boolean) => auth.authStateReady().then(() => auth.currentUser ? undefined : A.setPersistence(auth, on ? A.indexedDBLocalPersistence : A.browserSessionPersistence)).catch(() => {});
   async function show(name: Panel, message = '') {
     const pw = name === 'out' && await byPassword(), box = $('login-in'), err = $('login-err');
     box.innerHTML = PANELS[name](pw) + '<p id="login-ok" class="small" role="status"></p>'; $('login').hidden = false; say(err, message, true);
@@ -122,6 +125,7 @@ export function init({A, auth, leave, forget, isAdmin, passwords}: Deps) {
     if (form) form.onsubmit = e => { e.preventDefault(); say($('login-ok'), ''); act(form, err, () => ACTIONS[name]!(form), name === 'out' && !pw) };
     box.querySelectorAll<HTMLElement>('[data-go]').forEach(b => b.onclick = () => { mail = form!.email.value; show(b.dataset.go as Panel); (box.querySelector('h2') || $('lg-google')).focus() });
     box.querySelectorAll<HTMLElement>('[data-leave]').forEach(b => b.onclick = () => leave());
+    if (name === 'in') { stay(false); $('lg-stay').onchange = () => stay(input('lg-stay').checked) }
     if (name === 'in') $('lg-google').onclick = e => act(e.currentTarget as HTMLElement, err, () => A.signInWithPopup(auth, google()), true);
     if (name === 'verify') {
       $('lg-done').onclick = e => act(e.currentTarget as HTMLElement, err, async () => {

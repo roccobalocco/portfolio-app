@@ -1,3 +1,7 @@
+/* fonts from this server: no visitor's address goes to a font service. Licences in fonts/ */
+@font-face { font-family: Manrope; font-weight: 400 800; font-display: swap; src: url(/static/fonts/manrope-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD }
+@font-face { font-family: Manrope; font-weight: 400 800; font-display: swap; src: url(/static/fonts/manrope-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF }
+@font-face { font-family: 'Google Sans'; font-weight: 500; src: url(/static/fonts/google-sans-accedi.woff2) format('woff2') } /* only the letters of "Accedi con Google", the font Google asks for */
 :root {
   color-scheme: light dark;
   --bg: light-dark(#ffffff, #101418);
@@ -43,15 +47,25 @@ a { color: var(--s1) }
 header { position: sticky; top: 0; z-index: 10; background: var(--bg); border-bottom: 1px solid var(--line) }
 .bar { max-width: 1320px; margin: 0 auto; padding: 10px 16px; display: flex; gap: 16px; align-items: center }
 .brand { flex: none; font-weight: 800; font-size: 18px; margin-right: 8px }
-#nav { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none }
-#nav a, #nav .more { flex: none; text-decoration: none; color: var(--muted); padding: 8px 12px; border-radius: 8px; font-weight: 600; white-space: nowrap }
-#nav a.on, #nav .more.on { color: var(--ink); background: var(--panel) }
-#nav svg, #nav .more { display: none }
+#nav { display: flex; gap: 2px; min-width: 0 }
+#nav a, #more { display: flex; align-items: center; flex: none; min-height: 44px; text-decoration: none; color: var(--muted); padding: 8px 12px; border: 0; border-radius: 8px; background: none; font-weight: 600; white-space: nowrap }
+#nav a.on, #more.on, .menu a.on { color: var(--ink); background: var(--panel) }
+#nav a:hover, #more:hover, #tools-open:hover { color: var(--ink) }
+#more { flex: 0 1 auto; min-width: 96px } #more-now { overflow: hidden; text-overflow: ellipsis; max-width: 180px }
+#nav svg { display: none }
+.caret { flex: none; width: 7px; height: 7px; margin: -4px 2px 0 9px; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg } [aria-expanded=true] > .caret { rotate: 225deg; margin-top: 4px }
 #nav svg path, .icon svg path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
 a:focus-visible, summary:focus-visible { outline: 2px solid var(--s1); outline-offset: -2px }
 .status { flex: none; margin-left: auto; display: flex; gap: 4px; align-items: center; font-size: 13px; color: var(--muted); white-space: nowrap }
-.icon { width: 40px; min-height: 40px; padding: 9px !important } .icon svg { width: 20px; height: 20px; display: block; margin: auto }
+#tools-open { display: flex; align-items: center; min-height: 44px; padding: 8px 12px; font-size: 15px; color: var(--muted) }
+.icon { width: 44px; min-height: 44px; padding: 11px !important } .icon svg { width: 20px; height: 20px; display: block; margin: auto }
 .icon[aria-pressed=true] { background: var(--ink); color: var(--bg) }
+
+/* the two menus (ui.js gives the position of their button) */
+.menu { position: fixed; inset: var(--top) auto auto min(var(--left), 100vw - 270px); margin: 0; width: 248px; max-height: calc(100dvh - var(--top) - 12px); overflow-y: auto; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / .18) }
+#tools { inset: var(--top) var(--right) auto auto }
+.menu a, .menu button { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-weight: 600; text-align: left; text-decoration: none; overflow-wrap: anywhere }
+.menu :is(a, button):hover { background: var(--panel) } .menu hr { margin: 6px 12px; border: 0; border-top: 1px solid var(--line) }
 
 main { max-width: 1320px; margin: 0 auto; padding: 16px 16px 64px }
 section.view { display: none }
@@ -174,7 +188,6 @@ summary { cursor: pointer }
 .sheet h3 { margin: 20px 0 8px }
 .sheet details { border-top: 1px solid var(--line); padding: 10px 0 } .sheet summary { font-weight: 600; padding: 4px 0 }
 .sheet .chips { margin: 8px 0 }
-.sheet nav { display: grid; gap: 8px } .sheet nav a, .sheet nav button { padding: 14px; border-radius: 10px; background: var(--panel); border: 0; color: var(--ink); text-decoration: none; font-weight: 600; text-align: left }
 .editor { list-style: none; margin: 6px 0 0; padding: 0 }
 .editor li { display: flex; gap: 6px; align-items: center; padding: 2px 0 }
 .editor label { flex: 1; display: flex; gap: 10px; align-items: center; min-height: 44px; font-size: 14px; color: var(--ink); font-weight: 500 }
@@ -185,14 +198,15 @@ button:disabled { opacity: .4; cursor: default }
 [data-density=compatta] .card { padding: 12px } [data-density=compatta] th, [data-density=compatta] td { padding: 3px 6px }
 [data-density=compatta] table { font-size: 13px } [data-density=compatta] .slab { padding: 14px } [data-density=compatta] .facts { gap: 8px 24px; margin: 12px 4px }
 
-@media (max-width: 1180px) { #updated { display: none } }
+@media (max-width: 1020px) { #updated { display: none } }
+@media (min-width: 761px) and (max-width: 900px) { .bar:has(#nav) .brand { display: none } }
 @media (max-width: 760px) {
   main { padding: 12px 12px calc(88px + env(safe-area-inset-bottom)) }
   .bar { padding: 4px 12px }
-  #custom { display: none }
-  #nav { position: fixed; inset: auto 0 0; z-index: 20; background: var(--bg); border-top: 1px solid var(--line); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(5, 1fr); overflow: visible }
-  #nav a, #nav .more { display: grid; justify-items: center; gap: 2px; padding: 5px 0; font-size: 12px; min-height: 48px; border: 0; background: none }
-  #nav .extra { display: none }
+  #nav { position: fixed; inset: auto 0 0; z-index: 20; background: var(--bg); border-top: 1px solid var(--line); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(5, 1fr) }
+  #nav a, #more { display: grid; justify-items: center; gap: 2px; padding: 5px 0; font-size: 12px; min-height: 48px; background: none }
+  #nav a.on, #more.on { background: none } #more-now { max-width: 100% } .wide-only, #more .caret { display: none }
+  #more { min-width: 0 } #pages { inset: auto 8px calc(66px + env(safe-area-inset-bottom)) auto; max-height: 70dvh }
   #nav svg { display: block; width: 22px; height: 22px }
   .slab { padding: 16px; border-radius: 14px } .slab .sum > :first-child { flex-basis: 100% }
   .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px }
@@ -207,6 +221,7 @@ button:disabled { opacity: .4; cursor: default }
   .sheet { width: 100vw; max-width: none; margin: auto 0 0; border-radius: 16px 16px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)) }
   .toast { bottom: calc(80px + env(safe-area-inset-bottom)); left: 12px; right: 12px }
 }
+@media (max-width: 380px) { #nav a, #more { font-size: 11px } }
 
 .th { border: 0; background: none; padding: 4px 0; min-height: 28px; font-size: 12px; color: inherit; white-space: nowrap }
 .th:hover { color: var(--ink) }
@@ -238,9 +253,9 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 /* daily limit, admin page, requests to the admin */
 #quota:not(:empty) { display: flex; align-items: center; justify-content: center; gap: 8px 16px; padding: 8px 16px; font-size: 14px; background: var(--slab); color: var(--slab-ink) }
 #quota a { color: inherit } #quota button { flex: none }
-.locked #nav, .locked .status > :not(#account), .locked .view:not(#v-admin) { display: none }
+.locked #nav, .locked .status > :not(#tools-open), .locked #tools > :not(#account, a), .locked .view:not(#v-admin) { display: none }
 .badge { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 10px; background: var(--neg); color: var(--bg); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center }
-#nav .more { position: relative } #nav .more .badge { position: absolute; top: 0; left: calc(50% + 4px); margin: 0 }
+@media (max-width: 760px) { #more { position: relative } #more .badge { position: absolute; top: 0; left: calc(50% + 4px); margin: 0 } }
 #v-admin .card { margin-bottom: 16px } #ad-email { width: min(320px, 100%) }
 #ad-manual-card.todo { border: 2px solid var(--neg) }
 .tag.alert { background: var(--neg); color: var(--bg); font-weight: 700 }
@@ -281,3 +296,14 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px } .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--line) }
 .links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px } .links button { width: auto; padding-inline: 0; font-size: 14px }
 #login-err:empty, #login-ok:empty { display: none } #login-ok:not(:empty), #ac-msg:not(.err, :empty) { background: color-mix(in srgb, var(--slab) 30%, transparent); border-radius: 8px; padding: 8px 12px }
+
+/* share (share.js) */
+#sh-mode { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 20px } #sh-mode input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--ink) }
+#sh-out { margin: 12px 0 } #dlg-share .note + .actions { margin-top: 12px } #sh-out h4 { margin: 0 0 6px } #sh-out .scroll { max-height: 40dvh; overflow: auto } #sh-out th, #sh-out td { white-space: nowrap } #sh-out td:first-child { white-space: normal; min-width: 130px }
+
+/* about and privacy page (informazioni.html) */
+.back { margin-left: auto; display: flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--ink) }
+.about { max-width: 1000px } .about h1 { font-size: 18px } .about .says { margin: 28px 0 0; max-width: 22ch; font-size: clamp(28px, 5vw, 48px); font-weight: 800; line-height: 1.08; letter-spacing: -.02em; text-wrap: balance }
+.about section { display: grid; gap: 4px 40px; padding: 24px 4px; border-bottom: 1px solid var(--line) } .about section:last-of-type { border: 0 }
+.about h2 { margin: 0; font-size: 18px; line-height: 1.3 } .about p, .about ul { margin: 0 0 12px; max-width: 68ch } .about ul { padding-left: 18px } .about li { margin-bottom: 8px } .about td { vertical-align: top } .about .scroll { margin-bottom: 16px }
+@media (min-width: 761px) { .about section { grid-template-columns: 220px minmax(0, 1fr) } }

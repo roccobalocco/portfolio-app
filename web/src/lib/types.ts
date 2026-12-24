@@ -33,7 +33,8 @@ export interface Overlap { labels: string[]; names: string[]; matrix: number[][]
 
 export interface Component { chain: string[]; weight: number; label?: string }
 export interface Owned extends Component { label: string; asset_id: number; symbol: string; class: string }
-export interface Strategy { name: string; targets: Record<string, number> }
+/** proxies: ETFs compared in place of the regions the user does not own. */
+export interface Strategy { name: string; targets: Record<string, number>; proxies?: Record<string, string[]> }
 export interface Benchmark { id: string; name: string; components: Component[] }
 
 export interface Performance {
