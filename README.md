@@ -128,6 +128,20 @@ I contatori sono in memoria: ripartono da zero quando il server si riavvia. Il l
 .venv\Scripts\python -m pytest
 ```
 
+### Modificare la pagina web
+
+Il codice è in `web/` (TypeScript, CSS, `index.html`); la cartella `static/` contiene il risultato già pronto, quindi **per usare l'app Node non serve**. Serve solo per modificarla (Node 22 o più recente):
+
+```
+npm ci --ignore-scripts
+npm run check
+npm run build
+```
+
+`check` controlla i tipi, `build` riscrive `static/dist` e `static/index.html`: non modificarli a mano e aggiungili al commit insieme ai sorgenti, altrimenti la CI si ferma. In `web/src` c'è un file per pagina in `pages/`, il codice comune in `lib/`, l'avvio in `main.ts`; accesso e account sono in `login.ts` e `account.ts`. Le pagine si scaricano la prima volta che si aprono.
+
+Con `pip install playwright` e `playwright install chromium`, pytest apre anche tutte le pagine in un browser con un titolo inventato; senza Playwright quella prova viene saltata.
+
 I messaggi dei commit seguono la convenzione di semantic-release (Conventional Commits): `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`…
 
 ## Note
