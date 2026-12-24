@@ -116,6 +116,10 @@ def test_import_keeps_big_files_in_memory(web, monkeypatch):
 
 
 def test_every_analysis_answers(web):
+    prices._hist_failed.clear()
+    with db.cache() as c:  # other tests leave symbols without prices
+        c.execute("DELETE FROM price_cache")
+        c.execute("DELETE FROM cache_meta")
     days = [f"{y}-{m:02}-{d:02}" for y in range(2014, 2027) for m in range(1, 13) for d in range(1, 28, 2)]
     web.setattr(prices, "_fetch_one", lambda s, st: ([(s, d, 100 + i % 9 + i / 40, 100 + i % 9 + i / 40) for i, d in enumerate(days)], "EUR"))
     b = Browser()

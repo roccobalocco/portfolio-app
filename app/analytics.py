@@ -1,6 +1,9 @@
 """Portfolio maths: positions, real performance (TWR), backtests, risk metrics, Monte Carlo."""
 import datetime as dt
 import math
+import re
+import threading
+from collections import OrderedDict
 
 import numpy as np
 import pandas as pd
@@ -339,14 +342,21 @@ def performance(start=None, end=None, benchmark=None):
 
 
 # ====================================================================== backtest
+# A chain = the symbol of the instrument, then its substitutes for the years before it. "+X" is a substitute written by
+# the person: only these are used when there is nothing to compare them with, as for an instrument without a symbol.
 def asset_chain(a):
-    chain = []
-    if a["price_source"] in ("yahoo", "fixed") and a["symbol"]:
-        chain.append(a["symbol"])
-    for p in (a["proxy_symbol"] or "").split(","):
-        if p.strip():
-            chain.append(p.strip())
-    return chain
+    own = [a["symbol"]] if a["price_source"] in ("yahoo", "fixed") and a["symbol"] else []
+    return own + ["+" + p.strip() for p in (a["proxy_symbol"] or "").split(",") if p.strip()]
+
+
+def nature(a):
+    """"materie", "cripto", "liquidita" or None: what has no companies and no country inside."""
+    kind = {"Materie prime": "materie", "Monetario": "liquidita", "Liquidità": "liquidita"}.get(a.get("asset_class"))
+    if kind or a.get("asset_class") in ("Obbligazionario", "Immobiliare"):
+        return kind
+    if prices.CRYPTO.fullmatch(a.get("symbol") or "") or "cripto" in (a.get("region") or "").lower():
+        return "cripto"
+    return prices.nature(a["name"], a.get("instrument") or "")
 
 
 # much older instruments on the same market, appended after the European ETFs (converted to EUR)
@@ -360,8 +370,12 @@ LONG = {
 def extend(chain):
     out = list(chain)
     for sym in out:  # grows while iterating: also follows the links of what it adds
-        out += [x for x in LONG.get(sym, []) if x not in out]
+        out += [x for x in LONG.get(sym.lstrip("+"), []) if x not in out and "+" + x not in out]
     return out
+
+
+def symbols(components):
+    return sorted({s.lstrip("+") for c in components for s in c["chain"]})
 
 
 def repaired(s, ref):
@@ -391,28 +405,70 @@ def repaired(s, ref):
     return k * (s.iloc[-1] / k.iloc[-1]), fixed
 
 
-def spliced(chain, adj, segments=None):
-    """Primary series, extended backwards with proxy returns (rescaled at the junction).
-    If `segments` is a list, appends (symbol, from, to) for every piece actually used."""
-    s = None
+LEAST, WEEKS = .75, 52  # a substitute must be this similar, measured on at least this many weeks
+_alike_lock = threading.Lock()
+_alike = OrderedDict()   # (both symbols, ends of both series) -> similarity; public prices only
+
+
+def similarity(a, b):
+    """How much b moves like a, up to 1 and rounded down to 1%: Lin's concordance of the weekly returns in euro. Like a correlation, but it also
+    falls when the size of the moves is different, as in a leveraged fund. None: not enough weeks in common.
+    The weeks with a price that `repaired` calls false are left out: they say nothing about the instrument."""
+    key = (a.name, b.name, *((x.index[i], x.iloc[i]) for x in (a, b) for i in (0, -1)))
+    with _alike_lock:
+        if key in _alike:
+            return _alike[key]
+    false = [((repaired(x, y)[0].pct_change() - x.pct_change()).abs() > 1e-9) for x, y in ((a, b), (b, a))]
+    d = pd.concat([a, b, *false], axis=1, join="inner").resample("W-FRI")
+    r = d.last().iloc[:, :2].pct_change(fill_method=None)[d.max().iloc[:, 2:].sum(axis=1) == 0].dropna().values
+    out = None
+    if len(r) >= WEEKS:
+        (x, y), (mx, my) = r.var(axis=0), r.mean(axis=0)
+        size = x + y + (mx - my) ** 2
+        out = math.floor(200 * ((r[:, 0] - mx) * (r[:, 1] - my)).mean() / size + 1e-9) / 100 if size > 0 else None
+    if not db.guest():  # which symbols a guest holds must not outlive the request
+        with _alike_lock:
+            _alike[key] = out
+            while len(_alike) > 500:
+                _alike.popitem(last=False)
+    return out
+
+
+def spliced(chain, adj, notes=None):
+    """The instrument's own prices, extended backwards with the returns of the substitutes that are similar enough to it
+    (rescaled at the junction). None if there is nothing to use. Adds to `notes`:
+    used [(symbol, from, to, similarity or None)], refused [(symbol, similarity or None)], fixed {symbol: false jumps},
+    silent: the instrument's own symbol when it came without prices."""
+    notes = {} if notes is None else notes
+    notes.update(used=[], refused=[], fixed={}, silent=None)
+    data = {}
     for sym in chain:
-        if sym not in adj.columns:
-            continue
-        q = adj[sym].dropna()
-        if q.empty:
+        q = adj[sym.lstrip("+")].dropna() if sym.lstrip("+") in adj.columns else []
+        if not len(q):
             continue
         still = int((q != q.iloc[0]).values.argmax())  # Yahoo repeats the first quote for months in some new ETFs
-        if still > 5:
-            q = q.iloc[still:]
-        others = [adj[x].dropna() for x in chain if x != sym and x in adj.columns]
-        ref = next((o for o in sorted(others, key=len, reverse=True) if len(o)), None)
+        data[sym] = q.iloc[still:] if still > 5 else q
+    own = data.get(chain[0]) if chain and chain[0][0] != "+" else None
+    if own is None and chain and chain[0][0] != "+":
+        notes["silent"] = chain[0]
+    alike = {}
+    for sym in [x for x in data if own is None or x != chain[0]]:
+        alike[sym] = similarity(own, data[sym]) if own is not None else None
+        if alike[sym] < LEAST if alike[sym] is not None else sym[0] != "+":
+            if own is None or data[sym].index[0] < own.index[0]:
+                notes["refused"].append((sym.lstrip("+"), alike[sym]))
+            del data[sym]
+    s = None
+    for sym, q in data.items():
+        name = sym.lstrip("+")
+        ref = max((o for x, o in data.items() if x != sym), key=len, default=None)
         q, fixed = repaired(q, ref)
-        if fixed and segments is not None:
-            segments.append(("fixed", sym, fixed))
-        if s is None or s.empty:
+        if fixed:
+            notes["fixed"][name] = fixed
+        if s is None:
             s = q
-            if segments is not None:
-                segments.append((sym, q.index[0], q.index[-1]))
+            if own is None:
+                notes["used"].append((name, q.index[0], q.index[-1], None))
             continue
         first = s.index[0]
         before = q[q.index < first]
@@ -420,9 +476,30 @@ def spliced(chain, adj, segments=None):
             continue
         anchor = q[q.index <= first].iloc[-1]
         s = pd.concat([before * (s.iloc[0] / anchor), s])
-        if segments is not None:
-            segments.append((sym, before.index[0], first))
+        notes["used"].append((name, before.index[0], first, alike[sym]))
     return s
+
+
+def no_history(items):
+    """The message for instruments that cannot be calculated: [(name, notes of `spliced`)]."""
+    def why(refused):
+        return "; ".join(f"{sym} " + (f"è simile solo al {x:.0%}" if x is not None else "non è confrontabile, manca un anno di prezzi in comune") for sym, x in refused)
+    names = ", ".join(f"«{n}»" + (f" ({why(x['refused'])})" if x["refused"] else "") for n, x in items)
+    silent = [x["silent"] for _, x in items if x["silent"]]
+    many = len(items) > 1
+    return ((f"Yahoo non ha dato prezzi per {', '.join(silent)}: forse basta riprovare tra qualche minuto. Adesso " if silent else "") + f"{names} non {'hanno' if many else 'ha'} né uno storico dei prezzi né un sostituto abbastanza simile (almeno {LEAST:.0%}). "
+            "Apri il titolo e scrivi uno strumento simile in «Proxy storico extra»: per la liquidità in euro, per esempio, XEON.DE.")
+
+
+def used_substitutes(notes, start):
+    """Rows for the page, the least similar first. notes: [(name of the instrument, notes of `spliced`)]"""
+    rows = {(n, sym): {"asset": n, "proxy": sym, "from": f"{max(a, start):%Y-%m-%d}", "to": f"{b:%Y-%m-%d}", "similarity": _f(x, 4)}
+            for n, x_ in notes for sym, a, b, x in x_["used"] if b > start}
+    return sorted(rows.values(), key=lambda r: -1 if r["similarity"] is None else r["similarity"])
+
+
+def refused_substitutes(notes):
+    return [{"asset": n, "proxy": sym, "similarity": _f(x, 4)} for (n, sym), x in {(n, s): x for n, x_ in notes for s, x in x_["refused"]}.items()]
 
 
 # long-history ETFs used as "closest alternative" when an asset has no proxy of its own
@@ -434,34 +511,43 @@ REGION_PROXY = {
 }
 
 
+SAME_THING = {"gold|oro": "GC=F", "silver|argento": "SI=F", "platinum|platino": "PL=F", "palladium|palladio": "PA=F",
+              "bitcoin|btc": "BTC-EUR", "ethereum": "ETH-EUR"}  # futures on metals follow the metal; on oil or wheat they do not
+
+
 def auto_proxies(a):
-    """Closest alternatives for history, appended after the asset's own symbol and proxies."""
+    """Closest alternatives for history, appended after the asset's own symbol and proxies. Nothing if none is recognised:
+    `spliced` then uses only those similar enough."""
     out = []
     sym = a.get("symbol") or ""
-    if sym.startswith("BIT:"):
+    reg = (a.get("region") or "").lower()
+    if nature(a):
+        hits = [s for words, s in SAME_THING.items() if re.search(rf"\b({words})\b", a["name"], re.I)]
+        out += hits if len(hits) == 1 else []
+    elif sym.startswith("BIT:"):
         b = prices.bond_info(sym[4:])
         if b:
             alt = prices.closest_regular_btp(b["maturity"], exclude={sym[4:]})
             if alt:
                 out.append("BIT:" + alt["isin"])
-        out.append("IITB.MI")
+        if sym.startswith("BIT:IT000"):
+            out.append("IITB.MI")
     elif a.get("asset_class") == "Obbligazionario":
-        out.append("IITB.MI" if "ital" in (a.get("region") or "").lower() else "XGLE.DE")
+        out += ["IITB.MI"] if "ital" in reg else ["XGLE.DE"] if re.search("govern|obbligaz", reg) else []
     else:
-        reg = (a.get("region") or "").lower()
         # most specific match first ("pacifico ex giappone" must not match "giappone")
         hits = [k for k in REGION_PROXY if k in reg and not (k == "giappone" and "ex giappone" in reg)]
         for k in sorted(hits, key=len, reverse=True)[:1]:
             out.append(REGION_PROXY[k])
-        if not hits:
-            out.append("EIMI.MI" if a.get("area") == "Emergenti" else "IWDA.AS")
+        if not hits and a.get("area") == "Emergenti":
+            out.append("EIMI.MI")
     return out
 
 
 def full_chain(a):
     ch = asset_chain(a)
     for p in auto_proxies(a):
-        if p not in ch:
+        if p not in ch and "+" + p not in ch:
             ch.append(p)
     return ch
 
@@ -647,49 +733,44 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
     for p in portfolios:
         for c in p["components"]:
             c["chain"] = extend(c["chain"])
-    syms = sorted({s for p in portfolios for c in p["components"] for s in c["chain"]})
-    if not syms:
-        return {"error": "Nessun simbolo"}
+    syms = symbols([c for p in portfolios for c in p["components"]])
     adj = prices.closes(syms, adjusted=True)
     warnings, repairs = [], {}
-    built, begins, done = [], [], {}  # done: chain -> (series, segments), the same in several portfolios
+    blocked = {}  # reason -> portfolios
+    built, begins, done = [], [], {}  # done: chain -> (series, notes), the same in several portfolios
     for p in portfolios:
-        series, weights = {}, []
+        series, weights, lost, starts, p["_notes"] = {}, [], [], [], []
         for i, c in enumerate(p["components"]):
             if not c.get("weight"):
                 continue
             k = tuple(c["chain"])
             if k not in done:
-                segs = []
-                done[k] = spliced(c["chain"], adj, segs), segs
-            s, segs = done[k]
-            for _, sym, n in [x for x in segs if x[0] == "fixed"]:
-                repairs[sym] = n
-            segs = [x for x in segs if x[0] != "fixed"]
-            if len(segs) > 1 and not p.get("is_benchmark"):
-                c["_segments"] = segs
-            if s is None or s.empty:
-                warnings.append(f"{p['name']}: nessuno storico per {c.get('label') or c['chain']} (escluso)")
+                notes = {}
+                done[k] = spliced(c["chain"], adj, notes), notes
+            s, notes = done[k]
+            name = c.get("label") or (c["chain"] or ["?"])[0].lstrip("+")
+            p["_notes"].append((name, notes))
+            if s is None:
+                lost.append((name, notes))
                 continue
+            repairs.update(notes["fixed"])
             key = f"c{i}"
             series[key] = s
             weights.append((key, float(c["weight"])))
-            begins.append((s.first_valid_index(), c.get("label") or c["chain"][0]))
-        if not series:
-            continue
-        built.append((p, series, weights))
-    if not built:
-        return {"error": "Nessuno storico disponibile", "warnings": warnings}
+            starts.append((s.index[0], name))
+        if lost:  # without one piece the numbers would be those of another portfolio
+            blocked.setdefault(no_history(lost), []).append(p["name"])
+        elif series:
+            built.append((p, series, weights))
+            begins += starts
+    warnings += [f"Analisi non possibile per {', '.join(names)}. {why}" for why, names in blocked.items()]
+    if not built or all(p.get("is_benchmark") for p, _, _ in built) and warnings:
+        return {"error": " ".join(warnings) or "Nessuno storico disponibile"}
     limit = max(begins, key=lambda x: x[0])
     common = max(s.first_valid_index() for _, ser, _ in built for s in ser.values())
-    proxies_used = []
-    for p, _, _ in built:
-        for c in p["components"]:
-            for sym, a_, b_ in (c.get("_segments") or [])[1:]:
-                if b_ > common:
-                    proxies_used.append({"portfolio": p["name"], "asset": c.get("label") or c["chain"][0],
-                                         "proxy": sym, "from": max(a_, common).strftime("%Y-%m-%d"),
-                                         "to": b_.strftime("%Y-%m-%d")})
+    notes = [x for p, _, _ in built if not p.get("is_benchmark") for x in p["_notes"]]
+    history = {"proxies": used_substitutes(notes, common), "refused": refused_substitutes(notes),
+               "limit": {"date": limit[0].strftime("%Y-%m-%d"), "label": limit[1]}}
     st = max(pd.Timestamp(start), common) if start else common
     if start and pd.Timestamp(start) < common:
         warnings.append(f"Storico comune disponibile solo dal {common.strftime('%d/%m/%Y')}")
@@ -716,7 +797,7 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
     for _, s in results[1:]:
         allidx = allidx.union(s.index)
     if only_series:
-        return {"start": allidx[0].strftime("%Y-%m-%d"), "series": results[0][1].reindex(allidx).ffill().bfill().round(6)}
+        return {"start": allidx[0].strftime("%Y-%m-%d"), "series": results[0][1].reindex(allidx).ffill().bfill().round(6), "history": history}
     # beta / correlation of every series vs the first benchmark (or vs the reference if alone)
     ref_k = next((k for k, (p, _) in enumerate(results) if p.get("is_benchmark")), None)
     ref = results[ref_k][1].reindex(allidx).ffill() if ref_k is not None else None
@@ -758,22 +839,25 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
         })
     days = {} if raw else {"dates": _days(allidx[k_]), "rolling_dates": _days(allidx[::5]) if rolls else []}
     return {**days, "start": allidx[0].strftime("%Y-%m-%d"), "end": allidx[-1].strftime("%Y-%m-%d"),
-            "rebalance": rebalance, "results": out, "warnings": warnings, "proxies": proxies_used,
-            "repairs": repairs, "limit": {"date": limit[0].strftime("%Y-%m-%d"), "label": limit[1]}}
+            "rebalance": rebalance, "results": out, "warnings": warnings, "repairs": repairs, **history}
 
 
 def correlation(components, start=None):
     for c in components:
         c["chain"] = extend(c["chain"])
-    syms = sorted({s for c in components for s in c["chain"]})
     if start is None:
         start = "2015-01-01"
-    adj = prices.closes(syms, adjusted=True)
-    cols = {}
+    adj = prices.closes(symbols(components), adjusted=True)
+    cols, lost = {}, []
     for c in components:
-        s = spliced(c["chain"], adj)
-        if s is not None and not s.empty:
+        notes = {}
+        s = spliced(c["chain"], adj, notes)
+        if s is None:
+            lost.append((c["label"], notes))
+        else:
             cols[c["label"]] = s
+    if lost:  # the shares of risk are of the whole portfolio
+        return {"labels": [], "matrix": [], "months": 0, "error": f"Calcolo non possibile. {no_history(lost)}"}
     df = pd.DataFrame(cols).sort_index().ffill()
     if start:
         df = df[df.index >= pd.Timestamp(start)]
@@ -840,5 +924,5 @@ def montecarlo(components, years=10, initial=None, monthly=0.0, n=5000, method="
         "prob_double": _f((final >= 2 * invested[-1]).mean()),
         "worst_path_dd": _f(np.median(np.min(path / np.maximum.accumulate(path, axis=1) - 1, axis=1))),
         "histogram": {"counts": hist[0].tolist(), "edges": [_f(x, 2) for x in hist[1]]},
-        "inflation": inflation,
+        "inflation": inflation, **bt["history"],
     }

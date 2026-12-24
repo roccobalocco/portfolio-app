@@ -176,12 +176,15 @@ def test_warnings_for_proxies_twins_and_short_history(market):
     df["TWIN"] = df["S2"] * 2
     df["NEW"] = df["S1"].where(df.index >= df.index[500])
     market(df)
-    comps = [{"chain": c, "label": c[0], "weight": 1} for c in (["S0"], ["S2"], ["TWIN"], ["NEW", "S1"], ["NONE"])]
+    comps = [{"chain": c, "label": c[0], "weight": c != ["NONE"]} for c in (["S0"], ["S2"], ["TWIN"], ["NEW", "S1"], ["NONE"])]
     r = F.frontier(comps, n=30, start="1990-01-01")
     text = " ".join(r["warnings"])
     assert [p["proxy"] for p in r["proxies"]] == ["S1"] and r["history"]["months"] < 120
     for part in ("Storico breve", "S2 e TWIN", "simili per: NEW", "Nessuno storico per NONE", "solo dal"):
         assert part in text
+    comps[-1]["weight"] = 1
+    with pytest.raises(ValueError, match="«NONE»"):  # an instrument held is never left out
+        F.frontier(comps, n=0)
 
 
 @pytest.mark.parametrize("kw, text", [
