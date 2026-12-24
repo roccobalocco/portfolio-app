@@ -6,8 +6,14 @@
 <title>Portafoglio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css">
-<script src="/static/ui.js"></script>
+<link rel="stylesheet" href="/static/dist/style-3HDB7L3V.css">
+<script src="/static/dist/head-CCE7LXZD.js"></script>
+<link rel="modulepreload" href="/static/dist/chunk-IDWRC6W6.js">
+<link rel="modulepreload" href="/static/dist/chunk-TE2IH36F.js">
+<link rel="modulepreload" href="/static/dist/chunk-M5UTOSAO.js">
+<link rel="modulepreload" href="/static/dist/chunk-SJW7ADSR.js">
+<link rel="modulepreload" href="/static/dist/chunk-GYPV4KO2.js">
+<script type="module" src="/static/dist/main-4ENMCZQ2.js"></script>
 </head>
 <body class="signed-out">
 <div id="login" class="login" hidden>
@@ -174,8 +180,8 @@
         <option value="B">a soglia (solo se i pesi si spostano)</option>
       </select>
     </label>
-    <label class="band">Soglia, punti %<input type="number" id="b-band" value="5" min="0" step="0.5" data-keep></label>
-    <label class="band">Soglia, % del peso<input type="number" id="b-bandr" value="25" min="0" step="5" data-keep></label>
+    <label class="band" hidden>Soglia, punti %<input type="number" id="b-band" value="5" min="0" step="0.5" data-keep></label>
+    <label class="band" hidden>Soglia, % del peso<input type="number" id="b-bandr" value="25" min="0" step="5" data-keep></label>
     <label>Benchmark personalizzato<input id="b-custom" list="bench-list" placeholder="es. VWCE.DE" data-keep></label>
     <button id="b-go" class="primary">Calcola</button>
   </div>
@@ -188,7 +194,7 @@
     </div>
     <p class="note">Con l'inflazione il grafico della crescita e il prelievo sostenibile sono in euro del primo giorno. Le altre metriche restano nominali.</p>
   </details>
-  <datalist id="bench-list"></datalist>
+  <datalist id="bench-list"><option value="IWDA.AS"><option value="VWCE.DE"><option value="EIMI.MI"><option value="CSSPX.MI"><option value="XGLE.DE"><option value="IITB.MI"></datalist>
   <div class="checks" id="b-strats" style="margin-bottom:6px"></div>
   <div class="checks" id="b-benchs" style="margin-bottom:12px"></div>
   <div id="b-warn"></div>
@@ -449,10 +455,5 @@
 </dialog>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="/static/admin.js"></script>
-<script src="/static/help.js"></script>
-<script src="/static/glossary.js"></script>
-<script src="/static/frontier.js"></script>
-<script src="/static/app.js"></script>
 </body>
 </html>

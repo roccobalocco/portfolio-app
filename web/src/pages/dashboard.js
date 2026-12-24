@@ -1,0 +1,83 @@
+// "Riepilogo"
+import {$, facts} from '../lib/dom';
+import {amt, esc, eur, eurS, num, pct, sgn} from '../lib/format';
+import {api} from '../lib/api';
+import {narrow} from '../lib/plot';
+import {S} from '../lib/state';
+import {mark} from '../lib/terms';
+import {C} from '../lib/theme';
+import * as UI from '../ui';
+import {renderRibbon} from './ribbon';
+import {invest, refreshStrategy, useStrategy} from './strategy';
+let sortKey = 'value', sortDir = -1;
+export async function loadPortfolio(force = false) {
+  try {
+    S.pf = force ? await api('/api/refresh', {method: 'POST'}) : await api('/api/portfolio');
+    renderDashboard();
+    $('updated').textContent = 'Aggiornato ' + new Date().toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'});
+  } catch (e) { $('updated').textContent = 'Errore: ' + e.message; return e }
+}
+export function renderDashboard() {
+  const t = S.pf.totals;
+  $('h-value').textContent = eur(t.value);
+  $('h-pnl').textContent = `${eurS(t.pnl)} (${pct(t.pnl_pct)})`;
+  $('h-day').textContent = `${eurS(t.day_change)} (${pct(t.day_change_pct)})`;
+  const k = {
+    cost: ['Valore di carico', eur(t.cost)], net: ['Netto se vendi oggi', eur(t.net), '', 'stima, dopo le imposte'],
+    tax: ['Imposte stimate', eur(t.tax), '', 'le perdite non le riducono'],
+    ter: ['Costo annuo degli ETF', eur(t.ter_cost), '', t.ter_missing ? `TER da inserire in ${t.ter_missing} titoli` : 'già dentro i prezzi'],
+    stamp: ['Bollo annuo stimato', eur(t.stamp), '', '0,2% del valore'],
+    accrued: ['Rateo maturato', eur(t.accrued), '', 'escluso dal valore'], gross: ['Valore con rateo', eur(t.value + t.accrued)],
+    realized: ['Plusvalenze realizzate', eurS(t.realized), sgn(t.realized)], income: ['Dividendi e cedole incassati', eur(t.income), '', S.due.items.length ? `${S.due.items.length} da confermare` : ''],
+    n: ['Posizioni aperte', t.n_positions]};
+  facts('kpis', UI.keys('kpis').map(x => k[x]));
+  renderRibbon();
+  renderPosTable();
+  const bars = (id, arr) => {
+    $(id).innerHTML = arr.map((a, i) => `<div class="r"><span title="${esc(a.label)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.label)}</span>
+      <div class="t" title="${esc(eur(a.value))}"><div class="f" style="width:${(a.weight * 100).toFixed(2)}%;background:${C.s[0]}"></div></div>
+      <span class="num">${pct(a.weight, 1, false)}</span></div>`).join('');
+  };
+  refreshStrategy();
+  bars('al-area', S.pf.allocation.area);
+  bars('al-region', S.pf.allocation.region);
+  bars('al-class', S.pf.allocation.asset_class);
+  bars('al-instr', S.pf.allocation.instrument);
+}
+const px = r => r.price_mult === 0.01 ? 2 : r.last < 20 ? 3 : 2;
+const POS_COLS = { // key: label, cell, total
+  name: ['Titolo', r => `<b title="${esc(r.name)}">${esc(r.name)}</b><small>${esc(r.price_source === 'fixed' ? 'prezzo fisso' : r.symbol ? r.symbol.replace('BIT:', 'Borsa Italiana ') : 'prezzo manuale')}</small>`, () => '<b>Totale</b>'],
+  value: ['Valore €', r => `<b>${amt(r.value)}</b>`, t => `<b>${amt(t.value)}</b>`],
+  pnl_pct: ['Var %', r => pct(r.pnl_pct), t => pct(t.pnl_pct), 1], pnl: ['Var €', r => eurS(r.pnl), t => eurS(t.pnl), 1],
+  day_change_pct: ['Oggi', r => pct(r.day_change_pct), t => pct(t.day_change_pct), 1],
+  weight: ['Peso', (r, max) => `<div style="display:flex;gap:6px;align-items:center;justify-content:flex-end">${pct(r.weight, 1, false)}<div class="wbar" style="width:${(r.weight / max * 40).toFixed(1)}px"></div></div>`, () => '100%'],
+  qty: ['Quantità', r => amt(r.qty, r.qty % 1 ? 3 : 0)], avg_price: ['P.zo medio', r => num(r.avg_price, px(r) + 1)], last: ['Prezzo', r => num(r.last, px(r))],
+  cost: ['Carico €', r => amt(r.cost), t => amt(t.cost)], accrued: ['Rateo €', r => r.accrued ? amt(r.accrued, 2) : '', t => amt(t.accrued, 2)],
+  tax: ['Imposte stimate €', r => amt(r.tax), t => amt(t.tax)], net: ['Netto stimato €', r => amt(r.net), t => amt(t.net)],
+  ter: ['TER %', r => num(r.ter)], ter_cost: ['Costo annuo €', r => amt(r.ter_cost, 2), t => amt(t.ter_cost, 2)],
+  region: ['Regione', r => esc(r.region)], isin: ['ISIN', r => esc(r.isin)]};
+function renderPosTable() {
+  const rows = S.pf.positions.filter(p => p.qty > 0).sort((a, b) => {
+    const x = a[sortKey], y = b[sortKey];
+    return typeof x === 'string' ? sortDir * x.localeCompare(y) : sortDir * ((x ?? -1e18) - (y ?? -1e18));
+  });
+  const max = Math.max(...rows.map(r => r.weight), 0.0001), cols = UI.keys('cols-pos'), left = {name: 'name', region: '', isin: ''};
+  const td = (k, r, html) => `<td class="${left[k] ?? 'num'} ${POS_COLS[k][3] ? sgn(r[k]) : ''}">${html}</td>`;
+  $('pos-table').innerHTML = `<thead><tr>${cols.map(k => `<th class="${k in left ? '' : 'num'}" aria-sort="${sortKey === k ? sortDir > 0 ? 'ascending' : 'descending' : 'none'}"><button class="th" data-k="${k}">${POS_COLS[k][0]}${sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`).join('')}</tr></thead>
+    <tbody>${rows.map(r => `<tr>${cols.map(k => td(k, r, POS_COLS[k][1](r, max))).join('')}</tr>`).join('')}</tbody>
+    <tfoot><tr>${cols.map(k => td(k, S.pf.totals, POS_COLS[k][2]?.(S.pf.totals) ?? '')).join('')}</tr></tfoot>`; mark($('pos-table'));
+  $('pos-table').querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+    const k = b.dataset.k; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = k in left ? 1 : -1 }
+    UI.p.ctl.sort = [sortKey, sortDir]; UI.save(); renderPosTable(); $('pos-table').querySelector(`[data-k="${k}"]`).focus();
+  });
+}
+
+
+export function init() {
+  if (UI.p.ctl.sort) [sortKey, sortDir] = UI.p.ctl.sort;
+  useStrategy(0);
+  UI.list('cols-pos', 'dashboard', 'Colonne delle posizioni', Object.entries(POS_COLS).map(([k, c]) => [k, c[0], narrow() ? ['name', 'value', 'pnl_pct'].includes(k) : !['tax', 'net', 'ter', 'ter_cost', 'region', 'isin'].includes(k)]), () => S.pf && renderPosTable(),
+    {locked: ['name'], presets: {Essenziale: ['name', 'value', 'pnl_pct'], Completo: ['name', 'value', 'pnl_pct', 'pnl', 'day_change_pct', 'weight', 'qty', 'avg_price', 'last', 'cost', 'accrued'], 'Tasse e costi': ['name', 'value', 'pnl', 'tax', 'net', 'ter', 'ter_cost']}});
+  UI.list('kpis', 'dashboard', 'Indicatori', [['cost', 'Valore di carico'], ['net', 'Netto se vendi oggi'], ['tax', 'Imposte stimate'], ['ter', 'Costo annuo degli ETF'], ['income', 'Dividendi e cedole incassati'], ['accrued', 'Rateo maturato', false], ['gross', 'Valore con rateo', false], ['realized', 'Plusvalenze realizzate', false], ['stamp', 'Bollo annuo stimato', false], ['n', 'Posizioni aperte', false]], () => S.pf && renderDashboard());
+  $('inv-form').onsubmit = invest;
+}

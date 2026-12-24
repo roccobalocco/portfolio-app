@@ -88,6 +88,8 @@ async def guard(request: Request, call_next):
         resp.headers["Strict-Transport-Security"] = "max-age=31536000"
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
+    elif path.startswith("/static/dist/") and resp.status_code in (200, 304):  # the name changes with the content
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     else:
         resp.headers["Cache-Control"] = "no-cache"
     return resp

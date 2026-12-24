@@ -1,0 +1,112 @@
+// Start and navigation. The code of a page arrives the first time it is opened.
+import {api, ApiError, auth} from './lib/api';
+import {$, busy, message, toast} from './lib/dom';
+import {esc} from './lib/format';
+import {app, atLimit, LAB_KEY, S, VIEWS} from './lib/state';
+import {loadTerms, mark} from './lib/terms';
+import {readColors} from './lib/theme';
+import type {Benchmark, Page, Settings} from './lib/types';
+import {initDialog, openDialog, toggleHide} from './dialog';
+import {start} from './login';
+import * as dashboard from './pages/dashboard';
+import {loadIncome} from './pages/income';
+import * as UI from './ui';
+
+// ---- pages
+interface PageCode { init(): void; load(): Promise<unknown> }
+const PAGES: Record<string, () => Promise<PageCode>> = {
+  esposizione: () => import('./pages/exposure'), andamento: () => import('./pages/performance'), analisi: () => import('./pages/backtest'),
+  simulazioni: () => import('./pages/simulations'), movimenti: () => import('./pages/movements'),
+};
+const code: Record<string, PageCode> = {};
+async function fetchCode<T>(v: string, get: () => Promise<T>): Promise<T | null> {
+  const box = $('v-' + v); busy(box, true);
+  try { const m = await get(); box.querySelector('.stale')?.remove(); return m }
+  catch { // after an update the old files are gone from the server
+    if (!box.querySelector('.stale')) {
+      box.insertAdjacentHTML('afterbegin', '<div class="warn stale">Questa pagina non si è scaricata: l\'app è stata aggiornata oppure manca la connessione. <button type="button">Ricarica</button></div>');
+      box.querySelector<HTMLElement>('.stale button')!.onclick = () => location.reload();
+    }
+    S.loaded[v] = false; return null;
+  } finally { busy(box, false) }
+}
+async function open(v: string) {
+  if (v === 'dashboard') return loadIncome();
+  if (v === 'admin') return; // its own module loads it, see login.ts
+  if (S.pages[v]) return (await fetchCode(v, () => import('./pages/personal')))?.load(v);
+  if (!code[v]) { const m = await fetchCode(v, PAGES[v]!); if (!m) return; if (!code[v]) { code[v] = m; m.init() } }
+  return code[v]!.load();
+}
+function route() {
+  const hash = location.hash.slice(1), v = VIEWS.includes(hash) ? hash : UI.p.start;
+  VIEWS.forEach(x => $('v-' + x).classList.toggle('on', x === v));
+  document.querySelectorAll<HTMLAnchorElement>('#nav a').forEach(a => { const on = a.hash === '#' + v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current') });
+  const tab = document.querySelector<HTMLElement>('#nav a.on'); if (tab) $('nav').scrollLeft = tab.offsetLeft - $('nav').offsetLeft - 40; // the bar scrolls on tablets
+  $('more').classList.toggle('on', !!document.querySelector('#nav a.extra.on')); more().close(); S.view = v;
+  if (!S.loaded[v]) { S.loaded[v] = true; open(v).catch(e => { S.loaded[v] = false; toast('Errore: ' + message(e)) }) }
+  setTimeout(() => UI.fit($('v-' + v)), 30);
+}
+const more = () => $<HTMLDialogElement>('dlg-more');
+const forgetPages = () => Object.keys(S.loaded).forEach(k => S.loaded[k] = false);
+app.resume = () => { forgetPages(); dashboard.loadPortfolio().then(route) };
+app.changed = async () => {
+  await dashboard.loadPortfolio();
+  const here = S.view === 'movimenti'; if (here) await open('movimenti');
+  forgetPages(); if (here) S.loaded.movimenti = true;
+  S.comps = []; try { localStorage.removeItem(LAB_KEY) } catch {}
+};
+function addPages(list: Page[], titles: Record<string, string>) {
+  list.filter(p => /^[a-z]+$/.test(p.id) && !VIEWS.includes(p.id)).forEach(p => {
+    S.pages[p.id] = p; VIEWS.push(p.id); titles[p.id] = p.title;
+    const link = (cls: string) => { const a = document.createElement('a'); a.href = '#' + p.id; a.className = cls; a.textContent = p.title; return a };
+    $('more').before(link('extra')); $('more-custom').before(link(''));
+    document.querySelector('[data-pref="start"]')?.append(new Option(p.title, p.id));
+    $('v-movimenti').insertAdjacentHTML('afterend', `<section class="view" id="v-${p.id}"><h2>${esc(p.heading || p.title)}</h2><div class="cards">${p.cards.map((c, i) =>
+      `<article class="card" data-card="${esc(c.id)}" data-title="${esc(c.title)}" ${c.wide ? 'data-wide' : ''} ${c.more ? 'data-extra' : ''} ${c.exp ? 'data-exp="Stima o dato poco sicuro"' : ''}><h3>${esc(c.title)}</h3><div id="pg-${p.id}-${i}"></div></article>`).join('')}</div></section>`);
+  });
+}
+
+// ---- start
+async function boot() {
+  document.body.classList.remove('signed-out');
+  if (S.started) return; S.started = true;
+  readColors();
+  const terms = loadTerms();
+  const cfg = await api<Settings>('/api/settings').catch((e): Partial<Settings> => { if (auth.token || (e instanceof ApiError && e.status === 429)) throw e; return {} }); // without them the saved strategies would look empty and could be overwritten
+  S.opening = cfg.opening_date ?? null; S.strats = cfg.strategies || [];
+  const titles: Record<string, string> = {dashboard: 'Riepilogo', esposizione: 'Esposizione', andamento: 'Andamento', analisi: 'Analisi', simulazioni: 'Simulazioni', movimenti: 'Movimenti', admin: 'Admin'};
+  addPages(cfg.pages || [], titles);
+  await terms;
+  UI.foldNotes(document); UI.initCards(); UI.initCaps(); mark(document.body);
+  dashboard.init(); UI.initKeep();
+  // colours, decimals or hidden amounts changed: draw again what is on screen, the other pages when they open
+  const pressed = () => $('hide').setAttribute('aria-pressed', String(UI.p.hide));
+  const redraw = () => { readColors(); pressed(); if (!S.pf) return; dashboard.renderDashboard(); forgetPages(); route() };
+  initDialog(redraw); pressed();
+  const customize = () => openDialog(S.view, titles[S.view] ?? '');
+  $('custom').onclick = customize;
+  $('more').onclick = () => more().showModal();
+  $('more-custom').onclick = () => { more().close(); customize() };
+  document.querySelectorAll<HTMLElement>('#dlg-more a').forEach(a => a.onclick = () => more().close());
+  document.querySelectorAll<HTMLDialogElement>('.sheet').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close() }));
+  $('hide').onclick = toggleHide;
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
+  $('inc-months').addEventListener('change', loadIncome);
+  S.bench = await api<Benchmark[]>('/api/benchmarks').catch(() => []);
+  if (!location.hash) history.replaceState(null, '', '#' + UI.p.start);
+  window.addEventListener('hashchange', route);
+  await dashboard.loadPortfolio();
+  route();
+  const minutes = auth.token ? 15 : 1; // online every refresh uses up the daily limit, and the company list is the heaviest answer
+  if (auth.token) document.querySelector('[data-pref=auto]')!.nextSibling!.textContent = ' Aggiorna i prezzi ogni 15 minuti';
+  setInterval(() => { if (UI.p.auto && !document.hidden && !atLimit()) { dashboard.loadPortfolio(); if (location.hash === '#esposizione') open('esposizione') } }, minutes * 60000);
+  const refresh = $<HTMLButtonElement>('refresh');
+  refresh.onclick = async () => {
+    refresh.disabled = true; $('updated').textContent = 'Aggiornamento…';
+    const e = await dashboard.loadPortfolio(true); refresh.disabled = false; toast(e ? 'Errore: ' + message(e) : 'Prezzi aggiornati');
+  };
+}
+start(boot).catch(e => {
+  document.body.classList.add('signed-out'); $('login').hidden = false; $('login-go').textContent = 'Riprova'; $('login-go').onclick = () => location.reload();
+  $('login-err').textContent = 'Avvio non riuscito: ' + message(e);
+});

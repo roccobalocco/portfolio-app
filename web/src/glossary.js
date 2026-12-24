@@ -1,0 +1,60 @@
+// Technical terms explained: a dotted word (or a "?") opens a short text with a link; "Glossario" lists them all.
+import {$} from './lib/dom';
+import {esc} from './lib/format';
+import {E, TERMS, W} from './glossary-terms';
+const KEY = new Map(Object.entries(TERMS).flatMap(([k, t]) => t[2].split('|').filter(Boolean).map(w => [w, k])));
+const RE = new RegExp(`(?<![\\p{L}\\d])(${[...KEY.keys()].sort((a, b) => b.length - a.length).map(w => w.replace(/[.()]/g, '\\$&')).join('|')})(?![\\p{L}\\d])`, 'iu');
+
+// ---- words that open the explanation. Call mark after drawing: it adds only what is missing, once for each box
+const IN = 'h2, h3, h4, p, li, dt, dd small, label, th, #b-metrics td:first-child, #lab-metrics td:first-child';
+const OUT = 'a, button, select, textarea, summary, .name, .tag, .tick, .checks, .drop, .plot, .due, .adm, #ribbon, #imp-out, #fr-notes li, #b-warn p, #dlg-gloss, #dlg-term, #dlg-custom', BOX = 'details, .card, .facts, dialog, .view';
+function link(k, text) { // a link and not a button: inside a label a button would take the place of the field
+  const a = document.createElement('a'); a.href = '#'; a.dataset.g = k; a.className = text ? 'term' : 'term q'; a.textContent = text || '?';
+  a.setAttribute('role', 'button'); a.setAttribute('aria-haspopup', 'dialog'); if (!text) a.setAttribute('aria-label', 'Che cos\'è: ' + TERMS[k][0]);
+  return a;
+}
+export function mark(root) {
+  // sort buttons and check boxes keep their own click: a "?" next to them
+  root.querySelectorAll('button.th, .tick').forEach(b => { const m = RE.exec(b.textContent); if (m && !b.nextElementSibling?.matches('.q')) b.after(link(KEY.get(m[0].toLowerCase()))) });
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = [];
+  while (w.nextNode()) { const n = w.currentNode, p = n.parentElement; if (RE.test(n.data) && p.closest(IN) && !p.closest(OUT)) found.push(n) }
+  found.forEach(n => {
+    const box = n.parentElement.closest(BOX);
+    if (n.parentElement.matches('label')) { const s = document.createElement('span'); n.replaceWith(s); s.append(n) } // labels are grids: keep the text on one line
+    for (let m; (m = RE.exec(n.data));) {
+      const k = KEY.get(m[0].toLowerCase()), word = n.splitText(m.index); n = word.splitText(m[0].length);
+      if (![...(box || document).querySelectorAll(`[data-g="${k}"]`)].some(a => a.closest(BOX) === box)) word.replaceWith(link(k, word.data));
+    }
+  });
+}
+
+// ---- explanation next to the word (at the bottom on phones), and the whole list
+const site = u => u.startsWith(E) ? 'Wikipedia, in inglese' : u.startsWith(W) ? 'Wikipedia' : u.includes('borsaitaliana') ? 'Borsa Italiana' : 'Omni Calculator';
+const body = ([, full, , text, ex, url]) => `${full ? `<p class="muted small">${esc(full)}</p>` : ''}<p>${esc(text)}</p>${ex ? `<p><b>Esempio:</b> ${esc(ex)}</p>` : ''}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Approfondisci (${site(url)})<span class="sr">, si apre in una nuova scheda</span></a></p>` : ''}`;
+let from = null;
+function show(a) {
+  const d = $('dlg-term'), r = a.getBoundingClientRect(), k = a.dataset.g; from = a;
+  $('gl-name').textContent = TERMS[k][0]; $('gl-text').innerHTML = body(TERMS[k]); d.style.cssText = ''; d.showModal();
+  if (innerWidth <= 760) return;
+  const under = r.bottom + 6, fits = under + d.offsetHeight < innerHeight - 8;
+  d.style.left = Math.max(8, Math.min(r.left, innerWidth - d.offsetWidth - 16)) + 'px'; d.style.top = (fits ? under : Math.max(8, r.top - d.offsetHeight - 6)) + 'px';
+}
+function filter() {
+  const q = $('gl-find').value.trim().toLowerCase(), all = [...$('gl-list').children]; let n = 0;
+  all.forEach(d => { d.hidden = !d.textContent.toLowerCase().includes(q); n += !d.hidden });
+  all.forEach(d => d.open = !!q && !d.hidden && n <= 3);
+  $('gl-count').textContent = n === 1 ? '1 termine' : n ? n + ' termini' : 'Nessun termine trovato';
+}
+function all() {
+  if (!$('gl-list').children.length) $('gl-list').innerHTML = Object.values(TERMS).sort((a, b) => a[0].localeCompare(b[0], 'it', {numeric: true})).map(t => `<details><summary>${esc(t[0])}</summary>${body(t)}</details>`).join('');
+  $('gl-find').value = ''; filter(); $('dlg-gloss').showModal();
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-g]'), g = e.target.closest('[data-gloss]');
+  if (a) { e.preventDefault(); show(a) }
+  if (g) { g.closest('dialog')?.close(); all() }
+});
+document.addEventListener('keydown', e => { if (e.key === ' ' && e.target.matches?.('[data-g]')) { e.preventDefault(); show(e.target) } });
+$('gl-find').oninput = filter; $('gl-close').onclick = () => $('dlg-gloss').close(); $('gl-ok').onclick = () => $('dlg-term').close();
+// prices refresh every minute and draw the words again: the focus goes back to the new one
+$('dlg-term').addEventListener('close', () => { if (from && !from.isConnected) document.querySelector(`.view.on [data-g="${from.dataset.g}"]`)?.focus() });

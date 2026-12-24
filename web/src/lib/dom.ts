@@ -1,0 +1,21 @@
+import {esc} from './format';
+import {mark} from './terms';
+/** Element of index.html. The type is the caller's claim: ids are checked by the smoke test. */
+export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+export const input = (id: string) => $<HTMLInputElement>(id);
+export const select = (id: string) => $<HTMLSelectElement>(id);
+export const message = (e: unknown) => e instanceof Error ? e.message : String(e);
+let hide = 0;
+export function toast(msg: string) {
+  const t = $('toast'); (document.querySelector('dialog[open]') || document.body).append(t);
+  t.textContent = msg; t.classList.add('show'); clearTimeout(hide); hide = window.setTimeout(() => t.classList.remove('show'), 2600);
+}
+export function busy(el: Element | null, on: boolean) { el?.classList.toggle('loading', on) }
+export type Fact = [label: string, value: string | number, cls?: string, small?: string];
+export const facts = (id: string, list: Fact[]) => { $(id).innerHTML = list.map(([l, v, c, s]) => `<div><dt>${esc(l)}</dt><dd class="${c || ''}">${esc(v)}${s ? `<small>${esc(s)}</small>` : ''}</dd></div>`).join(''); mark($(id)) };
+// two-step confirm on the button itself (confirm() is not used)
+export function confirmBtn(b: HTMLElement, fn: () => unknown) {
+  if (b.dataset.armed) { Promise.resolve(fn()).catch(e => toast('Errore: ' + message(e))); return }
+  const old = b.textContent; b.dataset.armed = '1'; b.textContent = 'Conferma?';
+  setTimeout(() => { delete b.dataset.armed; b.textContent = old }, 3000);
+}

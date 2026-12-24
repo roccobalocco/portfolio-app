@@ -1,0 +1,94 @@
+// "Simulazioni": laboratory of weights and Monte Carlo
+import {api} from '../lib/api';
+import {$, busy, facts, input, message, select} from '../lib/dom';
+import {esc, eur, fmtDate, localISO, num, pct, type Num} from '../lib/format';
+import {plot, type Trace} from '../lib/plot';
+import {loadComponents, riskFree} from '../lib/portfolios';
+import {LAB_KEY, S} from '../lib/state';
+import {mark} from '../lib/terms';
+import {C, colorFor, series} from '../lib/theme';
+import type {Backtest, Component, Failed, LabRow, Metric, MonteCarlo} from '../lib/types';
+import * as frontier from './frontier';
+let lab: LabRow[] = [];
+const save = () => { try { localStorage.setItem(LAB_KEY, JSON.stringify(lab)) } catch {} };
+const reset = () => { lab = S.comps.map(c => { const w = Number((c.weight * 100).toFixed(2)); return {label: c.label, chain: c.chain, w, cur: w} }); save() };
+export function init() {
+  $('lab-go').onclick = runLab;
+  $('lab-reset').onclick = () => { reset(); render(); runLab() };
+  $('lab-norm').onclick = () => { const s = total(); if (s > 0) lab.forEach(r => r.w = Number(((r.w || 0) * 100 / s).toFixed(2))); save(); render() };
+  $('lab-add').onclick = () => {
+    const s = input('lab-sym').value.trim().toUpperCase(); if (!s) return;
+    lab.push({label: s, chain: [s], w: Number(input('lab-w').value) || 0, cur: null}); input('lab-sym').value = ''; save(); render();
+  };
+  $('mc-go').onclick = runMC; frontier.init(() => lab);
+}
+export async function load() {
+  await loadComponents();
+  let old: LabRow[] | null = null; try { old = JSON.parse(localStorage.getItem(LAB_KEY) || 'null') } catch {}
+  if (old) lab = old; else reset();
+  render();
+  if (S.pf) input('mc-init').value = String(Math.round(S.pf.totals.value));
+  runLab(); runMC(); frontier.draw();
+}
+const total = () => lab.reduce((a, b) => a + (b.w || 0), 0);
+function render() {
+  $('lab-table').innerHTML = `<thead><tr><th>Titolo</th><th class="num">Attuale</th><th class="num">Nuovo %</th><th></th></tr></thead><tbody>` +
+    lab.map((r, i) => `<tr><td class="name"><b title="${esc(r.label)}">${esc(r.label)}</b><small>${esc(r.chain.join(' → '))}</small></td><td class="num">${r.cur == null ? '–' : num(r.cur, 1)}</td>
+      <td class="num"><input type="number" step="0.5" min="0" data-i="${i}" value="${r.w}" style="width:90px" aria-label="Peso ${esc(r.label)}"></td>
+      <td><button class="ghost danger" data-del="${i}" title="Rimuovi" aria-label="Rimuovi">✕</button></td></tr>`).join('') + '</tbody>';
+  renderSum();
+  $('lab-table').querySelectorAll('input').forEach(x => x.oninput = () => { lab[Number(x.dataset.i)]!.w = Number(x.value); save(); renderSum() });
+  $('lab-table').querySelectorAll<HTMLElement>('[data-del]').forEach(b => b.onclick = () => { lab.splice(Number(b.dataset.del), 1); save(); render() });
+}
+function renderSum() { const s = total(); $('lab-sum').innerHTML = `Totale: <b class="${Math.abs(s - 100) > 0.05 ? 'neg' : ''}">${num(s, 1)}%</b>. Se non è 100 i pesi vengono normalizzati nel calcolo.` }
+const components = (): Component[] => lab.filter(r => r.w > 0).map(r => ({chain: r.chain, weight: r.w, label: r.label}));
+const METRICS: [string, Metric, (v: Num) => string][] = [['CAGR', 'cagr', v => pct(v)], ['Volatilità', 'vol', v => pct(v, 1, false)], ['Sharpe', 'sharpe', v => num(v)], ['Max drawdown', 'max_dd', v => pct(v)], ['Anno peggiore', 'worst_year', v => pct(v)]];
+async function runLab() {
+  const card = $('lab-plot').parentElement; busy(card, true);
+  try {
+    const r = await api<Backtest | Failed>('/api/backtest', {method: 'POST', body: {portfolios: [
+      {name: 'Attuale', components: S.comps.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))},
+      {name: 'Laboratorio', components: components()}], rebalance: 'Y', rf: riskFree()}});
+    if (r.error !== undefined) throw new Error(r.error);
+    plot('lab-plot', r.results.map(s => ({x: s.dates, y: s.index.map(v => (v ?? 0) * 10000), name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), width: 2}, hovertemplate: '%{y:,.0f} €'})), {margin: {l: 56, r: 16, t: 8, b: 30}});
+    $('lab-metrics').innerHTML = `<thead><tr><th></th>${r.results.map(s => `<th class="num"><span class="sw" style="background:${colorFor(s.name)}"></span>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
+      METRICS.map(([l, k, f]) => `<tr><td>${l}</td>${r.results.map(s => `<td class="num">${esc(f(s.metrics[k]))}</td>`).join('')}</tr>`).join('') +
+      `<tr><td colspan="${r.results.length + 1}" class="small muted">Dal ${fmtDate(r.start)}, ribilanciamento annuale${r.warnings?.length ? ' · ' + esc(r.warnings.join('; ')) : ''}${r.proxies?.length ? ' · storico allungato con proxy per ' + new Set(r.proxies.map(x => x.asset)).size + ' titoli' : ''}</td></tr></tbody>`; mark($('lab-metrics'));
+  } catch (e) { $('lab-metrics').innerHTML = `<tr><td class="err">${esc(message(e))}</td></tr>` } finally { busy(card, false) }
+}
+const optional = (id: string, scale = 1) => input(id).value === '' ? null : Number(input(id).value) / scale;
+async function runMC() {
+  const v = $('mc-fan').closest('.grid'); busy(v, true);
+  try {
+    const r = await api<MonteCarlo | Failed>('/api/montecarlo', {method: 'POST', body: {
+      years: Number(input('mc-years').value) || 10, monthly: Number(input('mc-month').value) || 0, method: select('mc-method').value,
+      initial: optional('mc-init'), inflation: (Number(input('mc-infl').value) || 0) / 100, n: 5000, exp_return: optional('mc-ret', 100), exp_vol: optional('mc-vol', 100),
+      ...(select('mc-alloc').value === 'lab' && {components: components()})}});
+    if (r.error !== undefined) throw new Error(r.error);
+    drawMC(r);
+  } catch (e) { $('mc-note').innerHTML = `<span class="err">${esc(message(e))}</span>` } finally { busy(v, false) }
+}
+function drawMC(r: MonteCarlo) {
+  const now = new Date(), xs = Array.from({length: r.months + 1}, (_, i) => localISO(new Date(now.getFullYear(), now.getMonth() + i, 1)));
+  const b = r.bands, band = series(0), fill = (a: number) => band.replace('rgb', 'rgba').replace(')', `,${a})`);
+  const line = (y: Num[], more: Trace): Trace => ({x: xs, y, type: 'scatter', line: {width: 0}, hovertemplate: '%{y:,.0f} €', ...more}), edge = {hoverinfo: 'skip', hovertemplate: undefined, showlegend: false};
+  plot('mc-fan', [
+    line(b['95'], edge), line(b['5'], {fill: 'tonexty', fillcolor: fill(0.15), name: '5–95° percentile'}),
+    line(b['75'], edge), line(b['25'], {fill: 'tonexty', fillcolor: fill(0.3), name: '25–75° percentile'}),
+    line(b['50'], {line: {color: band, width: 2.5}, name: 'Mediana'}), line(r.invested, {line: {color: C.muted, width: 2, dash: 'dot'}, name: 'Versato'}),
+    line(b['95'], {name: '95°', showlegend: false}),
+  ]);
+  const paid = r.invested.at(-1), e = r.histogram.edges, mids = e.slice(0, -1).map((x, i) => (x + e[i + 1]!) / 2);
+  plot('mc-hist', [{x: mids, y: r.histogram.counts.map(c => c / r.n), type: 'bar', marker: {color: band, line: {color: C.panel, width: 1}}, name: 'Probabilità', hovertemplate: '%{x:,.0f} €: %{y:.1%}<extra></extra>'}],
+    {hovermode: 'closest', bargap: 0.05, yaxis: {gridcolor: C.line, tickformat: '.0%'}, xaxis: {gridcolor: C.line, tickformat: ',.0f'}, showlegend: false,
+     shapes: [{type: 'line', x0: paid, x1: paid, yref: 'paper', y0: 0, y1: 1, line: {color: C.muted, dash: 'dot', width: 2}}],
+     annotations: [{x: paid, yref: 'paper', y: 1, text: 'versato', showarrow: false, xanchor: 'left', font: {color: C.muted}}]});
+  const f = r.final;
+  facts('mc-kpis', [
+    ['Mediana finale', eur(f['50'], 0)], ['Scenario sfavorevole (5%)', eur(f['5'], 0)], ['Scenario favorevole (95%)', eur(f['95'], 0)],
+    ['Versato totale', eur(paid, 0)], ['Probabilità di perdere', pct(r.prob_loss, 1, false)],
+    ['Probabilità di raddoppiare', pct(r.prob_double, 1, false)], ['Drawdown tipico lungo il percorso', pct(r.worst_path_dd, 1), 'neg'],
+  ]);
+  $('mc-note').textContent = `${num(r.n, 0)} simulazioni su ${r.months} mesi. Metodo: ${r.method === 'bootstrap' ? 'blocchi di 6 mesi estratti a caso dallo storico' : 'rendimenti lognormali'} (${r.history_months} mesi di storico dal ${fmtDate(r.history_from)}: CAGR ${pct(r.hist_cagr)}, volatilità ${pct(r.hist_vol, 1, false)}).` +
+    (r.inflation ? ` Valori in euro di oggi, al netto di un'inflazione del ${num(r.inflation * 100, 1)}%.` : '') + ' Il passato non garantisce i rendimenti futuri.'; mark($('mc-note').parentElement!);
+}

@@ -1,0 +1,6 @@
+# the build must give the same bytes on every system
+web/** text eol=lf
+static/** text eol=lf
+build.mjs text eol=lf
+package*.json text eol=lf
+tsconfig.json text eol=lf

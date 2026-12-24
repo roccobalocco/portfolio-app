@@ -28,3 +28,6 @@ venv/
 
 # Note private di sessione
 SESSIONE.md
+
+# ---- Frontend ----
+node_modules/

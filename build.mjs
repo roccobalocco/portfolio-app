@@ -1,0 +1,16 @@
+// npm run build: web/src -> static/dist (hashed names) and static/index.html from web/index.html
+import {build} from 'esbuild';
+import {readFile, rm, writeFile} from 'node:fs/promises';
+const out = 'static/dist';
+await rm(out, {recursive: true, force: true});
+const common = {bundle: true, minify: true, target: 'es2022', outdir: out, metafile: true, entryNames: '[name]-[hash]', chunkNames: '[name]-[hash]', charset: 'utf8', legalComments: 'none'};
+const runs = await Promise.all([
+  build({...common, entryPoints: ['web/src/main.ts'], format: 'esm', splitting: true}),
+  build({...common, entryPoints: ['web/src/head.ts', 'web/style.css'], format: 'iife'}), // classic script: it must run before the first paint
+]);
+const files = {};
+for (const {metafile} of runs) for (const [path, o] of Object.entries(metafile.outputs)) if (o.entryPoint) files[o.entryPoint.replace(/^web\/(src\/)?/, '')] = {path: '/' + path, imports: o.imports.filter(i => i.kind === 'import-statement').map(i => '/' + i.path)};
+let html = await readFile('web/index.html', 'utf8');
+html = html.replace(/\{\{(.+?)\}\}/g, (_, name) => { if (!files[name]) throw new Error('unknown file ' + name); return files[name].path })
+  .replace('<!-- preload -->', files['main.ts'].imports.map(p => `<link rel="modulepreload" href="${p}">`).join('\n'));
+await writeFile('static/index.html', html);
