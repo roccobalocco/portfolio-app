@@ -13,8 +13,8 @@
 <div id="login" class="login" hidden>
   <div class="card">
     <h1>Portafoglio</h1>
-    <p class="muted">Accedi per vedere i tuoi investimenti.</p>
-    <button id="login-go" class="primary">Accedi con Google</button>
+    <div id="login-in"></div>
+    <button id="login-go" class="primary" hidden>Riprova</button>
     <p id="login-err" class="err small" role="alert"></p>
   </div>
 </div>
@@ -35,7 +35,7 @@
       <button id="hide" class="ghost icon" aria-pressed="false" aria-label="Nascondi gli importi" title="Nascondi gli importi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c5-8 15-8 20 0-5 8-15 8-20 0zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
       <button id="refresh" class="ghost icon" aria-label="Aggiorna prezzi e storico" title="Aggiorna prezzi e storico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.800M20 3v5h-5"/></svg></button>
       <button id="custom" class="ghost">Personalizza</button>
-      <button id="logout" class="ghost" hidden>Esci</button>
+      <button id="account" class="ghost" aria-haspopup="dialog" hidden>Account</button>
     </div>
   </div>
   <div id="quota" role="status"></div>

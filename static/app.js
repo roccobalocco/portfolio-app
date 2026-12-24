@@ -24,7 +24,7 @@ function limitCalls() {
   if (s > 0) throw Object.assign(new Error(`troppe richieste, riprova tra ${s === 1 ? '1 secondo' : s + ' secondi'}`), {status: 429});
   calls.push(now);
 }
-const isControl = path => path === '/api/me' || path.startsWith('/api/admin/'); // the server counts these apart: they must work when the rest is used up
+const isControl = path => path === '/api/me' || path === '/api/account' || path.startsWith('/api/admin/'); // the server counts these apart: they must work when the rest is used up
 async function call(path, opt = {}) {
   if (!isControl(path)) limitCalls();
   const headers = {};
@@ -1049,6 +1049,7 @@ async function boot() {
 
 // ====================================================================== login (only when the server runs in cloud mode)
 const FB = 'https://www.gstatic.com/firebasejs/12.8.0/';
+function retry(m) { $('login').hidden = $('login-go').hidden = false; $('login-in').hidden = true; $('login-go').onclick = () => location.reload(); $('login-err').textContent = m }
 async function start() {
   const r = await fetch('/api/config');
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `il server non risponde (${r.status})`); // never mistake a failure for the local mode
@@ -1057,20 +1058,10 @@ async function start() {
   const [{initializeApp}, A] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js')]);
   const auth = A.getAuth(initializeApp(cfg));
   auth.languageCode = 'it';
-  const err = m => { $('login-err').textContent = m };
-  const WHY = {'auth/popup-blocked': 'il browser ha bloccato la finestra di Google. Consenti i popup per questo sito e riprova.',
-    'auth/unauthorized-domain': 'questo indirizzo non è tra i domini autorizzati di Firebase.', 'auth/operation-not-allowed': 'il login con Google non è attivo in Firebase.',
-    'auth/network-request-failed': 'connessione assente.', 'auth/user-disabled': 'account disattivato.',
-    'auth/operation-not-supported-in-this-environment': 'apri la pagina in Safari o Chrome, non dentro un\'altra app.'};
-  // popup, not redirect: browsers that block third-party storage break the redirect when the app is not on the Firebase domain
-  const google = new A.GoogleAuthProvider(); google.setCustomParameters({prompt: 'select_account'});
-  $('login-go').onclick = () => { err(''); A.signInWithPopup(auth, google).catch(e => {
-    if (!['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) err('Accesso non riuscito: ' + (WHY[e.code] || e.code || e.message)) }) };
   // leaving always reloads the page: no amounts stay behind the login
   const forget = () => { try { localStorage.removeItem(LAB_KEY) } catch {} UI.p.ctl = {}; UI.save() }; // amounts, tickers and strategy names: the next person on this computer must not find them
   const leave = async m => { forget(); try { if (m) sessionStorage.setItem('login-msg', m) } catch {} await A.signOut(auth); location.reload() };
-  try { err(sessionStorage.getItem('login-msg') || ''); sessionStorage.removeItem('login-msg') } catch {}
-  $('logout').onclick = () => leave();
+  const Account = (await import('/static/account.js')).init({A, auth, api, download, leave, forget, isAdmin: () => ME.role === 'admin'});
   let inside = false;
   const enter = async () => {
     ME = await api('/api/me'); inside = true; // the server decides who may enter
@@ -1082,17 +1073,23 @@ async function start() {
     if (ME.role === 'admin') { $('v-admin').classList.add('on'); Admin.start() }
   };
   A.onAuthStateChanged(auth, async u => {
+    if (Account.busy()) return;
     getToken = u ? () => u.getIdToken() : null;
-    $('logout').hidden = !u; $('login').hidden = !!u;
+    $('account').hidden = !u; $('login').hidden = !!u;
     if (!u) { onExpired = null; if (inside) { forget(); location.reload() } return } // signed out here or in another tab
+    if (!u.emailVerified) return Account.show('verify');
     onExpired = m => { onExpired = null; leave(m) };
-    try { await enter() }
+    try {
+      if (!(await u.getIdTokenResult()).claims.email_verified) await u.getIdToken(true); // confirmed after this token was made
+      await enter();
+    }
     catch (e) {
       if (e.status === 401) return;
-      if (e.status === 403) return leave(e.message);
-      document.body.classList.add('signed-out'); $('login').hidden = false; err(e.message); $('login-go').textContent = 'Riprova'; $('login-go').onclick = () => location.reload(); // e.g. server waking up: stay signed in
+      document.body.classList.add('signed-out');
+      if (e.status === 403) return Account.show('out');
+      retry(e.message); // e.g. server waking up: stay signed in
     }
   });
 }
-start().catch(e => { document.body.classList.add('signed-out'); $('login').hidden = false; $('login-go').textContent = 'Riprova'; $('login-go').onclick = () => location.reload(); $('login-err').textContent = 'Avvio non riuscito: ' + e.message });
+start().catch(e => { document.body.classList.add('signed-out'); retry('Avvio non riuscito: ' + e.message) });
 }
