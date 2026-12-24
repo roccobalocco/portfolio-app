@@ -6,22 +6,22 @@
 <title>Portafoglio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/dist/style-3HDB7L3V.css">
+<link rel="stylesheet" href="/static/dist/style-TITBISW3.css">
 <script src="/static/dist/head-CCE7LXZD.js"></script>
 <link rel="modulepreload" href="/static/dist/chunk-3H2UIEMG.js">
 <link rel="modulepreload" href="/static/dist/chunk-I2CBDXHB.js">
-<link rel="modulepreload" href="/static/dist/chunk-M5UTOSAO.js">
 <link rel="modulepreload" href="/static/dist/chunk-SJW7ADSR.js">
+<link rel="modulepreload" href="/static/dist/chunk-L26P46W5.js">
 <link rel="modulepreload" href="/static/dist/chunk-US45YTYB.js">
 <link rel="modulepreload" href="/static/dist/chunk-XBT3QULG.js">
-<script type="module" src="/static/dist/main-6SBAOI6R.js"></script>
+<script type="module" src="/static/dist/main-SSFGDJAA.js"></script>
 </head>
 <body class="signed-out">
 <div id="login" class="login" hidden>
   <div class="card">
     <h1>Portafoglio</h1>
-    <p class="muted">Accedi per vedere i tuoi investimenti.</p>
-    <button id="login-go" class="primary">Accedi con Google</button>
+    <div id="login-in"></div>
+    <button id="login-go" class="primary" hidden>Riprova</button>
     <p id="login-err" class="err small" role="alert"></p>
   </div>
 </div>
@@ -42,7 +42,7 @@
       <button id="hide" class="ghost icon" aria-pressed="false" aria-label="Nascondi gli importi" title="Nascondi gli importi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c5-8 15-8 20 0-5 8-15 8-20 0zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
       <button id="refresh" class="ghost icon" aria-label="Aggiorna prezzi e storico" title="Aggiorna prezzi e storico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.800M20 3v5h-5"/></svg></button>
       <button id="custom" class="ghost">Personalizza</button>
-      <button id="logout" class="ghost" hidden>Esci</button>
+      <button id="account" class="ghost" aria-haspopup="dialog" hidden>Account</button>
     </div>
   </div>
   <div id="quota" role="status"></div>

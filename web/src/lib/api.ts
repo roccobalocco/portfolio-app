@@ -11,7 +11,7 @@ function limitCalls() {
   if (s > 0) throw new ApiError(`troppe richieste, riprova tra ${s === 1 ? '1 secondo' : s + ' secondi'}`, 429);
   calls.push(now);
 }
-const isControl = (path: string) => path === '/api/me' || path.startsWith('/api/admin/'); // the server counts these apart: they must work when the rest is used up
+const isControl = (path: string) => path === '/api/me' || path === '/api/account' || path.startsWith('/api/admin/'); // the server counts these apart: they must work when the rest is used up
 export interface Options { method?: string; body?: FormData | string | object | undefined }
 async function call(path: string, opt: Options = {}) {
   if (!isControl(path)) limitCalls();

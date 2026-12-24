@@ -24,12 +24,12 @@ service cloud.firestore {
 
     // portafogli cifrati: solo il proprietario, nemmeno gli amministratori
     match /users/{uid} {
-      allow get: if owner(uid);
+      allow get, delete: if owner(uid);
       allow create, update: if owner(uid)
                             && request.resource.data.keys().hasOnly(['revs'])
                             && request.resource.data.revs is map;
       match /data/{table} {
-        allow get: if owner(uid);
+        allow get, delete: if owner(uid);
         allow create, update: if owner(uid)
                               && request.resource.data.keys().hasOnly(['data'])
                               && request.resource.data.data is bytes;
@@ -47,7 +47,9 @@ service cloud.firestore {
       allow create, update: if admin() && validEntry(request.resource.data)
                             // un amministratore non puo' bloccare o declassare se stesso
                             && (email != me() || (request.resource.data.role == 'admin' && request.resource.data.status == 'active'));
-      allow delete: if admin() && email != me();
+      // un utente normale puo' togliere solo la propria voce (cancella account); la voce di un amministratore resta
+      allow delete: if (admin() && email != me())
+                    || (member() && email == me() && myEntry().role == 'user');
     }
 
     // titoli senza prezzo da gestire: anonimi, nessun campo puo' dire chi li ha chiesti

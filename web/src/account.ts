@@ -1,0 +1,197 @@
+// Login, registration, passwords and the "Account" window. Online only: login.ts imports this file together with the Firebase SDK.
+// Firebase owns the passwords: they never reach our server.
+import {ApiError, api, download} from './lib/api';
+import {$, dialog, message} from './lib/dom';
+import type {Auth, AuthModule, Failure} from './lib/firebase';
+import {esc} from './lib/format';
+const MIN = 12; // the same length has to be set in the Firebase console, which is what really enforces it
+
+const SILENT = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'];
+const WRONG = 'E-mail o password non corretti. Se di solito entri con Google, usa il pulsante Google.'; // one answer for every case: it must not tell which addresses exist
+const WHY: Record<string, string> = {
+  'auth/invalid-credential': WRONG, 'auth/wrong-password': WRONG, 'auth/user-not-found': WRONG,
+  'auth/invalid-email': 'L\'indirizzo e-mail non è valido.',
+  'auth/weak-password': `La password deve avere almeno ${MIN} caratteri.`,
+  'auth/password-does-not-meet-requirements': `La password non rispetta le regole: usa almeno ${MIN} caratteri.`,
+  'auth/too-many-requests': 'Troppi tentativi: aspetta qualche minuto e riprova.',
+  'auth/popup-blocked': 'Il browser ha bloccato la finestra di Google. Consenti i popup per questo sito e riprova.',
+  'auth/admin-restricted-operation': 'Le nuove registrazioni sono chiuse: chiedi all\'amministratore.',
+  'auth/unauthorized-domain': 'Questo indirizzo non è tra i domini autorizzati di Firebase.',
+  'auth/network-request-failed': 'Connessione assente: controlla la rete e riprova.',
+  'auth/operation-not-supported-in-this-environment': 'Apri la pagina in Safari o Chrome, non dentro un\'altra app.',
+  'auth/account-exists-with-different-credential': 'Per questa e-mail esiste già un accesso con password: entra con quella.',
+  'auth/user-mismatch': 'Hai scelto un account Google diverso da quello con cui sei entrato.',
+  'auth/requires-recent-login': 'È passato troppo tempo dall\'accesso: conferma di nuovo chi sei.',
+  'auth/user-token-expired': 'La sessione è scaduta: esci e accedi di nuovo.',
+};
+const why = (e: Failure, google = false) => SILENT.includes(e.code ?? '') ? '' // the person closed the window: nothing to explain
+  : e.code === 'auth/operation-not-allowed' ? (google ? 'L\'accesso con Google non è attivo in Firebase.' : 'L\'accesso con e-mail e password non è attivo su questa app. Usa "Accedi con Google".')
+  : e.code === 'auth/user-disabled' ? (google ? 'Questo account è disattivato.' : WRONG)
+  : WHY[e.code ?? ''] || e.code || e.message;
+
+const mailField = (value: string) => `<label>E-mail<input type="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254" value="${esc(value)}"></label>`;
+const passField = (label: string, isNew: boolean, name = 'password') => `<label>${label}<input type="password" name="${name}" autocomplete="${isNew ? 'new' : 'current'}-password" required ${isNew ? `minlength="${MIN}"` : ''}></label>`;
+const showPass = '<label class="tick"><input type="checkbox" data-eye> Mostra la password</label>';
+const RULE = `<p class="note">Almeno ${MIN} caratteri. Una frase lunga, facile da ricordare, va benissimo.</p>`;
+const say = (el: HTMLElement, text: string, bad = false) => { el.textContent = text; el.classList.toggle('err', bad); if (text) el.scrollIntoView({block: 'nearest'}) };
+
+// One action at a time on a form or button. Errors always end up in words, in `out`.
+async function act(el: HTMLElement, out: HTMLElement, fn: () => unknown, google = false) {
+  if (el.getAttribute('aria-busy') === 'true') return;
+  say(out, ''); el.setAttribute('aria-busy', 'true'); el.classList.add('loading');
+  try { await fn() } catch (e) { say(out, why(e as Failure, google), true) } finally { el.removeAttribute('aria-busy'); el.classList.remove('loading') }
+}
+
+interface Deps { A: AuthModule; auth: Auth; leave: (m?: string) => Promise<void>; forget: () => void; isAdmin: () => boolean }
+/** The fields a form may have, by name. */
+type Fields = HTMLFormElement & {email: HTMLInputElement; password?: HTMLInputElement; fresh: HTMLInputElement};
+const isWrong = (e: Failure) => e.code === 'auth/invalid-credential' || e.code === 'auth/wrong-password';
+type Panel = 'in' | 'new' | 'forgot' | 'verify' | 'out';
+export function init({A, auth, leave, forget, isAdmin}: Deps) {
+  const me = () => auth.currentUser!; // asked only when somebody is signed in
+  let mail = '', quiet = false;
+  document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@500&text=Accedi%20con%20Google&display=swap">'); // the font Google asks for, only these letters
+  // popup, not redirect: browsers that block third-party storage break the redirect when the app is not on the Firebase domain
+  const google = (hint?: string) => { const p = new A.GoogleAuthProvider(); p.setCustomParameters({prompt: 'select_account', ...(hint && {login_hint: hint})}); return p };
+  document.addEventListener('change', e => {
+    const x = e.target as HTMLInputElement;
+    if ('eye' in x.dataset) x.closest('form')!.querySelectorAll<HTMLInputElement>('[autocomplete$="-password"]').forEach(i => { i.type = x.checked ? 'text' : 'password' });
+  });
+
+  // ---- who you are, asked again before anything serious
+  const byPassword = async () => (await me().getIdTokenResult()).signInProvider === 'password';
+  const proofField = (pw: boolean) => pw ? passField('La tua password', false) : '<p class="note">Google ti chiederà di accedere di nuovo.</p>';
+  const prove = (pw?: string) => { // called first after the click, otherwise the browser blocks the Google window
+    const u = me();
+    return pw == null ? A.reauthenticateWithPopup(u, google(u.email)) : A.reauthenticateWithCredential(u, A.EmailAuthProvider.credential(u.email, pw));
+  };
+  const resetMail = async (email: string) => { // the same answer whether the address exists or not
+    try { await A.sendPasswordResetEmail(auth, email) } catch (e) { if (!['auth/user-not-found', 'auth/user-disabled'].includes((e as Failure).code ?? '')) throw e }
+  };
+  async function deleteLogin() {
+    try { sessionStorage.setItem('login-done', 'Il tuo account è stato eliminato.') } catch {}
+    try { await A.deleteUser(me()) } catch (e) { try { sessionStorage.removeItem('login-done') } catch {} throw e }
+    forget(); location.reload();
+  }
+
+  // ---- page before the login
+  const PANELS: Record<Panel, (pw: boolean) => string> = {
+    in: () => `<p class="muted">Accedi per vedere i tuoi investimenti.</p>
+      <button type="button" class="gbtn" id="lg-google"><img src="/static/google-g.svg" alt="" width="20" height="20"><span>Accedi con Google</span></button>
+      <p class="or">oppure</p>
+      <form>${mailField(mail)}${passField('Password', false)}${showPass}<button class="primary">Accedi</button></form>
+      <div class="links"><button type="button" class="ghost" data-go="forgot">Password dimenticata?</button><button type="button" class="ghost" data-go="new">Crea un account</button></div>`,
+    new: () => `<h2 tabindex="-1">Crea un account</h2>
+      <p class="note">Si entra solo su invito: l'amministratore deve aver già aggiunto la tua e-mail.</p>
+      <form>${mailField(mail)}${passField('Scegli una password', true)}${showPass}${RULE}<button class="primary">Crea l'account</button></form>
+      <div class="links"><button type="button" class="ghost" data-go="in">Torna all'accesso</button></div>`,
+    forgot: () => `<h2 tabindex="-1">Password dimenticata</h2>
+      <p class="note">Ti mandiamo un link per sceglierne una nuova.</p>
+      <form>${mailField(mail)}<button class="primary">Manda il link</button></form>
+      <div class="links"><button type="button" class="ghost" data-go="in">Torna all'accesso</button></div>`,
+    verify: () => `<h2 tabindex="-1">Conferma l'e-mail</h2>
+      <p>Apri il link che abbiamo mandato a <b>${esc(me().email)}</b>, poi torna qui. Se non lo trovi, guarda nello spam.</p>
+      <button type="button" class="primary" id="lg-done">Ho confermato</button>
+      <button type="button" id="lg-again">Manda di nuovo l'e-mail</button>
+      <button type="button" class="ghost" data-leave>Usa un altro account</button>`,
+    out: pw => `<h2 tabindex="-1">Accesso non autorizzato</h2>
+      <p>Sei entrato come <b>${esc(me().email)}</b>, ma questa e-mail non può usare l'app. Chiedi all'amministratore di autorizzarla.</p>
+      <button type="button" class="primary" data-leave>Usa un altro account</button>
+      <details><summary>Elimina questo login</summary>
+        <p class="note">Cancella solo il login. Se qui avevi dei dati e ti è stato tolto l'accesso, chiedi prima all'amministratore: senza questo login non si potranno più leggere.</p>
+        <form>${proofField(pw)}<button class="danger">Elimina il login</button></form></details>`,
+  };
+  const ACTIONS: Partial<Record<Panel, (f: Fields) => Promise<void>>> = {
+    in: async f => { await A.signInWithEmailAndPassword(auth, f.email.value, f.password!.value); f.reset() }, // no typed password stays in the page
+    forgot: async f => { await resetMail(f.email.value); say($('login-ok'), 'Se questo indirizzo ha un account, tra poco riceverai un\'e-mail con il link. Guarda anche nello spam.') },
+    new: async f => {
+      quiet = true; // creating the account also signs in: leave at once, so a new and an existing address look the same
+      try {
+        const {user} = await A.createUserWithEmailAndPassword(auth, f.email.value, f.password!.value);
+        await A.sendEmailVerification(user).catch(() => {}); // it can be asked again after the login
+      } catch (e) { if ((e as Failure).code !== 'auth/email-already-in-use') throw e }
+      finally { await A.signOut(auth).catch(() => {}); quiet = false }
+      show('in'); say($('login-ok'), 'Se l\'indirizzo è nuovo, ti abbiamo mandato un\'e-mail: apri il link per confermarlo, poi accedi. Se avevi già un account, accedi come sempre o usa "Password dimenticata?".');
+    },
+    out: async f => { await prove(f.password?.value); await deleteLogin() },
+  };
+  async function show(name: Panel, message = '') {
+    const pw = name === 'out' && await byPassword(), box = $('login-in'), err = $('login-err');
+    box.innerHTML = PANELS[name](pw) + '<p id="login-ok" class="small" role="status"></p>'; $('login').hidden = false; say(err, message, true);
+    const form = box.querySelector<Fields>('form');
+    if (form) form.onsubmit = e => { e.preventDefault(); say($('login-ok'), ''); act(form, err, () => ACTIONS[name]!(form), name === 'out' && !pw) };
+    box.querySelectorAll<HTMLElement>('[data-go]').forEach(b => b.onclick = () => { mail = form!.email.value; show(b.dataset.go as Panel); (box.querySelector('h2') || $('lg-google')).focus() });
+    box.querySelectorAll<HTMLElement>('[data-leave]').forEach(b => b.onclick = () => leave());
+    if (name === 'in') $('lg-google').onclick = e => act(e.currentTarget as HTMLElement, err, () => A.signInWithPopup(auth, google()), true);
+    if (name === 'verify') {
+      $('lg-done').onclick = e => act(e.currentTarget as HTMLElement, err, async () => {
+        await me().reload();
+        if (!me().emailVerified) throw new Error('L\'e-mail non risulta ancora confermata: apri il link e riprova.');
+        location.reload();
+      });
+      $('lg-again').onclick = e => act(e.currentTarget as HTMLElement, err, async () => { await A.sendEmailVerification(me()); say($('login-ok'), 'E-mail mandata di nuovo.') });
+    }
+  }
+  const left = (k: string) => { try { const m = sessionStorage.getItem(k); sessionStorage.removeItem(k); return m || '' } catch { return '' } }; // written just before the page reloaded
+  show('in', left('login-msg')); say($('login-ok'), left('login-done')); $('login').hidden = true; // app.js shows it when nobody is signed in
+
+  // ---- "Account" window
+  document.body.insertAdjacentHTML('beforeend', '<dialog id="dlg-account" class="sheet acc" aria-labelledby="ac-title"></dialog>');
+  const dlg = dialog('dlg-account');
+  let wiped = false; // the data is gone but the login is still there
+  dlg.addEventListener('close', () => { dlg.innerHTML = ''; if (wiped) location.reload() }); // no typed password stays in the page
+  $('account').onclick = async () => {
+    const u = me(), pw = await byPassword().catch(() => false), ids = u.providerData.map(p => p.providerId), admin = isAdmin();
+    const hasPw = ids.includes('password'), hasG = ids.includes('google.com');
+    const hidden = `<input class="sr" type="email" name="email" autocomplete="username" value="${esc(u.email)}" readonly tabindex="-1" aria-hidden="true">`; // tells password managers whose password it is
+    dlg.innerHTML = `<div class="head"><h2 id="ac-title">Account</h2><button type="button" id="ac-close">Chiudi</button></div>
+      <p><b class="mail">${esc(u.email)}</b><br><span class="muted">Puoi entrare con ${[hasG && 'Google', hasPw && 'e-mail e password'].filter(Boolean).join(' oppure con ')}.</span></p>
+      <button type="button" id="ac-out">Esci</button>
+      <h3>Password</h3>
+      ${hasG ? `<p class="note">La password di Google si cambia dal <a href="https://myaccount.google.com/security" target="_blank" rel="noopener">tuo account Google</a>.</p>` : ''}
+      ${hasPw ? `<details><summary>Cambia la password di questa app</summary><form id="ac-pw">${hidden}${passField('Password attuale', false)}${passField('Nuova password', true, 'fresh')}${showPass}${RULE}
+          <p class="note">Gli altri dispositivi dovranno accedere di nuovo entro pochi minuti.</p><button class="primary">Cambia la password</button></form></details>
+        <button type="button" class="ghost" id="ac-mail">Non ricordi la password attuale?</button>`
+      : `<p class="note">Se vuoi, puoi aggiungere una password solo per questa app: ti mandiamo un link per sceglierla. Poi dovrai accedere di nuovo.</p><button type="button" id="ac-mail">Aggiungi una password</button>`}
+      <p id="ac-msg" class="small" role="status"></p>
+      <h3>Elimina account</h3>
+      <details><summary>Elimina i miei dati e il mio login</summary>
+        <p>Vengono eliminati per sempre titoli, movimenti, strategie e il tuo login. ${admin ? 'Sei un amministratore: la tua e-mail resta nell\'elenco di chi può entrare, così l\'app non rimane senza amministratori. Se rientri, trovi un portafoglio vuoto.' : 'Perdi anche il permesso di entrare: per tornare dovrai chiederlo di nuovo.'}</p>
+        <p class="note">Restano le segnalazioni di titoli senza prezzo, che sono anonime. Per conservare una copia dei dati scaricala adesso.</p>
+        <button type="button" id="ac-backup">Scarica backup (JSON)</button>
+        <form id="ac-del">${pw ? hidden : ''}<label>Scrivi ELIMINA per confermare<input name="word" required pattern="\\s*[Ee][Ll][Ii][Mm][Ii][Nn][Aa]\\s*" title="Scrivi la parola ELIMINA" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+          ${proofField(pw)}<button class="danger">Elimina per sempre</button><p id="ac-gone" class="small" role="status"></p></form></details>`;
+    dlg.showModal();
+    const msg = $('ac-msg'), gone = $('ac-gone');
+    $('ac-close').onclick = () => dlg.close();
+    $('ac-out').onclick = () => leave();
+    $('ac-mail').onclick = e => act(e.currentTarget as HTMLElement, msg, async () => { await resetMail(u.email); say(msg, `Ti abbiamo mandato un link a ${u.email}. Guarda anche nello spam.`) });
+    if (hasPw) $('ac-pw').onsubmit = e => {
+      e.preventDefault(); const f = $<Fields>('ac-pw');
+      act(f, msg, async () => {
+        await prove(f.password!.value).catch((e: Failure) => { throw isWrong(e) ? new Error('La password attuale non è corretta.') : e });
+        await A.updatePassword(u, f.fresh.value);
+        // the change ends every session, by login time: log in again or the server would refuse this one too
+        try { await prove(f.fresh.value) } catch { return leave('Password cambiata: accedi con quella nuova.') }
+        f.reset(); f.querySelectorAll<HTMLInputElement>('[autocomplete$="-password"]').forEach(i => { i.type = 'password' }); say(msg, 'Password cambiata.');
+      });
+    };
+    $('ac-backup').onclick = e => act(e.currentTarget as HTMLElement, gone, () => download('/api/export', 'portafoglio-backup.json'));
+    $('ac-del').onsubmit = e => {
+      e.preventDefault(); const f = $<Fields>('ac-del');
+      act(f, gone, async () => {
+        await prove(f.password?.value).catch((e: Failure) => { throw isWrong(e) ? new Error('La password non è corretta: non è stato eliminato nulla.') : e });
+        if (!wiped) {
+          try { await api('/api/account', {method: 'DELETE'}) } catch (e) {
+            const status = e instanceof ApiError ? e.status : 0;
+            if (status === 403) return location.reload(); // the access is already gone, e.g. a lost answer: the login page offers the rest
+            throw new Error((status ? message(e) : 'Connessione interrotta: non è certo che i dati siano stati eliminati, riprova') + '. Il tuo login esiste ancora.');
+          }
+          wiped = true;
+        }
+        try { await deleteLogin() } catch (e) { throw new Error(`I tuoi dati sono stati eliminati. Resta da eliminare solo il login ${u.email}. ${why(e as Failure, !pw)} Premi di nuovo "Elimina per sempre".`) }
+      }, !pw);
+    };
+  };
+  return {show, busy: () => quiet};
+}

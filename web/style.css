@@ -238,7 +238,7 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 /* daily limit, admin page, requests to the admin */
 #quota:not(:empty) { display: flex; align-items: center; justify-content: center; gap: 8px 16px; padding: 8px 16px; font-size: 14px; background: var(--slab); color: var(--slab-ink) }
 #quota a { color: inherit } #quota button { flex: none }
-.locked #nav, .locked .status > :not(#logout), .locked .view:not(#v-admin) { display: none }
+.locked #nav, .locked .status > :not(#account), .locked .view:not(#v-admin) { display: none }
 .badge { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 10px; background: var(--neg); color: var(--bg); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center }
 #nav .more { position: relative } #nav .more .badge { position: absolute; top: 0; left: calc(50% + 4px); margin: 0 }
 #v-admin .card { margin-bottom: 16px } #ad-email { width: min(320px, 100%) }
@@ -272,3 +272,12 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 .foot { margin: 32px 0 0; text-align: center }
 #gl-text p { margin: 8px 0 } #gl-list p { margin: 6px 0; max-width: 75ch } #gl-find { width: 100% } #dlg-gloss { height: 88dvh }
 @media (min-width: 761px) { .tip { position: fixed; margin: 0; width: 380px; padding: 16px; border: 1px solid var(--line) } .tip::backdrop { background: none } }
+
+/* login and account (account.js). The Google button follows developers.google.com/identity/branding-guidelines: do not restyle it */
+.login .gbtn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 40px; padding: 0 12px; border: 1px solid light-dark(#747775, #8e918f); border-radius: 4px; background: light-dark(#ffffff, #131314); color: light-dark(#1f1f1f, #e3e3e3); font: 500 14px/20px 'Google Sans', Roboto, Arial, sans-serif }
+#login-in { display: grid; gap: 12px } #login-in p, #login-in h2 { margin: 0 } #login-in h2:focus { outline: none } #login-in p, .acc p { overflow-wrap: anywhere }
+#login h1 { margin-bottom: 12px } #login-in form, .acc form { display: grid; gap: 12px; padding: 0 } .acc form { margin: 8px 0 } .acc .note + button { margin-top: 10px } .login summary { padding: 6px 0 }
+#login-in label:not(.tick) input, .acc label:not(.tick) input { width: 100% }
+.or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px } .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--line) }
+.links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px } .links button { width: auto; padding-inline: 0; font-size: 14px }
+#login-err:empty, #login-ok:empty { display: none } #login-ok:not(:empty), #ac-msg:not(.err, :empty) { background: color-mix(in srgb, var(--slab) 30%, transparent); border-radius: 8px; padding: 8px 12px }

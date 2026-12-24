@@ -18,7 +18,7 @@ export function init() { // once, before the app starts: page and links do not e
     <p class="muted">Qui gestisci accessi, limiti e titoli da aggiungere. I portafogli delle persone non si vedono mai, nemmeno da questa pagina.</p>
     <article class="card" id="ad-manual-card"><h3 id="ad-manual-h">Richieste da gestire a mano</h3><div id="ad-manual"><p class="muted">Carico…</p></div></article>
     <article class="card"><h3>Utenti</h3>
-      <form class="controls" id="ad-new"><label>Email Google della persona<input type="email" id="ad-email" required maxlength="254" autocomplete="off"></label><button class="primary" id="ad-add" disabled>Aggiungi</button></form>
+      <form class="controls" id="ad-new"><label>Email della persona<input type="email" id="ad-email" required maxlength="254" autocomplete="off"></label><button class="primary" id="ad-add" disabled>Aggiungi</button></form>
       <div id="ad-users"><p class="muted">Carico…</p></div>
       <p class="note">"Rimuovi" toglie l'accesso, ma i dati della persona restano salvati: se la aggiungi di nuovo li ritrova.</p>
       <p class="note">Il conteggio riparte ogni giorno a mezzanotte UTC.</p>

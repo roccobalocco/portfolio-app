@@ -7,7 +7,7 @@ import {loadTerms, mark} from './lib/terms';
 import {readColors} from './lib/theme';
 import type {Benchmark, Page, Settings} from './lib/types';
 import {initDialog, openDialog, toggleHide} from './dialog';
-import {start} from './login';
+import {retry, start} from './login';
 import * as dashboard from './pages/dashboard';
 import {loadIncome} from './pages/income';
 import * as UI from './ui';
@@ -107,6 +107,5 @@ async function boot() {
   };
 }
 start(boot).catch(e => {
-  document.body.classList.add('signed-out'); $('login').hidden = false; $('login-go').textContent = 'Riprova'; $('login-go').onclick = () => location.reload();
-  $('login-err').textContent = 'Avvio non riuscito: ' + message(e);
+  document.body.classList.add('signed-out'); retry('Avvio non riuscito: ' + message(e));
 });

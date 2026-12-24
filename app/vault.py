@@ -111,12 +111,12 @@ def _name(uid, table=None):
     return f"projects/{cloud.PROJECT}/databases/(default)/documents/users/{uid}" + (f"/data/{table}" if table else "")
 
 
-def _post(method, token, body):
+def _post(method, token, body, lost="Archivio non raggiungibile, riprova"):
     url = f"https://firestore.googleapis.com/v1/projects/{cloud.PROJECT}/databases/(default)/documents:{method}"
     try:
         r = cloud._http.post(url, headers={"Authorization": f"Bearer {token}"}, json=body)
     except httpx.HTTPError:
-        raise HTTPException(503, "Archivio non raggiungibile, riprova")
+        raise HTTPException(503, lost)
     if r.status_code == 403:
         raise HTTPException(503, "Firestore rifiuta l'accesso: pubblica firestore.rules e crea il documento allowed/<tua email>")
     return r
@@ -190,3 +190,17 @@ def save(uid, token, tables, state):
         raise HTTPException(503, f"Salvataggio non riuscito ({r.status_code}): nessuna modifica registrata")
     for t, b in blobs.items():
         _remember(uid, t, revs[t], b)
+
+
+def delete(uid, token, tables, also=()):
+    """Delete all the documents of one user, and the documents named in `also`, in one commit: all or nothing."""
+    meta = _get(token, [_name(uid)]).get(_name(uid), {})
+    stored = meta.get("fields", {}).get("revs", {}).get("mapValue", {}).get("fields", {})
+    names = [_name(uid), *(_name(uid, t) for t in sorted({*tables, *stored})), *also]  # deleting a missing document is not an error
+    r = _post("commit", token, {"writes": [{"delete": n} for n in names]},
+              "L'archivio non ha risposto: non è certo che i dati siano stati eliminati, riprova")
+    if r.status_code != 200:
+        raise HTTPException(503, f"Eliminazione non riuscita ({r.status_code}): nulla è stato eliminato, riprova")
+    with _cache_lock:
+        for key in [k for k in _cache if k[0] == uid]:
+            del _cache[key]
