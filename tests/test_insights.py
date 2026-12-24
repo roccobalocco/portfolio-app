@@ -1,5 +1,6 @@
 """Planning and new backtest measures, with invented data and no network."""
 import datetime as dt
+import sqlite3
 
 import numpy as np
 import pandas as pd
@@ -7,7 +8,7 @@ import pytest
 from test_exposure import files  # noqa: F401
 from test_import import POS, cl, order, HEAD, position, send, xlsx  # noqa: F401
 
-from app import analytics, insights, prices
+from app import analytics, db, insights, main, prices
 
 
 def test_irr():
@@ -98,3 +99,99 @@ def test_risk_shares(monkeypatch):
     monkeypatch.setattr(prices, "closes", lambda syms, adjusted=True: df[[s for s in syms if s in df]])
     r = analytics.correlation([{"chain": ["A1"], "weight": .5, "label": "A"}, {"chain": ["B1"], "weight": .5, "label": "B"}])
     assert sum(r["risk"]) == pytest.approx(1, abs=1e-4) and r["risk"][0] > .8
+
+
+def test_due_payments(cl, monkeypatch):
+    t = dt.date.today()
+    day = lambda n: (t - dt.timedelta(days=n)).isoformat()
+    monkeypatch.setattr(prices, "distributions", lambda s: [(day(200), .02), (day(100), .02), (day(20), .02)])
+    monkeypatch.setattr(prices, "closes", lambda s, adjusted=True, eur=True: pd.DataFrame({s[0]: 50.0}, index=pd.date_range(day(400), day(0))))
+    a = cl.post("/api/assets", json={"name": "Fondo", "symbol": "FND.MI", "price_source": "yahoo"}).json()["id"]
+    tx = lambda **k: cl.post("/api/transactions", json={"asset_id": a, "quantity": 0, "price": 0, **k}).json()
+    tx(date=day(150), kind="BUY", quantity=10, price=50)
+    tx(date=day(20), kind="BUY", quantity=5, price=50)            # bought on the ex-date: no right to that payment
+    due = lambda: cl.get("/api/income/due").json()
+    d = due()["items"]
+    assert [x["key"] for x in d] == [day(100), day(20)]           # nothing was held 200 days ago
+    assert d[1]["gross"] == 10 and d[1]["net"] == 7.4
+    pay = {"asset_id": a, "key": day(20), "date": day(5), "net": 7.1}
+    assert cl.post("/api/income/confirm", json=[{**pay, "date": day(-1)}]).status_code == 400
+    assert cl.post("/api/income/confirm", json=[{**pay, "net": 0}]).status_code == 422
+    # all or nothing: the second of the two is a duplicate
+    assert cl.post("/api/income/confirm", json=[pay, pay]).status_code == 409 and len(due()["items"]) == 2
+    assert cl.post("/api/income/confirm", json=[pay]).json() == {"added": 1}
+    p = cl.get("/api/portfolio").json()
+    assert p["totals"]["income"] == 7.1 and p["positions"][0]["qty"] == 15   # only the money, no purchase
+    assert [x["key"] for x in due()["items"]] == [day(100)]
+    cl.post("/api/income/skip", json={"asset_id": a, "key": day(100)})
+    assert due() == {"items": [], "skipped": 1}
+    cl.delete("/api/income/skip")
+    assert len(due()["items"]) == 1
+    tx(date=day(90), kind="DIV", price=7)                         # written by hand
+    assert due()["items"] == []
+
+
+def test_daily_backup(cl, tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "p.db"))
+    db.backup()
+    assert not (tmp_path / "backup").exists()                     # nothing to copy yet
+    db.init()
+    (tmp_path / "backup").mkdir()
+    for i in range(1, 13):
+        (tmp_path / "backup" / f"portfolio-2020-01-{i:02d}.db").write_text("x")
+    (tmp_path / "backup" / "mia-copia.db").write_text("x")
+    with db.session(db.open_local()) as s:
+        s.conn.execute("INSERT INTO settings VALUES ('k','v')")
+    db.backup()
+    names = sorted(f.name for f in (tmp_path / "backup").iterdir())
+    today = f"portfolio-{dt.date.today()}.db"
+    assert len(names) == 11 and "mia-copia.db" in names and names[-1] == today and "portfolio-2020-01-03.db" not in names
+    c = sqlite3.connect(tmp_path / "backup" / today)
+    assert c.execute("SELECT value FROM settings WHERE key='k'").fetchone()[0] == "v"
+    c.close()
+    (tmp_path / "p.db").write_bytes(b"rotto" * 1000)
+    (tmp_path / "backup" / today).unlink()
+    with pytest.raises(sqlite3.DatabaseError):
+        db.backup()
+    assert len(list((tmp_path / "backup").glob("portfolio-2020*.db"))) == 9 and not (tmp_path / "backup" / today).exists()
+
+
+def test_rolling_growth_over_every_start():
+    d = pd.bdate_range("2000-01-03", "2020-12-31")
+    s = pd.Series(1.05 ** ((d - d[0]).days / 365.25), index=d)
+    r = analytics.rolling(s, initial=1000)["10"]
+    assert r["n"] == (d <= "2010-12-31").sum()                       # one start on each trading day that leaves 10 years
+    assert len(r["growth"]["mean"]) == 121 and r["growth"]["mean"][0] == 1000
+    assert r["growth"]["mean"][-1] == pytest.approx(1000 * 1.05 ** 10, rel=1e-3)
+    # half of the starts double at once, half stay flat: the mean and the typical case are not the same thing
+    x = pd.Series(np.where(d < "2010-01-01", 1.0, 2.0), index=d)
+    g = analytics.rolling(x, initial=100)["10"]
+    k = g["n"]
+    up = sum(analytics.month_steps(d)[:k, 120] >= (d < "2010-01-01").sum())
+    assert g["growth"]["mean"][-1] == pytest.approx(100 * (1 + (up - (d[:k] >= "2010-01-01").sum()) / k), abs=.01)
+    m = analytics.rolling(pd.Series(1.0, index=d), initial=100, monthly=10)["1"]["growth"]
+    assert m["mean"][-1] == m["p10"][-1] == pytest.approx(220)       # 100 + 12 deposits, as in `wealth`
+    assert analytics.rolling(s[:300]) == {}
+
+
+def test_personal_pages_follow_the_backup(cl):
+    assert cl.get("/api/settings").json()["pages"] == []
+    data = cl.get("/api/export").json()
+    data["settings"].append({"key": "pages", "value": '[{"id": "prova", "title": "Prova", "cards": []}]'})
+    assert cl.post("/api/restore", json=data).status_code == 200
+    assert cl.get("/api/settings").json()["pages"][0]["id"] == "prova"
+
+
+@pytest.mark.parametrize("key, value", [("pages", "{rotto"), ("pages", '[{"id": "x"}]'), ("strategies", "{rotto")])
+def test_damaged_backup_is_refused_and_changes_nothing(cl, key, value):
+    data = cl.get("/api/export").json()
+    before = cl.get("/api/settings").json()
+    data["settings"] = [{"key": key, "value": value}]
+    assert cl.post("/api/restore", json=data).status_code == 400
+    assert cl.get("/api/settings").json() == before
+
+
+def test_requests_have_a_size_limit(cl):
+    assert cl.post("/api/restore", content=b"x" * (main.MAX_BODY + 1)).status_code == 413
+    assert cl.post("/api/restore", content=iter([b"{}"])).status_code == 413  # no declared size
+    assert cl.post("/api/montecarlo", json={"years": 1e6}).status_code == 422

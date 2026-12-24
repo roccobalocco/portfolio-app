@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, NonNegativeInt, TypeAdapter, ValidationError
@@ -93,7 +93,7 @@ async def guard(request: Request, call_next):
     return resp
 
 
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
 
 
 def _open_cloud(caller):
@@ -326,6 +326,7 @@ class Component(BaseModel):
     chain: list[str]
     weight: float
     label: Optional[str] = None
+    group: Optional[str] = None
 
 
 class Portfolio(BaseModel):
@@ -367,7 +368,7 @@ class InvestReq(BaseModel):
 
 class MCReq(BaseModel):
     components: Optional[list[Component]] = None
-    years: float = 10
+    years: float = Field(10, gt=0, le=60)
     initial: Optional[float] = None
     monthly: float = 0
     n: int = 5000
@@ -381,7 +382,7 @@ class MCReq(BaseModel):
 
 def _clean(obj):
     """Make NaN/inf JSON-safe."""
-    return json.loads(json.dumps(obj, default=str).replace("NaN", "null").replace("Infinity", "null"))
+    return Response(json.dumps(obj, default=str, ensure_ascii=False, separators=(",", ":")).replace("NaN", "null").replace("Infinity", "null"), media_type="application/json")
 
 
 # ------------------------------------------------------------------ assets
@@ -531,7 +532,8 @@ def _iso(s, default=None):
 
 @api.get("/api/settings")
 def get_settings():
-    return {"opening_date": ledger.opening_date(), "strategies": _strategies()}
+    pages = db.one("SELECT value FROM settings WHERE key='pages'")  # personal pages: part of the user's data, not of the code
+    return {"opening_date": ledger.opening_date(), "strategies": _strategies(), "pages": json.loads(pages["value"]) if pages else []}
 
 
 def _strategies():
@@ -616,7 +618,9 @@ def restore(data: dict):
         raise HTTPException(400, "non è un backup di questa app")
     try:
         db.load(db.current().conn, data)
-    except (sqlite3.Error, TypeError, AttributeError):
+        if not all(isinstance(p["cards"], list) for p in get_settings()["pages"]):  # bad settings would lock the owner out at the next start
+            raise ValueError
+    except (sqlite3.Error, TypeError, AttributeError, ValueError, KeyError, OverflowError):
         raise HTTPException(400, "backup danneggiato: nessuna modifica")
     return {"ok": True}
 
@@ -633,6 +637,41 @@ def tx_csv():
     return PlainTextResponse("\n".join(lines), headers={"Content-Disposition": "attachment; filename=movimenti.csv"})
 
 
+class FrontierPortfolio(BaseModel):
+    name: str = Field(max_length=60)
+    weights: dict[str, float]
+
+
+class FrontierReq(BaseModel):
+    components: Optional[list[Component]] = Field(None, max_length=60)
+    portfolios: Optional[list[FrontierPortfolio]] = Field(None, max_length=12)
+    by_region: bool = False  # only when components is omitted
+    min_w: float = Field(0, ge=0, le=1)
+    max_w: float = Field(1, ge=0, le=1)
+    limits: Optional[dict[str, tuple[float, float]]] = None
+    rf: float = Field(0.02, ge=-0.05, le=0.5)
+    start: Optional[dt.date] = None
+    n: int = Field(300, ge=0, le=1000)
+    shrink: bool = True
+
+
+@api.post("/api/frontier")
+def run_frontier(r: FrontierReq):
+    if r.components:
+        comps = [c.model_dump() for c in r.components]
+    else:
+        comps = analytics.current_components()
+        if r.by_region:
+            region = {a["id"]: a["region"] or "n/d" for a in analytics.assets()}
+            comps = [{**c, "group": region[c["asset_id"]]} for c in comps]
+    ports = [p.model_dump() for p in r.portfolios] if r.portfolios else None
+    try:
+        with _heavy:
+            return _clean(frontier.frontier(comps, ports, r.min_w, r.max_w, r.limits, r.rf, r.start and r.start.isoformat(), r.n, r.shrink))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 # ------------------------------------------------------------------ look-through exposure
 @api.get("/api/exposure")
 def get_exposure():
@@ -641,7 +680,7 @@ def get_exposure():
 
 @api.get("/api/exposure/holdings")
 def get_holdings(asset: Optional[int] = None, bonds: bool = True):
-    return exposure.holdings(asset, bonds)
+    return _clean(exposure.holdings(asset, bonds))
 
 
 @api.get("/api/exposure/overlap")
@@ -735,11 +774,15 @@ def components():
     return _clean(analytics.current_components())
 
 
+_heavy = threading.Lock()  # one heavy calculation at a time: the free server has 512 MB
+
+
 @api.post("/api/backtest")
 def run_backtest(r: BacktestReq):
     ports = [{"name": p.name, "is_benchmark": p.is_benchmark, "components": [c.model_dump() for c in p.components]}
              for p in r.portfolios]
-    return _clean(analytics.backtest(ports, r.start, r.end, r.rebalance, r.rf, band=r.band, band_rel=r.band_rel,
+    with _heavy:
+        return _clean(analytics.backtest(ports, r.start, r.end, r.rebalance, r.rf, band=r.band, band_rel=r.band_rel,
                                      initial=r.initial, monthly=r.monthly, inflation=r.inflation))
 
 
@@ -757,8 +800,9 @@ def run_mc(r: MCReq):
     n = min(r.n, 20000)
     if cloud.enabled():  # the free server has 512 MB of memory
         n = max(200, min(n, int(1_500_000 / max(r.years * 12, 1))))
-    return _clean(analytics.montecarlo(comps, r.years, initial, r.monthly, n, r.method,
-                                       r.exp_return, r.exp_vol, r.inflation, start=r.start, rebalance=r.rebalance))
+    with _heavy:
+        return _clean(analytics.montecarlo(comps, r.years, initial, r.monthly, n, r.method,
+                                           r.exp_return, r.exp_vol, r.inflation, start=r.start, rebalance=r.rebalance))
 
 
 @api.post("/api/refresh")
