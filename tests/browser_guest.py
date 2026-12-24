@@ -436,6 +436,66 @@ def check_waiting_shows_the_logo(b):
         assert not pg.errors, pg.errors
 
 
+def check_chart_forms_analysis(b):
+    forms = {"analisi": {"b-growth": "linee barre", "t-plot": "linee barre", "b-dd": "linee area", "b-years": "colonne tabella punti", "r-plot": "linee colonne", "r-grid": "mappa area", "b-corr": "mappa tabella"},
+             "simulazioni": {"lab-plot": "linee colonne area", "mc-fan": "area tabella", "mc-hist": "colonne linee", "fr-w": "tabella barre area"}}
+    # a Plotly that only remembers what it was asked to draw; the real one needs the network
+    fake = """window.Plotly = {react(el, data, layout) { el.last = {data, layout}; el.on = () => {}; el.innerHTML = '<svg></svg>'; el._fullLayout = {_size: {w: 300, h: 300}, width: el.clientWidth, height: el.clientHeight} },
+      relayout() {}, purge(el) { delete el._fullLayout }, Plots: {resize() {}}}"""
+    seen = """id => { const c = document.getElementById(id).closest('.card'), all = [...c.querySelectorAll('.plot, [data-instead], #fr-w')].filter(e => !e.hidden && e.innerHTML);
+      return {n: all.length, text: c.textContent, plot: all.filter(e => e.matches('.plot')).map(e => ({traces: e.last.data.length, hover: e.last.data.map(d => d.hovertemplate || '').join(), x: e.last.layout.xaxis?.showticklabels, y: e.last.layout.yaxis?.showticklabels}))[0] || null} }"""
+    for w in (1366, 390):
+        control("reset=1&PER_GUEST=1000")
+        pg = open_page(b, w, "light" if w > 900 else "dark")
+        pg.route("https://cdn.plot.ly/**", lambda r: r.fulfill(body=fake, content_type="text/javascript", headers={"Access-Control-Allow-Origin": "*"}))
+        pg.add_init_script("Object.defineProperty(HTMLScriptElement.prototype, 'integrity', {set() {}})")
+        pg.reload()
+        enter(pg)
+        pg.click("#ob-demo")
+        pg.wait_for_selector("#demo-bar:not([hidden])")
+        pg.evaluate("""() => { const k = 'portafoglio.prefs.v1', p = JSON.parse(localStorage.getItem(k) || '{}');
+          p.ctl = {...p.ctl, 'b-init': 20000, 'more:analisi/rolling': true, 'more:analisi/grid': true, 'more:analisi/corr': true}; localStorage.setItem(k, JSON.stringify(p)) }""")
+        pg.reload()
+        for hidden in (False, True):
+            asked = []
+            for v, charts in forms.items():
+                pg.evaluate("v => { location.hash = v }", v)
+                pg.wait_for_selector(f"[data-forms={list(charts)[0]}]")
+                if v == "simulazioni":
+                    pg.wait_for_selector("[data-forms=mc-hist]")
+                    pg.click("#fr-go")
+                    pg.wait_for_selector("#fr-out:not([hidden]):not(.wait)")
+                else:
+                    pg.wait_for_selector("[data-forms=b-corr]")
+                pg.wait_for_selector(f"#v-{v}:not(.wait)")
+                pg.wait_for_load_state("networkidle")
+                if hidden:  # the last choice of the first round is still there, after the reload
+                    for i, names in charts.items():
+                        assert pg.get_attribute(f"[data-forms={i}] [aria-pressed=true]", "data-f") == names.split()[-1], i
+                pg.on("request", lambda r: "/api/" in r.url and asked.append(r.url))
+                before = len(asked)
+                for i, names in charts.items():
+                    for f in names.split():
+                        pg.focus(f"[data-forms={i}] [data-f={f}]")
+                        pg.keyboard.press("Enter")
+                        got = pg.evaluate(seen, i)
+                        assert got["n"] == 1 and (not got["plot"] or got["plot"]["traces"]), (i, f, got)
+                        assert pg.evaluate("document.activeElement.dataset.f") == f
+                        if hidden and i in ("b-growth", "t-plot", "mc-fan", "mc-hist"):
+                            assert not re.search(r"\d\.\d{3}(,\d+)? ?€", got["text"]), (i, f, got["text"])
+                            assert not got["plot"] or (":,.0f" not in got["plot"]["hover"] and got["plot"]["x" if i == "mc-hist" else "y"] is False), (i, f, got)
+                    if w < 900:
+                        assert pg.locator(f"[data-forms={i}] button").first.bounding_box()["height"] >= 44
+                    pg.locator(f"[data-forms={i}]").scroll_into_view_if_needed()
+                assert len(asked) == before, asked
+                shot(pg, f"18-grafici-{v}-{w}-{'nascosti' if hidden else 'visibili'}")
+            if not hidden:
+                pg.click("#hide")
+                pg.reload()
+        assert not pg.errors, pg.errors
+        pg.context.close()
+
+
 def check_back_and_untick(b):
     pg = open_page(b)
     pg.click("[data-w=google]")
