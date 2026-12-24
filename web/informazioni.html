@@ -17,14 +17,102 @@
   <h1>Informazioni e privacy</h1>
   <p class="says">Niente pubblicità, niente statistiche su di te, nessun cookie creato dall'app.</p>
 </div>
+<p class="note">Versione del {{date privacy}}. Leggi anche le <a href="/condizioni">condizioni d'uso</a>.</p>
 
 <section><h2>Cos'è</h2><div>
   <p>Un'app per seguire un portafoglio di ETF, azioni e obbligazioni: quanto vale, com'è andato, in quali Paesi e società è investito davvero, e cosa può succedere cambiando i pesi.</p>
-  <p>È il progetto di una persona sola: <a href="https://github.com/roccobalocco" target="_blank" rel="noopener">roccobalocco su GitHub</a>.</p>
+  <p>I calcoli descrivono il passato o casi ipotetici. <b>Non è consulenza finanziaria</b>: prima di decidere controlla i dati del tuo broker.</p>
 </div></section>
 
-<section><h2>Non è consulenza finanziaria</h2><div>
-  <p>I calcoli descrivono il passato o casi ipotetici: non sono consigli per comprare o vendere, né previsioni. I prezzi possono essere in ritardo o sbagliati. Prima di decidere controlla i dati del tuo broker.</p>
+<section id="privacy"><h2>Chi tratta i tuoi dati</h2><div>
+  <!-- titolare --><p>Questa copia dell'app non indica un titolare del trattamento: è pensata per l'uso sul proprio computer, dove i dati restano a te.</p><!-- /titolare -->
+  <p>Per errori dell'app o domande sul codice c'è <a href="https://github.com/roccobalocco" target="_blank" rel="noopener">GitHub</a>. È pubblico: non scriverci dati personali.</p>
+</div></section>
+
+<section><h2>Se usi l'app senza account</h2><div>
+  <p>Non ti chiediamo nome, e-mail o password e il login di Google non viene caricato.</p>
+  <ul>
+    <li><b>Il portafoglio</b> (titoli, movimenti, note, strategie, file caricati) è salvato solo nel tuo browser. A ogni operazione il browser lo manda al server, che fa il calcolo e risponde. Il server lo tiene in memoria solo per quel tempo: non lo salva e non lo scrive nei registri.</li>
+    <li><b>I codici dei titoli</b> restano sul server insieme ai prezzi, senza dire chi li ha chiesti.</li>
+    <li><b>L'indirizzo IP</b> resta nella memoria del server, con il numero di richieste, per fermare chi ne fa troppe. Si perde quando il server si riavvia.</li>
+  </ul>
+  <p>Se cancelli i dati del browser, usi una finestra in incognito o cambi dispositivo, il portafoglio non c'è più. Safari cancella i dati di un sito dopo 7 giorni senza visite. Per non perderlo scarica il backup.</p>
+</div></section>
+
+<section><h2>Se usi l'app con un account</h2><div>
+  <p>Entra solo chi è stato invitato. In questo caso conserviamo:</p>
+  <ul>
+    <li><b>Il portafoglio</b>, cifrato con una chiave diversa per ogni persona, in un archivio di Google nell'Unione europea (Belgio, Paesi Bassi e Finlandia). Gli amministratori non lo vedono dall'app. Il server però deve decifrarlo per fare i calcoli: chi lo gestisce ha la chiave.</li>
+    <li><b>La tua e-mail</b>, in chiaro, nell'elenco di chi può entrare, con ruolo, stato e limite di richieste. La vedono gli amministratori, insieme a quante richieste hai fatto oggi e all'ultimo accesso.</li>
+    <li><b>I dati del login</b>, gestiti da Google Firebase: e-mail, nome e foto del profilo Google, indirizzo IP, tipo di browser.</li>
+    <li><b>I titoli segnalati</b> perché senza prezzo: solo il codice ISIN e le date dei tentativi, senza dire chi l'ha chiesto.</li>
+  </ul>
+  <p>L'indirizzo IP è usato come per chi non ha un account.</p>
+</div></section>
+
+<section><h2>Se usi l'app sul tuo computer</h2><div>
+  <p>Non c'è login e il portafoglio resta in un file su quel computer. Escono solo i codici dei titoli, per chiedere prezzi e composizioni, e la richiesta della libreria dei grafici.</p>
+</div></section>
+
+<section><h2>Perché usiamo i dati</h2><div>
+  <div class="scroll"><table>
+    <thead><tr><th>Scopo</th><th>Dati</th><th>Base giuridica</th></tr></thead>
+    <tbody>
+      <tr><td>Fare i calcoli che chiedi e mostrarti il portafoglio</td><td>Portafoglio, indirizzo IP</td><td>Il servizio che hai chiesto accettando le condizioni d'uso (art. 6, par. 1, lett. b del GDPR)</td></tr>
+      <tr><td>Farti entrare e conservare i dati del tuo account</td><td>E-mail, dati del login, portafoglio</td><td>Lo stesso servizio (lett. b)</td></tr>
+      <tr><td>Evitare abusi e non superare i limiti dei servizi gratuiti</td><td>Indirizzo IP, numero di richieste, ultimo accesso</td><td>Il nostro interesse a tenere l'app sicura e disponibile (lett. f). Puoi opporti scrivendoci</td></tr>
+      <tr><td>Rispondere a chi scrive e alle richieste sui dati</td><td>Il tuo messaggio e il tuo indirizzo</td><td>Il nostro interesse a rispondere (lett. f) o un obbligo di legge (lett. c)</td></tr>
+    </tbody>
+  </table></div>
+  <p>Dare i dati è una tua scelta. Senza indirizzo IP nessun sito può risponderti; senza e-mail non puoi avere un account, ma puoi usare l'app senza. Nessuna decisione su di te è presa in automatico e nessun dato è venduto.</p>
+</div></section>
+
+<section><h2>Chi altro riceve dati</h2><div>
+  <ul>
+    <li><b>Render</b> (Stati Uniti) esegue il server, in Germania. Passano da lì l'indirizzo IP e tutto ciò che mandi al server (<a href="https://render.com/privacy" target="_blank" rel="noopener">privacy di Render</a>). Render usa anche Cloudflare per proteggere la rete.</li>
+    <li><b>Google Firebase</b>, solo se scegli "Accedi con Google": gestisce il login, che è trattato negli Stati Uniti, e conserva i dati cifrati nell'Unione europea (<a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener">privacy di Firebase</a>).</li>
+    <li><b>Plotly</b> (Canada) riceve il tuo indirizzo IP quando apri il primo grafico, perché la libreria arriva dal suo sito (<a href="https://plotly.com/privacy/" target="_blank" rel="noopener">privacy di Plotly</a>).</li>
+    <li><b>Le fonti dei prezzi</b> ricevono dal nostro server solo i codici dei titoli o le parole che cerchi, mai chi li possiede.</li>
+  </ul>
+  <p>Google e Render dichiarano di aderire all'accordo tra Unione europea e Stati Uniti sulla protezione dei dati (Data Privacy Framework). Per il Canada c'è una decisione della Commissione europea che riconosce una protezione adeguata alle aziende.</p>
+</div></section>
+
+<section><h2>Per quanto tempo</h2><div>
+  <ul>
+    <li><b>Portafoglio senza account:</b> sul server solo il tempo del calcolo, nel browser finché lo cancelli.</li>
+    <li><b>Portafoglio e e-mail di un account:</b> finché elimini l'account. Se un amministratore ti toglie l'accesso, il portafoglio cifrato non si cancella da solo: scrivici e lo eliminiamo.</li>
+    <li><b>Dati del login:</b> Google può tenerli nelle sue copie fino a 180 giorni dopo l'eliminazione, e gli indirizzi IP per alcune settimane.</li>
+    <li><b>Indirizzi IP e conteggi:</b> finché il server si riavvia. Render tiene i propri registri tecnici per il tempo che gli serve.</li>
+    <li><b>Messaggi che ci scrivi:</b> il tempo per rispondere e, se serve, per dimostrare di averlo fatto.</li>
+  </ul>
+</div></section>
+
+<section><h2>Cosa resta nel tuo browser</h2><div>
+  <div class="scroll"><table>
+    <thead><tr><th>Cosa</th><th>Perché</th><th>Fino a quando</th></tr></thead>
+    <tbody>
+      <tr><td><b>Portafoglio</b> (solo senza account)</td><td>È l'unico posto in cui è salvato.</td><td>Finché premi "Cancella tutto" in Menu, "I tuoi dati", o lo cancella il browser.</td></tr>
+      <tr><td><b>Testi accettati</b> (solo online)</td><td>Versione, data e modo in cui entri, per non chiederlo ogni volta. Non lo mandiamo al server.</td><td>Finché premi "Cancella tutto" o cancelli i dati del browser.</td></tr>
+      <tr><td><b>Accesso</b> (solo con un account)</td><td>Per non chiederti il login a ogni pagina.</td><td>Finché chiudi la scheda. Se scegli "Resta collegato", finché premi "Esci".</td></tr>
+      <tr><td><b>Le tue scelte</b></td><td>Tema, colonne, riquadri aperti e i valori che scrivi in Analisi e Simulazioni. Si salvano solo se cambi qualcosa.</td><td>Finché le cancelli. Con un account "Esci" cancella i valori scritti, non tema e disposizione.</td></tr>
+      <tr><td><b>Pesi del laboratorio</b></td><td>Per ritrovare la prova che stavi facendo.</td><td>Finché premi "Torna ai pesi attuali", cambi titoli o movimenti, o esci.</td></tr>
+      <tr><td><b>Avvisi già mostrati</b> (solo online)</td><td>Per non ripeterli.</td><td>Finché chiudi la scheda.</td></tr>
+    </tbody>
+  </table></div>
+  <p><button data-forget>Cancella le scelte salvate in questo browser</button></p>
+  <p>Il pulsante cancella le tue scelte e i pesi del laboratorio, non il portafoglio. Nulla di questo serve a seguirti o a farti pubblicità. Sono dati tecnici: il Garante chiede di spiegarli, non di mostrare un banner (<a href="https://www.garanteprivacy.it/home/docweb/-/docweb-display/docweb/9677876" target="_blank" rel="noopener">Linee guida del 10 giugno 2021</a>).</p>
+  <p>Online possono esserci cookie di altri: Cloudflare può metterne uno di sicurezza (<code>__cf_bm</code>, scade dopo 30 minuti senza attività). Google usa i propri nella finestra in cui fai l'accesso.</p>
+</div></section>
+
+<section><h2>I tuoi diritti</h2><div>
+  <p>Puoi chiedere una copia dei tuoi dati, farli correggere, cancellare o limitare, riceverli in un formato riutilizzabile e opporti al loro uso. Molte cose le fai da solo:</p>
+  <ul>
+    <li><b>Scaricare:</b> Menu, "Scarica backup". Il file contiene tutto il portafoglio e non è cifrato.</li>
+    <li><b>Correggere:</b> titoli e movimenti si cambiano dalla pagina Movimenti.</li>
+    <li><b>Eliminare senza account:</b> Menu, "I tuoi dati", "Cancella tutto". Sul server non c'è nulla da eliminare.</li>
+    <li><b>Eliminare con un account:</b> Menu, "Account", "Elimina i miei dati e il mio login". Cancella subito portafoglio, login e permesso di entrare (l'e-mail di un amministratore resta nell'elenco).</li>
+  </ul>
+  <p>Per il resto scrivi all'indirizzo indicato sopra: rispondiamo entro un mese. Puoi sempre presentare un reclamo al <a href="https://www.garanteprivacy.it" target="_blank" rel="noopener">Garante per la protezione dei dati personali</a>.</p>
 </div></section>
 
 <section><h2>Da dove vengono i dati</h2><div>
@@ -40,54 +128,6 @@
   <p>Il codice ha licenza <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">GNU AGPL 3.0</a>, senza alcuna garanzia. I caratteri <a href="/static/fonts/OFL-Manrope.txt">Manrope</a> e <a href="/static/fonts/OFL-GoogleSans.txt">Google Sans</a> hanno licenza SIL Open Font 1.1. Il logo Google è un marchio di Google.</p>
 </div></section>
 
-<section id="privacy"><h2>Privacy: cosa resta nel tuo browser</h2><div>
-  <div class="scroll"><table>
-    <thead><tr><th>Cosa</th><th>Perché</th><th>Fino a quando</th></tr></thead>
-    <tbody>
-      <tr><td><b>Accesso</b> (solo online)</td><td>Per non chiederti il login a ogni pagina.</td><td>Finché chiudi la scheda. Se scegli "Resta collegato", finché premi "Esci".</td></tr>
-      <tr><td><b>Le tue scelte</b></td><td>Tema, colonne, riquadri aperti e i valori che scrivi in Analisi e Simulazioni. Si salvano solo se cambi qualcosa.</td><td>Finché le cancelli. Online "Esci" cancella i valori scritti, non tema e disposizione.</td></tr>
-      <tr><td><b>Pesi del laboratorio</b></td><td>Per ritrovare la prova che stavi facendo.</td><td>Finché premi "Torna ai pesi attuali", cambi titoli o movimenti, o esci.</td></tr>
-      <tr><td><b>Avvisi già mostrati</b> (solo online)</td><td>Per non ripeterli.</td><td>Finché chiudi la scheda.</td></tr>
-    </tbody>
-  </table></div>
-  <p><button data-forget>Cancella le scelte salvate in questo browser</button></p>
-  <p>Nulla di questo serve a seguirti o a farti pubblicità. Sono dati tecnici: il Garante chiede di spiegarli, non di mostrare un banner (<a href="https://www.garanteprivacy.it/home/docweb/-/docweb-display/docweb/9677876" target="_blank" rel="noopener">Linee guida del 10 giugno 2021</a>).</p>
-  <p>Online possono esserci cookie di altri: Cloudflare, usato da Render che ospita l'app, può metterne uno di sicurezza (<code>__cf_bm</code>, scade dopo 30 minuti senza attività). Google usa i propri nella finestra in cui fai l'accesso.</p>
-</div></section>
-
-<section><h2>Se usi l'app sul tuo computer</h2><div>
-  <p>Non c'è login e il portafoglio resta in un file su quel computer. Escono solo i codici dei titoli, per chiedere prezzi e composizioni, e la richiesta della libreria dei grafici.</p>
-</div></section>
-
-<section><h2>Se usi l'app online</h2><div>
-  <p>Sul server restano:</p>
-  <ul>
-    <li><b>Il portafoglio:</b> titoli, movimenti, strategie e file di composizione, cifrati con una chiave diversa per ogni persona. Gli amministratori non li vedono dall'app. Il server però deve decifrarli per fare i calcoli: chi lo gestisce ha la chiave.</li>
-    <li><b>La tua e-mail:</b> in chiaro, nell'elenco di chi può entrare, con ruolo, stato e limite di richieste. La vedono gli amministratori, insieme a quante richieste hai fatto oggi e all'ultimo accesso.</li>
-    <li><b>L'indirizzo IP:</b> solo nella memoria del server, per fermare chi fa troppe richieste. Si perde quando il server si riavvia.</li>
-    <li><b>I titoli di cui non troviamo il prezzo:</b> solo il codice ISIN e le date dei tentativi, senza dire chi l'ha chiesto.</li>
-  </ul>
-</div></section>
-
-<section><h2>Chi altro riceve dati</h2><div>
-  <ul>
-    <li><b>Google Firebase</b> gestisce il login (e-mail, nome e foto del profilo Google, indirizzo IP) e conserva i dati cifrati. Il login è trattato negli Stati Uniti e gli indirizzi IP restano alcune settimane (<a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener">privacy di Firebase</a>). A ogni apertura il browser scarica da Google anche il programma del login.</li>
-    <li><b>Render</b> esegue il server e quindi riceve il tuo indirizzo IP (<a href="https://render.com/privacy" target="_blank" rel="noopener">privacy di Render</a>).</li>
-    <li><b>Plotly</b> riceve il tuo indirizzo IP quando apri il primo grafico: la libreria arriva dal suo sito.</li>
-    <li><b>Le fonti dei prezzi</b> ricevono dal server solo i codici dei titoli, mai chi li possiede.</li>
-  </ul>
-</div></section>
-
-<section><h2>Scaricare, correggere, eliminare</h2><div>
-  <ul>
-    <li><b>Scaricare:</b> Menu, "Scarica backup". Il file contiene tutto il portafoglio e non è cifrato.</li>
-    <li><b>Correggere:</b> titoli e movimenti si cambiano dalla pagina Movimenti.</li>
-    <li><b>Eliminare:</b> online, Menu, "Account", "Elimina i miei dati e il mio login". Cancella subito portafoglio, login e permesso di entrare (l'e-mail di un amministratore resta nell'elenco). Google può tenere i dati del login nelle sue copie fino a 180 giorni.</li>
-  </ul>
-  <p>I dati restano finché li elimini tu. Se un amministratore ti toglie l'accesso, il portafoglio cifrato non si cancella da solo: chiedi a chi ti aveva invitato.</p>
-  <p>Scrivi a quella persona anche per ogni altra richiesta sui tuoi dati. Puoi sempre presentare un reclamo al <a href="https://www.garanteprivacy.it" target="_blank" rel="noopener">Garante per la protezione dei dati personali</a>.</p>
-</div></section>
-<!-- The owner still has to add here who the data controller is, a contact, the legal basis and where Firestore keeps the data. See README, "Informazioni e privacy". -->
 </main>
 </body>
 </html>
