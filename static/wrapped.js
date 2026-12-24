@@ -23,6 +23,7 @@ const span = (from, to) => { // every month touched, as AAAA-MM
 };
 
 // ====================================================================== drawing
+const sample = () => data?.pf.demo ? 'Portafoglio di esempio, non risultati reali. ' : ''; // on every picture: it must not pass for somebody's money
 function pen(g, tone, grow) {
   const slab = getComputedStyle(document.documentElement).getPropertyValue('--slab').trim();
   const [bg, fg] = tone === 'ink' ? [INK, slab] : [slab, INK];
@@ -53,7 +54,7 @@ function pen(g, tone, grow) {
     g.globalAlpha = alpha; g.fillStyle = fg; g.beginPath(); g.roundRect(x, y, w, h, radii); g.fill(); g.globalAlpha = 1;
   }
   function note(s) { // small print, from the bottom up; gives back the space left above
-    const l = wrap(s, 34, W - 2 * M, 9, 600);
+    const l = wrap(sample() + s, 34, W - 2 * M, 9, 600);
     l.forEach((t, i) => text(t, M, H - M - (l.length - 1 - i) * 46, 34, {weight: 600}));
     return H - M - (l.length - 1) * 46 - 34 - 56;
   }
@@ -239,7 +240,7 @@ function paint(canvas, card, grow = 1) { card.draw(pen(canvas.getContext('2d'), 
 function show(i, animate = true) {
   at = Math.max(0, Math.min(cards.length - 1, i)); const c = cards[at], canvas = q('canvas'), t0 = performance.now(); cancelAnimationFrame(frame);
   dlg.dataset.card = c.id;
-  q('.wr-text').textContent = `Scheda ${at + 1} di ${cards.length}. ${c.say}`;
+  q('.wr-text').textContent = `Scheda ${at + 1} di ${cards.length}. ${sample()}${c.say}`;
   q('.wr-bars').innerHTML = cards.map((_, n) => `<i class="${n < at ? 'done' : n === at ? 'now' : ''}"><b></b></i>`).join('');
   q('.wr-prev').setAttribute('aria-disabled', !at); q('.wr-next').setAttribute('aria-disabled', at === cards.length - 1); // not `disabled`: the focus would be lost
   if (!animate || calm.matches) return paint(canvas, c);
