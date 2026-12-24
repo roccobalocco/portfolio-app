@@ -22,7 +22,7 @@ from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, NonNegativeInt, TypeAdapter, ValidationError
 
-from . import analytics, cloud, db, exposure, frontier, importer, insights, ledger, prices, readers, share, vault
+from . import analytics, cloud, db, demo, exposure, frontier, importer, insights, ledger, prices, readers, share, vault
 
 cloud.check_config()
 if cloud.enabled():
@@ -120,6 +120,7 @@ class SessionRoute(APIRoute):
             try:
                 before = c.total_changes
                 with db.session(c) as s:
+                    demo.guard(request.method, request.url.path)
                     resp = await handler(request)
                 if caller and not s.discard and c.total_changes != before:
                     await run_in_threadpool(vault.save, caller.uid, caller.token, db.dump(c), state)
@@ -553,7 +554,27 @@ def _iso(s, default=None):
 @api.get("/api/settings")
 def get_settings():
     pages = db.one("SELECT value FROM settings WHERE key='pages'")  # personal pages: part of the user's data, not of the code
-    return {"opening_date": ledger.opening_date(), "strategies": _strategies(), "pages": json.loads(pages["value"]) if pages else []}
+    return {"opening_date": ledger.opening_date(), "strategies": _strategies(), "pages": json.loads(pages["value"]) if pages else [],
+            **demo.state()}
+
+
+# ------------------------------------------------------------------ first access and sample portfolio
+@api.post("/api/welcome")
+def welcome_answered():
+    demo.answered()
+    return {"ok": True}
+
+
+@api.post("/api/demo")
+def load_demo():
+    demo.load()
+    return {"ok": True}
+
+
+@api.delete("/api/demo")
+def remove_demo():
+    demo.remove()
+    return {"ok": True}
 
 
 def _strategies():
@@ -664,7 +685,8 @@ def tx_csv():
 
 @api.get("/api/share")
 def share_table(amounts: bool = False):
-    return share.table(amounts)
+    r = share.table(amounts)
+    return {**r, "name": "esempio-" + r["name"]} if demo.ids() else r
 
 
 class FrontierPortfolio(BaseModel):
@@ -742,7 +764,7 @@ def delete_composition(aid: int):
 # ------------------------------------------------------------------ analytics
 @api.get("/api/portfolio")
 def get_portfolio(force: bool = False):
-    return _clean(analytics.portfolio(force=force))
+    return _clean({**analytics.portfolio(force=force), "demo": bool(demo.ids())})
 
 
 @api.get("/api/income")
