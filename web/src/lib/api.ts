@@ -1,6 +1,6 @@
 export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } }
-/** Filled by the login and the quota notice; empty in local mode. */
-export const auth: {token: (() => Promise<string>) | null; expired: ((m: string) => void) | null; quota: ((h: Headers) => void) | null} = {token: null, expired: null, quota: null};
+/** Filled by the login, the quota notice and the sample portfolio. */
+export const auth: {token: (() => Promise<string>) | null; expired: ((m: string) => void) | null; quota: ((h: Headers) => void) | null; unlock: ((path: string, method?: string) => Promise<boolean> | false) | null} = {token: null, expired: null, quota: null, unlock: null};
 // free hosting plans have a daily quota: a stuck page or a held key must not use it up
 const callsMax = () => auth.token ? 50 : 90;
 let calls: number[] = [], stop = 0;
@@ -13,7 +13,7 @@ function limitCalls() {
 }
 const isControl = (path: string) => path === '/api/me' || path === '/api/account' || path.startsWith('/api/admin/'); // the server counts these apart: they must work when the rest is used up
 export interface Options { method?: string; body?: FormData | string | object | undefined }
-async function call(path: string, opt: Options = {}) {
+async function call(path: string, opt: Options = {}): Promise<Response> {
   if (!isControl(path)) limitCalls();
   const headers: Record<string, string> = {}, raw = opt.body instanceof FormData;
   if (opt.body && !raw) headers['Content-Type'] = 'application/json';
@@ -22,6 +22,7 @@ async function call(path: string, opt: Options = {}) {
   const r = await fetch(path, {method: opt.method ?? 'GET', headers, body: body ?? null});
   auth.quota?.(r.headers);
   if (!r.ok) {
+    if (r.headers.has('X-Demo') && await auth.unlock?.(path, opt.method)) return call(path, opt); // the sample was in the way
     let m: unknown = r.statusText; try { m = (await r.json()).detail || m } catch {}
     const text = Array.isArray(m) ? 'controlla i campi inseriti' : String(m);
     if (r.status === 401) auth.expired?.(text);

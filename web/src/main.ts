@@ -11,6 +11,8 @@ import {retry, start} from './login';
 import {menuHere} from './menu';
 import * as dashboard from './pages/dashboard';
 import {loadIncome} from './pages/income';
+import {useStrategy} from './pages/strategy';
+import * as onboarding from './onboarding';
 import * as share from './share';
 import * as UI from './ui';
 
@@ -32,12 +34,15 @@ async function fetchCode<T>(v: string, get: () => Promise<T>): Promise<T | null>
     S.loaded[v] = false; return null;
   } finally { busy(box, false) }
 }
+app.ready = async v => {
+  if (!code[v]) { const m = await fetchCode(v, PAGES[v]!); if (!m) return false; if (!code[v]) { code[v] = m; m.init() } }
+  return true;
+};
 async function open(v: string) {
   if (v === 'dashboard') return loadIncome();
   if (v === 'admin') return; // its own module loads it, see login.ts
   if (S.pages[v]) return (await fetchCode(v, () => import('./pages/personal')))?.load(v);
-  if (!code[v]) { const m = await fetchCode(v, PAGES[v]!); if (!m) return; if (!code[v]) { code[v] = m; m.init() } }
-  return code[v]!.load();
+  if (await app.ready(v)) return code[v]!.load();
 }
 function route() {
   const hash = location.hash.slice(1), v = VIEWS.includes(hash) ? hash : UI.p.start;
@@ -55,6 +60,10 @@ app.changed = async () => {
   forgetPages(); if (here) S.loaded.movimenti = true;
   S.comps = []; try { localStorage.removeItem(LAB_KEY) } catch {}
 };
+async function reloadAll() { // the whole content changed: sample portfolio loaded or removed
+  S.strats = (await api<Settings>('/api/settings')).strategies; useStrategy(0);
+  await app.changed(); route();
+}
 function addPages(list: Page[], titles: Record<string, string>) {
   list.filter(p => /^[a-z]+$/.test(p.id) && !VIEWS.includes(p.id)).forEach(p => {
     S.pages[p.id] = p; VIEWS.push(p.id); titles[p.id] = p.title;
@@ -78,6 +87,7 @@ async function boot() {
   S.opening = cfg.opening_date ?? null; S.strats = cfg.strategies || [];
   const titles: Record<string, string> = {dashboard: 'Riepilogo', esposizione: 'Esposizione', andamento: 'Andamento', analisi: 'Analisi', simulazioni: 'Simulazioni', movimenti: 'Movimenti', admin: 'Admin'};
   addPages(cfg.pages || [], titles);
+  onboarding.init(cfg, reloadAll);
   await terms;
   UI.foldNotes(document); UI.initCards(); UI.initCaps(); mark(document.body);
   dashboard.init(); UI.initKeep();
@@ -109,6 +119,7 @@ async function boot() {
     refresh.disabled = true; $('updated').textContent = 'Aggiornamento…';
     const e = await dashboard.loadPortfolio(api('/api/refresh', {method: 'POST'})); refresh.disabled = false; toast(e ? 'Errore: ' + message(e) : 'Prezzi aggiornati');
   };
+  onboarding.welcome();
 }
 start(boot).catch(e => {
   document.body.classList.add('signed-out'); retry('Avvio non riuscito: ' + message(e));

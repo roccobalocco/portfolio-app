@@ -1,4 +1,4 @@
-/* the story of cards (wrapped.js): the picture as large as the screen allows, the commands around it and never over it */
+/* the story of cards (web/src/story): the picture as large as the screen allows, the commands around it and never over it */
 .wr { width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; box-shadow: none; overflow: hidden; padding: max(8px, env(safe-area-inset-top)) 12px max(8px, env(safe-area-inset-bottom)) }
 .wr[open] { display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 6px; justify-items: center }
 .wr-bars { grid-area: 1 / 1 } .wr-top { grid-area: 2 / 1 } .wr-stage { grid-area: 3 / 1 } .wr-out { grid-area: 4 / 1 }

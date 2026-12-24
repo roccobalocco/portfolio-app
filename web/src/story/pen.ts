@@ -6,7 +6,8 @@ interface TextStyle { weight?: number; align?: CanvasTextAlign; on?: boolean }
 interface ParaStyle { rows?: number; weight?: number; max?: number; lead?: number }
 interface ColumnStyle { alpha?: (i: number) => number; x0?: number; x1?: number; gap?: number }
 export type Pen = ReturnType<typeof pen>;
-export function pen(g: CanvasRenderingContext2D, tone: Tone, grow: number) {
+/** first: words put before every small print. */
+export function pen(g: CanvasRenderingContext2D, tone: Tone, grow: number, first: string) {
   const slab = getComputedStyle(document.documentElement).getPropertyValue('--slab').trim();
   const [bg, fg] = tone === 'ink' ? [INK, slab] as const : [slab, INK] as const;
   g.globalAlpha = 1; g.fillStyle = bg; g.fillRect(0, 0, W, H); g.textBaseline = 'alphabetic';
@@ -36,7 +37,7 @@ export function pen(g: CanvasRenderingContext2D, tone: Tone, grow: number) {
     g.globalAlpha = alpha; g.fillStyle = fg; g.beginPath(); g.roundRect(x, y, w, h, radii); g.fill(); g.globalAlpha = 1;
   }
   function note(s: string) { // small print, from the bottom up; gives back the space left above
-    const l = wrap(s, 34, W - 2 * M, 9, 600);
+    const l = wrap(first + s, 34, W - 2 * M, 9, 600);
     l.forEach((t, i) => text(t, M, H - M - (l.length - 1 - i) * 46, 34, {weight: 600}));
     return H - M - (l.length - 1) * 46 - 34 - 56;
   }

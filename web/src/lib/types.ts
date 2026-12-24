@@ -9,10 +9,10 @@ type Money = Record<'value' | 'cost' | 'pnl' | 'pnl_pct' | 'day_change' | 'day_c
 export type Totals = Money & Record<'n_positions' | 'stamp' | 'ter_missing', number>;
 export type Position = Asset & Money & {qty: number; avg_price: number; last: number; weight: number; quote_time: N};
 export interface Share { label: string; value: number; weight: number }
-export interface Portfolio { positions: Position[]; totals: Totals; allocation: Record<'asset_class' | 'area' | 'region' | 'instrument', Share[]>; updated: string }
+export interface Portfolio { positions: Position[]; totals: Totals; allocation: Record<'asset_class' | 'area' | 'region' | 'instrument', Share[]>; updated: string; demo: boolean }
 export interface Transaction { id: number; asset_id: number; asset_name: string; date: string; kind: string; quantity: number; price: number; fees: number; note: string; source: string | null }
 
-export interface Settings { opening_date: string | null; strategies: Strategy[]; pages: Page[] }
+export interface Settings { opening_date: string | null; strategies: Strategy[]; pages: Page[]; demo: boolean; welcome: boolean }
 export interface Me { email: string | null; role: string; quota: {used: number; limit: number} | null; tickets?: number }
 export interface User { email: string; role: string; status: string; daily: N; used: number; limit: number; at_limit: boolean; last_seen: string | null }
 export interface Ticket { isin: string; status: 'open' | 'manual' | 'done'; symbol?: string | null; tries?: number; created: string; last_try?: string | null }

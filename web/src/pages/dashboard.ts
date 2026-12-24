@@ -6,6 +6,7 @@ import {narrow} from '../lib/plot';
 import {S} from '../lib/state';
 import {mark} from '../lib/terms';
 import {series} from '../lib/theme';
+import * as onboarding from '../onboarding';
 import * as UI from '../ui';
 import {renderRibbon} from './ribbon';
 import {invest, refreshStrategy, useStrategy} from './strategy';
@@ -16,6 +17,7 @@ export async function loadPortfolio(answer = api<Portfolio>('/api/portfolio')) {
   try {
     const next = await answer, text = (pf: Portfolio | null) => JSON.stringify({...pf, updated: ''});
     if (text(next) !== text(S.pf)) { S.pf = next; renderDashboard() }
+    onboarding.update(next);
     $('updated').textContent = 'Aggiornato ' + new Date().toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'});
   } catch (e) { $('updated').textContent = 'Errore: ' + message(e); return e }
 }

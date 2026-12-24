@@ -11,11 +11,12 @@ import {H, W, pen} from './pen';
 const PERIODS = {anno: 'Quest\'anno', '12-mesi': 'Ultimi 12 mesi', inizio: 'Dall\'inizio dello storico'};
 let dlg: HTMLDialogElement | null = null, data: Data | null = null, cards: Card[] = [], at = 0, period: Period = 'anno', frame = 0, run = 0;
 const q = <T extends HTMLElement = HTMLElement>(s: string) => dlg!.querySelector<T>(s)!, check = (name: string) => q<HTMLInputElement>(`[name=${name}]`), canvas = () => q<HTMLCanvasElement>('canvas'), calm = matchMedia('(prefers-reduced-motion: reduce)');
-const paint = (card: Card, grow = 1) => card.draw(pen(canvas().getContext('2d')!, card.tone, grow));
+const sample = () => data?.pf.demo ? 'Portafoglio di esempio, non risultati reali. ' : ''; // on every picture: it must not pass for somebody's money
+const paint = (card: Card, grow = 1) => card.draw(pen(canvas().getContext('2d')!, card.tone, grow, sample()));
 function show(i: number, animate = true) {
   at = Math.max(0, Math.min(cards.length - 1, i)); const c = cards[at]!, t0 = performance.now(); cancelAnimationFrame(frame);
   dlg!.dataset.card = c.id;
-  q('.wr-text').textContent = `Scheda ${at + 1} di ${cards.length}. ${c.say}`;
+  q('.wr-text').textContent = `Scheda ${at + 1} di ${cards.length}. ${sample()}${c.say}`;
   q('.wr-bars').innerHTML = cards.map((_, n) => `<i class="${n < at ? 'done' : n === at ? 'now' : ''}"><b></b></i>`).join('');
   q('.wr-prev').setAttribute('aria-disabled', String(!at)); q('.wr-next').setAttribute('aria-disabled', String(at === cards.length - 1)); // not `disabled`: the focus would be lost
   if (!animate || calm.matches) return paint(c);

@@ -66,6 +66,7 @@ def serve(kind):
             c.execute(add, (aid, d.isoformat(), "BUY", 7, at[d], 1.5, ""))
         for d in months[1::2]:
             c.execute(add, (aid, d.isoformat(), "DIV", 0, 47.13, 0, ""))
+    c.execute("INSERT INTO settings VALUES ('welcome', 'true')")  # already greeted: the first question would cover the empty page
     c.commit()
     c.close()
     uvicorn.run(main.app, host="127.0.0.1", port=PORTS[kind], log_level="warning")

@@ -14,5 +14,6 @@ export const atLimit = () => !!S.me.quota && S.me.quota.used >= S.me.quota.limit
 /** Filled by main.ts: a page that imported main back would make a circle. */
 export const app = {
   changed: async () => {}, // the user's data changed: read it again
+  ready: async (_view: string) => false, // fetches the code of a page; false: it did not arrive
   resume: () => {},        // the daily limit was raised: go on from where the app stopped
 };

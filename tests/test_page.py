@@ -30,8 +30,9 @@ def test_every_page_opens(url):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if "Content Security Policy" in m.text else None)
         page.route(lambda u: not u.startswith(url), lambda r: r.abort())  # no charts and fonts: the test must not depend on other sites
-        page.goto(url + "/#movimenti")
-        page.click("#a-new")
+        page.goto(url)
+        page.click("#ob-own")  # the welcome of an empty account
+        page.click("[data-way=a-new]")
         page.fill("#af-name", "Titolo inventato")
         page.select_option("#af-source", "manual")
         page.fill("#af-mprice", "12")
