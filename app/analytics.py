@@ -19,6 +19,10 @@ def _f(x, nd=6):
     return round(float(x), nd)
 
 
+def _days(idx):
+    return np.datetime_as_string(idx.values, unit="D").tolist()
+
+
 def today():
     return dt.date.today().isoformat()
 
@@ -259,7 +263,7 @@ def performance(start=None, end=None, benchmark=None):
 
     sub = slice(max(base_i, 0), i1 + 1)
     series = {
-        "dates": [d.strftime("%Y-%m-%d") for d in idx[sub]],
+        "dates": _days(idx[sub]),
         "value": [_f(x, 2) for x in V.iloc[sub]],
         "invested": [_f(x, 2) for x in h["invested"].iloc[sub]],
         "twr": [_f(x / twr_s - 1) for x in twr.iloc[sub]],
@@ -321,7 +325,6 @@ def performance(start=None, end=None, benchmark=None):
     yearly = [{"year": d.year, "return": _f(yret[d]), "value": _f(Vy[d], 2), "flows": _f(Fy[d], 2),
                "gain": _f(Vy[d] - Vy_prev[d] - Fy[d], 2)} for d in ye.index]
 
-    snaps = db.rows("SELECT * FROM snapshots ORDER BY date")
     return {
         "start": idx[i0].strftime("%Y-%m-%d"), "end": idx[i1].strftime("%Y-%m-%d"),
         "first_date": idx[0].strftime("%Y-%m-%d"),
@@ -329,7 +332,7 @@ def performance(start=None, end=None, benchmark=None):
                 "annualized": ann, "irr": irr, "irr_period": (1 + irr) ** (days / 365) - 1 if irr is not None else None,
                 "max_drawdown": float(dd.min()) if len(dd) else None},
         "series": series, "benchmark": bench, "per_asset": per,
-        "monthly": monthly, "yearly": yearly, "snapshots": snaps,
+        "monthly": monthly, "yearly": yearly,
     }
 
 
@@ -396,6 +399,9 @@ def spliced(chain, adj, segments=None):
         q = adj[sym].dropna()
         if q.empty:
             continue
+        still = int((q != q.iloc[0]).values.argmax())  # Yahoo repeats the first quote for months in some new ETFs
+        if still > 5:
+            q = q.iloc[still:]
         others = [adj[x].dropna() for x in chain if x != sym and x in adj.columns]
         ref = next((o for o in sorted(others, key=len, reverse=True) if len(o)), None)
         q, fixed = repaired(q, ref)
@@ -444,9 +450,7 @@ def auto_proxies(a):
         # most specific match first ("pacifico ex giappone" must not match "giappone")
         hits = [k for k in REGION_PROXY if k in reg and not (k == "giappone" and "ex giappone" in reg)]
         for k in sorted(hits, key=len, reverse=True)[:1]:
-            v = REGION_PROXY[k]
-            if True:
-                out.append(v)
+            out.append(REGION_PROXY[k])
         if not hits:
             out.append("EIMI.MI" if a.get("area") == "Emergenti" else "IWDA.AS")
     return out
@@ -488,20 +492,21 @@ def _index_from(df, w, rebalance, band=0.05, band_rel=0.25):
     """Value of the portfolio and number of rebalances. "B": only when a weight leaves its band, checked at each
     close: more than `band` points from the target or `band_rel` of the target itself (0 = off)."""
     P = df.values
-    keys = None
-    if rebalance in ("M", "Q", "Y"):
-        freq = {"M": "M", "Q": "Q", "Y": "Y"}[rebalance]
-        keys = df.index.to_period(freq).astype(str).values
     h = w / P[0]
+    if rebalance != "B":  # the quantities change only at the start of a period: one product for each period
+        keys = df.index.to_period(rebalance).asi8 if rebalance in ("M", "Q", "Y") else np.zeros(len(P))
+        cuts = [0, *(np.flatnonzero(np.diff(keys)) + 1), len(P)]
+        out = np.empty(len(P))
+        for j, (a, b) in enumerate(zip(cuts, cuts[1:])):
+            if j:
+                h = w * (h @ P[a - 1]) / P[a - 1]
+            out[a:b] = P[a:b] @ h
+        return pd.Series(out / out[0], index=df.index), len(cuts) - 2
     out = np.empty(len(P))
     room, n = np.minimum(band or np.inf, w * band_rel if band_rel else np.inf), 0
     for i in range(len(P)):
-        if keys is not None and i > 0 and keys[i] != keys[i - 1]:
-            v = h @ P[i - 1]
-            h = w * v / P[i - 1]
-            n += 1
         out[i] = h @ P[i]
-        if rebalance == "B" and (np.abs(h * P[i] / out[i] - w) > room).any():
+        if (np.abs(h * P[i] / out[i] - w) > room).any():
             h = w * out[i] / P[i]
             n += 1
     return pd.Series(out / out[0], index=df.index), n
@@ -509,7 +514,7 @@ def _index_from(df, w, rebalance, band=0.05, band_rel=0.25):
 
 def wealth(s, initial=10000.0, monthly=0.0, inflation=0.0):
     """Money in the account: first deposit plus one at the start of every later month, in euros of the first day."""
-    month = s.index.to_period("M")
+    month = s.index.to_period("M").asi8
     paid = pd.Series(np.where(month != np.roll(month, 1), monthly, 0.0), index=s.index)
     paid.iloc[0] = initial
     v = (paid / s).cumsum() * s
@@ -589,29 +594,48 @@ SCENARIOS = [
 HORIZONS = (1, 3, 5, 10, 15, 20)
 
 
-def rolling(s, bench=None, inflation=0.0):
-    """Every possible holding period of N years, one starting each month: the start date stops mattering."""
-    m = s.resample("ME").last()
-    b = bench.resample("ME").last() if bench is not None else None
+def month_steps(idx):
+    """Row = starting day, column = months later: position of the last close by that date, -1 beyond the history."""
+    n = min(12 * HORIZONS[-1], (idx[-1].year - idx[0].year) * 12 + 12)
+    ends = [idx + pd.DateOffset(months=k) for k in range(n + 1)]
+    return np.column_stack([np.where(e <= idx[-1], idx.searchsorted(e, side="right") - 1, -1) for e in ends]).astype(np.int32)
+
+
+def rolling(s, bench=None, inflation=0.0, initial=10000.0, monthly=0.0, steps=None):
+    """Every possible holding period of N years, one starting on each trading day: the start date stops mattering.
+    `growth`: the money after each month, over all those starts (deposits as in `wealth`, in euros of the first day)."""
+    steps = month_steps(s.index) if steps is None else steps
+    v = s.values
+    b = bench.reindex(s.index).ffill().values if bench is not None else None
     out = {}
     for h in HORIZONS:
-        r = ((m / m.shift(12 * h)) ** (1 / h) - 1).dropna()
-        if len(r) < 12:
+        L = 12 * h
+        k = int((steps[:, L] >= 0).sum()) if steps.shape[1] > L else 0
+        if k < 250:  # at least a year of different starts
             continue
-        o = {"dates": [d.strftime("%Y-%m-%d") for d in r.index], "cagr": [_f(x) for x in r], "n": len(r),
-             "min": _f(r.min()), "p10": _f(r.quantile(.1)), "median": _f(r.median()), "p90": _f(r.quantile(.9)), "max": _f(r.max()),
-             "worst_start": (r.idxmin() - pd.DateOffset(years=h)).strftime("%Y-%m-%d"), "loss": _f((r < 0).mean())}
+        pos = steps[:k, :L + 1]
+        P = v[pos]
+        r = (P[:, -1] / P[:, 0]) ** (1 / h) - 1
+        lo, p10, med, p90, hi = np.quantile(r, [0, .1, .5, .9, 1])
         # share of the initial capital that could be spent every year (first day of each year) ending exactly at zero
-        spend = 1 / sum((m.shift(12 * h) / m.shift(12 * (h - t))) * (1 + inflation) ** t for t in range(h)).reindex(r.index)
-        o.update(swr_min=_f(spend.min()), swr_median=_f(spend.median()))
+        spend = 1 / ((P[:, :1] / P[:, :L:12]) * (1 + inflation) ** np.arange(h)).sum(axis=1)
+        paid = np.full_like(P, monthly)
+        paid[:, 0] = initial
+        money = P * np.cumsum(paid / P, axis=1) / (1 + inflation) ** (np.arange(L + 1) / 12)
+        q = np.quantile(money, [.1, .5, .9], axis=0)
+        thin = slice(None, None, 5)  # the line needs one point a week, the numbers use every start
+        out[str(h)] = {
+            "dates": _days(s.index[:k][thin]), "cagr": [_f(x) for x in r[thin]], "n": k,
+            "min": _f(lo), "p10": _f(p10), "median": _f(med), "p90": _f(p90), "max": _f(hi),
+            "worst_start": s.index[r.argmin()].strftime("%Y-%m-%d"), "loss": _f((r < 0).mean()),
+            "swr_min": _f(spend.min()), "swr_median": _f(np.median(spend)),
+            "growth": {"mean": [_f(x, 2) for x in money.mean(axis=0)], **{n: [_f(x, 2) for x in y] for n, y in zip(("p10", "median", "p90"), q)}}}
         if b is not None:
-            rb = ((b / b.shift(12 * h)) ** (1 / h) - 1).reindex(r.index)
-            o["beats"] = _f((r > rb).mean())
-        out[str(h)] = o
+            out[str(h)]["beats"] = _f((r > (b[pos[:, -1]] / b[pos[:, 0]]) ** (1 / h) - 1).mean())
     return out
 
 
-def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=False,
+def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=False, only_series=False,
              band=0.05, band_rel=0.25, initial=10000.0, monthly=0.0, inflation=0.0):
     """portfolios: [{name, components:[{chain:[...], weight}]}]. First one is the reference.
     Long daily series are thinned to weekly for the charts, unless `raw`: the metrics always use every day."""
@@ -623,14 +647,17 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
         return {"error": "Nessun simbolo"}
     adj = prices.closes(syms, adjusted=True)
     warnings, repairs = [], {}
-    built, begins = [], []
+    built, begins, done = [], [], {}  # done: chain -> (series, segments), the same in several portfolios
     for p in portfolios:
         series, weights = {}, []
         for i, c in enumerate(p["components"]):
             if not c.get("weight"):
                 continue
-            segs = []
-            s = spliced(c["chain"], adj, segs)
+            k = tuple(c["chain"])
+            if k not in done:
+                segs = []
+                done[k] = spliced(c["chain"], adj, segs), segs
+            s, segs = done[k]
             for _, sym, n in [x for x in segs if x[0] == "fixed"]:
                 repairs[sym] = n
             segs = [x for x in segs if x[0] != "fixed"]
@@ -680,12 +707,16 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
     if not results:
         return {"error": "Periodo troppo breve", "warnings": warnings}
     # align all on the union of dates, ffill
-    allidx = sorted(set().union(*[set(s.index) for _, s in results]))
-    allidx = pd.DatetimeIndex(allidx)
+    allidx = results[0][1].index
+    for _, s in results[1:]:
+        allidx = allidx.union(s.index)
+    if only_series:
+        return {"start": allidx[0].strftime("%Y-%m-%d"), "series": results[0][1].reindex(allidx).ffill().bfill().round(6)}
     # beta / correlation of every series vs the first benchmark (or vs the reference if alone)
     ref_k = next((k for k, (p, _) in enumerate(results) if p.get("is_benchmark")), None)
     ref = results[ref_k][1].reindex(allidx).ffill() if ref_k is not None else None
     out = []
+    steps = month_steps(allidx)
     for k, (p, s) in enumerate(results):
         s = s.reindex(allidx).ffill().bfill()
         dd = s / s.cummax() - 1
@@ -702,7 +733,7 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
                          "max_dd": _f((w / w.cummax() - 1).min())})
         thin = pd.Series(True, index=s.index)
         if len(s) > 3000 and not raw:
-            week = s.index.to_period("W")
+            week = s.index.to_period("W").asi8
             thin = pd.Series(week != np.roll(week, -1), index=s.index)
             thin.iloc[[0, -1]] = True
         k_ = thin.values
@@ -712,10 +743,10 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
             "metrics": {**metrics(s, rf, ref if ref is not None and k != ref_k else None), **sums, "rebalances": p["_rebalances"]},
             "wealth": [_f(x, 2) for x in money[k_]],
             "vs": results[ref_k][0]["name"] if ref_k is not None else None,
-            "dates": [d.strftime("%Y-%m-%d") for d in s.index[k_]],
+            "dates": _days(s.index[k_]),
             "index": [_f(x) for x in s[k_]],
             "drawdown": [_f(x) for x in dd[k_]],
-            "rolling": rolling(s, ref if ref is not None and k != ref_k else None, inflation),
+            "rolling": rolling(s, ref if ref is not None and k != ref_k else None, inflation, initial, monthly, steps),
             "yearly": [{"year": d.year, "return": _f(v)} for d, v in y.items()],
             "scenarios": scen,
         })
@@ -744,24 +775,23 @@ def correlation(components, start=None):
     if len(m) < 6:
         return {"labels": list(cols), "matrix": [], "months": len(m)}
     corr = m.corr()
-    vol = m.std() * np.sqrt(12)
     # share of the portfolio's volatility due to each holding: weight x covariance with the portfolio / variance
     w = pd.Series({c["label"]: c.get("weight", 0) for c in components}).reindex(corr.columns)
     w = w / w.sum() if w.sum() else w
     with_p = m.cov() @ w
     risk = w * with_p / (w @ with_p) if w @ with_p else w * 0
     return {"weight": [_f(x) for x in w], "risk": [_f(x) for x in risk], "labels": list(corr.columns), "matrix": [[_f(x, 3) for x in row] for row in corr.values],
-            "vol": [_f(vol[c]) for c in corr.columns], "months": len(m),
+            "months": len(m),
             "from": m.index[0].strftime("%Y-%m"), "to": m.index[-1].strftime("%Y-%m")}
 
 
 # ====================================================================== Monte Carlo
 def montecarlo(components, years=10, initial=None, monthly=0.0, n=5000, method="bootstrap",
                exp_return=None, exp_vol=None, inflation=0.0, block=6, start=None, rebalance="Y", seed=None):
-    bt = backtest([{"name": "Portafoglio", "components": components}], start=start, rebalance=rebalance, raw=True)
+    bt = backtest([{"name": "Portafoglio", "components": components}], start=start, rebalance=rebalance, only_series=True)
     if "error" in bt:
         return bt
-    s = pd.Series(bt["results"][0]["index"], index=pd.to_datetime(bt["results"][0]["dates"]))
+    s = bt["series"]
     mr = s.resample("ME").last().pct_change().dropna().values
     H = int(years * 12)
     rng = np.random.default_rng(seed)
@@ -785,26 +815,23 @@ def montecarlo(components, years=10, initial=None, monthly=0.0, n=5000, method="
     for t in range(H):
         v = v * (1 + R[:, t]) + monthly
         vals[:, t + 1] = v
+    path = np.cumprod(np.column_stack([np.ones(n), 1 + R]), axis=1)  # without the deposits, that would hide the falls
     defl = (1 + inflation) ** (np.arange(H + 1) / 12)
     vals_real = vals / defl
-    invested = V0 + monthly * np.arange(H + 1)
+    invested = V0 + np.concatenate([[0], np.cumsum(monthly / defl[1:])])  # same euros as the results
     pct = [5, 10, 25, 50, 75, 90, 95]
-    bands = {str(p): [_f(x, 2) for x in np.percentile(vals_real, p, axis=0)] for p in pct}
+    bands = {str(p): [_f(x, 2) for x in row] for p, row in zip(pct, np.percentile(vals_real, pct, axis=0))}
     final = vals_real[:, -1]
-    fin_nom = vals[:, -1]
     hist = np.histogram(final, bins=40)
-    yrs = years if years > 0 else 1
-    cagr_paths = (fin_nom / V0) ** (1 / yrs) - 1 if monthly == 0 else None
     return {
         "months": H, "n": n, "method": method if len(mr) >= 24 else "normal",
         "history_months": int(len(mr)), "history_from": bt["start"],
-        "hist_cagr": _f((1 + mr.mean()) ** 12 - 1), "hist_vol": _f(mr.std() * np.sqrt(12)),
+        "hist_cagr": _f(np.prod(1 + mr) ** (12 / len(mr)) - 1), "hist_vol": _f(mr.std() * np.sqrt(12)),
         "bands": bands, "invested": [_f(x, 2) for x in invested],
         "final": {str(p): _f(np.percentile(final, p), 2) for p in pct},
-        "prob_loss": _f((fin_nom < invested[-1]).mean()),
-        "prob_double": _f((fin_nom >= 2 * invested[-1]).mean()),
-        "median_cagr": _f(np.median(cagr_paths)) if cagr_paths is not None else None,
-        "worst_path_dd": _f(np.median(np.min(vals / np.maximum.accumulate(vals, axis=1) - 1, axis=1))),
+        "prob_loss": _f((final < invested[-1]).mean()),
+        "prob_double": _f((final >= 2 * invested[-1]).mean()),
+        "worst_path_dd": _f(np.median(np.min(path / np.maximum.accumulate(path, axis=1) - 1, axis=1))),
         "histogram": {"counts": hist[0].tolist(), "edges": [_f(x, 2) for x in hist[1]]},
         "inflation": inflation,
     }
