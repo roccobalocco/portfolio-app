@@ -2,7 +2,7 @@
 
     python tests/browser_wrapped.py [python with the app's packages] [folder for the pictures] [part of a check's name]
 
-It starts one server per portfolio on ports 8831-8836 and stops them at the end."""
+It starts one server per portfolio on ports 8831-8836, or from WRAPPED_PORT, and stops them at the end."""
 import datetime as dt
 import os
 import re
@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PORTS = {"main": 8831, "loss": 8832, "single": 8833, "empty": 8834, "short": 8835, "long": 8836}
+PORTS = {n: int(os.environ.get("WRAPPED_PORT", 8831)) + i for i, n in enumerate(("main", "loss", "single", "empty", "short", "long"))}
 TODAY = dt.date.today()
 FUNDS = {  # name, isin, region, class, instrument, yearly growth
     "main": [("Azioni Mondo Inventate UCITS ETF Accumulazione EUR Hedged Classe 1C", "XX0000000001", "Globale", "Azionario", "ETF", .14),

@@ -9,7 +9,7 @@ type Money = Record<'value' | 'cost' | 'pnl' | 'pnl_pct' | 'day_change' | 'day_c
 export type Totals = Money & Record<'n_positions' | 'stamp' | 'ter_missing', number>;
 export type Position = Asset & Money & {qty: number; avg_price: number; last: number; weight: number; quote_time: N};
 export interface Share { label: string; value: number; weight: number }
-export interface Portfolio { positions: Position[]; totals: Totals; allocation: Record<'asset_class' | 'area' | 'region' | 'instrument', Share[]>; updated: string; demo: boolean }
+export interface Portfolio { positions: Position[]; totals: Totals; allocation: Record<'asset_class' | 'area' | 'region' | 'instrument', Share[]>; updated: string; demo: boolean; late?: string[] }
 export interface Transaction { id: number; asset_id: number; asset_name: string; date: string; kind: string; quantity: number; price: number; fees: number; note: string; source: string | null }
 
 export interface Settings { opening_date: string | null; strategies: Strategy[]; pages: Page[]; demo: boolean; welcome: boolean }

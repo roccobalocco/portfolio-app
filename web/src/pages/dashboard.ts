@@ -24,6 +24,8 @@ export async function loadPortfolio(answer = api<Portfolio>('/api/portfolio')) {
 }
 export function renderDashboard() {
   const {pf} = S; if (!pf) return;
+  const late = pf.late ?? []; $('late').hidden = !late.length;
+  $('late').textContent = late.length ? `Yahoo Finance non dà prezzi nuovi per ${late.length > 3 ? late.length + ' titoli' : late.join(', ')}. Vedi l'ultimo prezzo conosciuto o, se manca, quello di acquisto. L'app riprova al prossimo aggiornamento.` : '';
   const t = pf.totals;
   $('h-value').textContent = eur(t.value);
   $('h-pnl').textContent = `${eurS(t.pnl)} (${pct(t.pnl_pct)})`;

@@ -255,3 +255,47 @@ def test_details_survive_a_yahoo_that_refuses(monkeypatch):
     assert (d["name"], d["instrument"], d["ter"], d["region"]) == ("Fondo Inventato MSCI World", "ETF", None, "Mondo sviluppato")
     monkeypatch.setattr(Refused, "get_history_metadata", lambda self: {})
     assert prices.details("AAA1.MI") == {}
+
+
+def test_milan_answers_when_yahoo_does_not(monkeypatch):
+    def refused(sym):
+        raise OSError("429")
+    asked = []
+    monkeypatch.setattr(prices, "_yahoo_quote", refused)
+    monkeypatch.setattr(prices, "currency_of", lambda s: "EUR")
+    monkeypatch.setattr(prices, "_bit_series", lambda key, sample, frame, market="MOT": asked.append((key, market)) or ([("2026-01-13", 9.0), ("2026-01-14", 10.0)] if sample == "1d" else []))
+    q = prices._quote_one("AAA1.MI")
+    assert (q["symbol"], q["last"], q["prev"], q["currency"]) == ("AAA1.MI", 10.0, 9.0, "EUR") and asked[0] == ("AAA1", "MTA")
+    assert prices._quote_one("AAA1.DE") is None  # another exchange: never the price of Milan in its place
+
+
+def test_old_price_is_marked_when_nobody_answers(mk):
+    assert mk.at("2026-01-14T10:00").asks() and not prices.late(["AAA1.MI"])
+    mk.fail = True
+    assert mk.at("2026-01-14T10:20").asks() and prices.late(["AAA1.MI", "BBB1.MI"]) == {"AAA1.MI"}
+    assert prices.quotes(["AAA1.MI"])["AAA1.MI"]["last"] == 10.0
+    mk.fail = False
+    assert mk.at("2026-01-14T10:40").asks() and not prices.late(["AAA1.MI"])
+
+
+def test_no_answer_is_not_the_same_as_not_found(monkeypatch):
+    class Search:
+        def __init__(self, q, max_results=8):
+            if q == "GIU":
+                raise OSError("down")
+            self.quotes = [{"symbol": "MUTO.MI"}] if q == "MUTO" else []
+    monkeypatch.setattr(prices.yf, "Search", Search)
+    monkeypatch.setattr(prices, "_load_quotes", lambda s, force=False: {x: None for x in s})
+    assert prices.resolve("NIENTE", strict=True) == [] and prices.resolve("GIU") == []
+    for q in ("GIU", "MUTO"):
+        with pytest.raises(prices.NoAnswer):
+            prices.resolve(q, strict=True)
+
+
+def test_isin_is_found_in_milan_without_yahoo(monkeypatch):
+    def down(*a, **k):
+        raise OSError("down")
+    monkeypatch.setattr(prices.yf, "Search", down)
+    monkeypatch.setattr(prices, "_milan_symbols", lambda isin: ["AAA1.MI"])
+    monkeypatch.setattr(prices, "_load_quotes", lambda s, force=False: {x: {"last": 5.0, "currency": "EUR"} if x == "AAA1.MI" else None for x in s})
+    assert [c["symbol"] for c in prices.resolve("IE0000000001", strict=True)] == ["AAA1.MI"]

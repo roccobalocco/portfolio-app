@@ -56,7 +56,7 @@ def web(env, monkeypatch):  # noqa: F811
     monkeypatch.setattr(prices, "_quote_one", lambda s: {"symbol": s, "last": 120.0, "prev": 119.0, "currency": "EUR", "time": 0})
     monkeypatch.setattr(prices, "_fetch_one", lambda s, st: ([(s, "2025-12-31", 100.0, 100.0), (s, "2026-12-14", 120.0, 120.0)], "EUR"))
     monkeypatch.setattr(prices, "bond_list", lambda: [])
-    monkeypatch.setattr(prices, "resolve", lambda q: [])
+    monkeypatch.setattr(prices, "resolve", lambda q, strict=False: [])
     monkeypatch.setattr(exposure, "_download", lambda i: (_ for _ in ()).throw(OSError()))
     prices._quotes.clear()
     prices._tables.clear()

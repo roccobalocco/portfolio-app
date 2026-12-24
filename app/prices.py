@@ -359,6 +359,14 @@ def distributions(sym):
 def _quote_one(sym):
     if sym.startswith("BIT:"):
         return _bit_quote(sym[4:])
+    q = _safe(_yahoo_quote, sym)
+    if not q and sym.endswith(".MI") and currency_of(sym) == "EUR":  # Yahoo does not answer: the same listing, from the exchange itself
+        q = _bit_quote(sym[:-3], "MTA")
+        q = q and {**q, "symbol": sym}
+    return q
+
+
+def _yahoo_quote(sym):
     t = yf.Ticker(sym)
     h = t.history(period="5d", interval="1d", auto_adjust=False, actions=False)
     if h is None or h.empty:
@@ -411,10 +419,11 @@ def _load_quote(sym, force=False):
             until = _expires(sym, now, day, live=True)
         else:
             until = now + MIN_GAP
+        failed = not q
         with _lock:
             old = _quotes.pop(sym, None)
             q = q or (old and old[2])  # failed: keep showing the previous quote
-            _quotes[sym] = (now, until, q)
+            _quotes[sym] = (now, until, q, failed)
             if len(_quotes) > MAX_QUOTES:
                 del _quotes[next(iter(_quotes))]
         return q
@@ -430,6 +439,12 @@ def _load_quotes(symbols, force=False):
         with ThreadPoolExecutor(max_workers=8) as ex:
             out.update(zip(todo, ex.map(lambda s: _load_quote(s, force), todo)))
     return out
+
+
+def late(symbols):
+    """Those whose last download failed: what is shown is an older price."""
+    with _lock:
+        return {s for s in symbols if (e := _quotes.get(s)) and e[3]}
 
 
 def quotes_expire_in(symbols):
@@ -488,16 +503,32 @@ def _safe(fn, *a):
 SUFFIXES = [".MI", ".DE", ".F", ".AS", ".PA", ".L", ".SW"]
 
 
-def resolve(query):
-    """Find Yahoo symbols for an ISIN or ticker; returns candidates with last price and currency."""
+class NoAnswer(Exception):
+    """The sources did not answer: it does not mean that the instrument does not exist."""
+
+
+def _milan_symbols(isin):
+    """Symbols of an ISIN on Borsa Italiana, from OpenFIGI (free, no key): for when Yahoo does not know or does not answer."""
+    r = httpx.post("https://api.openfigi.com/v3/mapping", json=[{"idType": "ID_ISIN", "idValue": isin, "exchCode": "IM"}], timeout=10)
+    r.raise_for_status()
+    return [x["ticker"] + ".MI" for x in r.json()[0].get("data", []) if SYMBOL.fullmatch(x.get("ticker") or "")]
+
+
+def resolve(query, strict=False):
+    """Find symbols for an ISIN or ticker; returns candidates with last price and currency.
+    strict: raise NoAnswer instead of an empty list when Yahoo did not answer."""
     query = query.strip()
-    cands = []
+    cands, down = [], False
     try:
         for q in yf.Search(query, max_results=8).quotes:
             if q.get("symbol"):
                 cands.append(q["symbol"])
     except Exception:
-        pass
+        down = True
+    known = bool(cands)
+    if not cands and re.fullmatch(r"[A-Z]{2}[A-Z0-9]{9}\d", query.upper()):
+        cands = _safe(_milan_symbols, query.upper()) or []
+        known = bool(cands)
     bases = {c.split(".")[0] for c in cands}
     if "." not in query and len(query) <= 6:
         bases.add(query.upper())
@@ -511,6 +542,8 @@ def resolve(query):
     for s, q in _load_quotes(cands).items():
         if q:
             out.append({"symbol": s, "last": q["last"], "currency": q["currency"]})
+    if strict and not out and (down or known):  # found but without any price: it is the source that does not work
+        raise NoAnswer
     # EUR quotes first, then Milano / Xetra
     pref = {".MI": 0, ".DE": 1}
     out.sort(key=lambda x: (x["currency"] != "EUR", pref.get("." + x["symbol"].split(".")[-1], 5)))
@@ -591,9 +624,10 @@ def _bit_series(isin, sample="1d", timeframe="10y", market="MOT"):
     return out
 
 
-def _bit_quote(isin):
-    daily = _bit_series(isin, "1d", "1m")
-    intra = _safe(_bit_series, isin, "1mm", "1d") or []
+def _bit_quote(isin, market="MOT"):
+    """market "MTA" (shares and ETFs) wants the ticker of Milan instead of the ISIN."""
+    daily = _bit_series(isin, "1d", "1m", market)
+    intra = _safe(_bit_series, isin, "1mm", "1d", market) or []
     if not daily and not intra:
         return None
     today_s = dt.date.today().isoformat()

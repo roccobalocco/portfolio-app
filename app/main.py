@@ -511,7 +511,10 @@ def resolve(q: str, price: Optional[float] = None):
         for b in prices.bond_candidates(q, price):
             out.append({"symbol": "BIT:" + b["isin"], "last": b["price"], "currency": "EUR",
                         "desc": b["desc"] + " (Borsa Italiana)", "bond": True})
-    return out + prices.resolve(q)
+    try:
+        return out + prices.resolve(q, strict=not out)
+    except prices.NoAnswer:
+        raise HTTPException(502, "Yahoo Finance non risponde, quindi non sappiamo se il titolo esiste. Riprova tra qualche minuto")
 
 
 @api.get("/api/details")

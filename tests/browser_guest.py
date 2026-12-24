@@ -39,7 +39,7 @@ def serve(port):
         return 60 * np.exp(np.cumsum(np.random.default_rng(sum(map(ord, s))).normal(.0003, .008, len(days))))
     prices._fetch_one = lambda s, start: ([(s, d.isoformat(), float(p), float(p)) for d, p in zip(days, series(s))], "EUR")
     prices._quote_one = lambda s: {"symbol": s, "last": float(series(s)[-1]), "prev": float(series(s)[-2]), "currency": "EUR", "time": int(time.time())}
-    prices.bond_list, prices.resolve = (lambda: []), (lambda q: [] if q.startswith(("NULLA", "IE00")) else [{"symbol": s, "last": 10.0, "currency": c} for s, c in (("USA1", "USD"), ("EUR1.MI", "EUR"))])
+    prices.bond_list, prices.resolve = (lambda: []), (lambda q, strict=False: [] if q.startswith(("NULLA", "IE00")) else [{"symbol": s, "last": 10.0, "currency": c} for s, c in (("USA1", "USD"), ("EUR1.MI", "EUR"))])
     prices.details = lambda s: {"name": "Fondo " + s, "instrument": "ETF", "ter": .2, "asset_class": "Azionario", "area": "Emergenti", "region": "Paesi emergenti"}
     rows = [[f"Società {i}", f"X{i}", ["USA", "JPN", "GBR", "CHN", "FRA"][i % 5], "Tecnologia", 1 / 1400, "EUR"] for i in range(1400)]
     exposure._download = lambda isin: (rows, "2026-12-22")

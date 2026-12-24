@@ -144,11 +144,13 @@ def portfolio(force=False):
             key=lambda x: -x["value"],
         )
 
+    late = prices.late(yahoo)
     alloc = {k: group(k) for k in ("asset_class", "area", "region", "instrument", "currency")}
     return {
         "positions": rows,
         "totals": totals,
         "allocation": alloc,
+        "late": [r["name"] for r in open_rows if r["price_source"] == "yahoo" and r["symbol"] in late],
         "updated": dt.datetime.now().isoformat(timespec="seconds"),
     }
 
