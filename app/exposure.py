@@ -4,6 +4,7 @@ Where the composition of each fund comes from, best first:
 1. upload    the issuer's holdings file loaded by the user
 2. real      the full daily holdings published by the issuer (Xtrackers / DWS)
 3. index     synthetic funds: the index they pay, not the collateral they hold
+   none      commodities, crypto and cash: nothing to look into, and no country
 4. estimate  physical funds without their own file: the composition of their index
 Index compositions come from physical ETFs on MSCI World and MSCI Emerging Markets. The regional emerging
 indices are subsets of the latter with the same free-float weights, so they are cut out of it."""
@@ -20,7 +21,7 @@ import httpx
 import openpyxl
 
 from . import analytics, countries, db, prices, readers
-from .countries import UNKNOWN
+from .countries import NOWHERE, UNKNOWN
 from .readers import norm, num
 
 DWS_URL = "https://etf.dws.com/etfdata/export/GBR/ENG/excel/product/constituent/{}/"
@@ -44,6 +45,7 @@ SECTORS = {
 }
 _SECTOR = {norm(n): k for k, names in SECTORS.items() for n in names.split("/")}
 NO_SECTOR = "Non classificato"
+NO_COMPANY = {"materie": "Materie prime", "cripto": "Criptovalute", "liquidita": "Liquidità e monetario"}  # in place of the sector
 SKIP = re.compile(r"cash|future|forward|money market|derivat|fx|currency|liquid|contant|valut|swap|collateral", re.I)
 
 
@@ -189,7 +191,11 @@ def composition(a, get, uploads):
     if a["id"] in uploads:
         u = uploads[a["id"]]
         return {"method": "upload", "source": u["source"], "date": u["date"], "rows": json.loads(u["data"])}
-    fund = "etf" in (a["instrument"] or "").lower() or "etf" in a["name"].lower()
+    if what := analytics.nature(a):
+        return {"method": "none", "source": "non contiene società", "date": None,
+                "rows": [[a["name"], a["isin"] or "", NOWHERE, NO_COMPANY[what], 1.0, a["currency"]]]}
+    # the ISIN of a fund says where it was set up, not where it invests
+    fund = re.search(r"et[fcpn]|fond|fund|sicav", (a["instrument"] or "").lower()) or "etf" in a["name"].lower()
     if not fund:
         c = countries.ISO2.get((a["isin"] or "")[:2], UNKNOWN)
         return {"method": "direct", "source": "titolo singolo", "date": None,
@@ -247,8 +253,8 @@ def _revenue():
 @lru_cache(maxsize=None)
 def _estimate(country, sector):
     # shortcut: sales abroad follow GDP, not trade links; replace with real data by adding companies to revenue.json
-    if country == UNKNOWN:
-        return {UNKNOWN: 1.0}
+    if country in (UNKNOWN, NOWHERE):
+        return {country: 1.0}
     gdp, us_home, _ = _revenue()
     home = HOME.get(sector, HOME[NO_SECTOR])
     if country == "USA":
@@ -330,7 +336,7 @@ def overlap():
     """Share of two funds invested in the same companies: sum of the smaller weight of each one."""
     by_name, label, funds = {}, {}, []
     for p, c in sorted(_load(), key=lambda x: x[1]["method"] == "upload"):  # rows with an ISIN first
-        if is_bond(p) or c["method"] in ("direct", "missing"):
+        if is_bond(p) or c["method"] in ("direct", "missing", "none"):
             continue
         w = defaultdict(float)
         for name, isin, _, _, x, _ in c["rows"]:
