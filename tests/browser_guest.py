@@ -323,8 +323,7 @@ def check_exit_is_at_hand(b):
         enter(pg)
         pg.keyboard.press("Escape")
         add_asset(pg, "Titolo inventato")
-        if w < 900:
-            pg.click("#tools-open")
+        pg.click("#tools-open")
         shot(pg, f"10-esci-{w}")
         pg.click("[data-out]:visible")
         pg.wait_for_selector("text=Il tuo portafoglio è ancora in questo browser")
@@ -339,11 +338,44 @@ def check_exit_is_at_hand(b):
     pg.click("[data-w=google]")
     pg.check("[name=privacy]")
     pg.check("[name=terms]")
-    pg.wait_for_selector("#dlg-welcome[open]")
-    pg.keyboard.press("Escape")
-    pg.click("header .out")
+    pg.wait_for_selector("main:not(.wait)", state="visible")
+    pg.wait_for_timeout(500)
+    pg.keyboard.press("Escape")  # the welcome, if this account has not closed it yet
+    pg.click("#tools-open")
+    assert pg.inner_text("#me-note") == "io@example.com" and pg.inner_text("#me-name") == "io"
+    pg.click("#tools [data-out]")
     pg.wait_for_selector("#lg-google")
     assert pg.evaluate("localStorage.getItem('fakeuser')") is None and not pg.errors, pg.errors
+
+
+def check_menu_is_personal(b):
+    for w, scheme in ((1366, "light"), (390, "dark")):
+        pg = open_page(b, w, scheme)
+        enter(pg)
+        pg.click("#ob-demo")
+        pg.wait_for_selector("#dlg-welcome:not([open])", state="attached")
+        pg.wait_for_selector("#me-sign path:nth-child(3):last-child", state="attached")  # one slice for each holding
+        pg.click("#tools-open")
+        assert pg.inner_text("#me-name") == "Ospite"
+        shot(pg, f"14-menu-{w}")
+        pg.focus("#me-color [value=giallo]")
+        pg.keyboard.press("ArrowRight")
+        assert pg.evaluate("document.documentElement.dataset.accent") == "menta" and pg.is_visible("#tools")
+        pg.click("#custom")
+        shot(pg, f"15-personalizza-{w}")
+        pg.fill("#cz-name", "<b>Zoe</b> con un nome lunghissimo ")
+        pg.press("#cz-name", "Tab")
+        assert pg.text_content("#me-name").startswith("<b>Zoe</b>") and pg.text_content(".who").startswith("<b>Zoe</b>")  # text, never markup
+        pg.select_option("[data-pref=sign]", "iniziale")
+        pg.fill("#cz-name", "Zoe")
+        pg.press("#cz-name", "Tab")
+        pg.click("#cz-close")
+        assert pg.text_content("#me-sign") == "Z"
+        pg.click("#tools-open")
+        shot(pg, f"16-menu-zoe-{w}")
+        pg.reload()
+        pg.wait_for_selector("#me-name:text-is('Zoe')", state="attached")
+        google_free(pg)
 
 
 def check_waiting_shows_the_logo(b):

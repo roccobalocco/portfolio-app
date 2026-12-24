@@ -6,6 +6,7 @@ import {accept, accepted, forgetWay, old, refuse, way, type Way} from './lib/acc
 import {LAB_KEY, S, VIEWS, atLimit} from './lib/state';
 import {loadTerms} from './lib/terms';
 import * as UI from './ui';
+import {me} from './me';
 import {drawQuota, readQuota} from './quota';
 import type {AppModule, AuthModule} from './lib/firebase';
 import type {Me} from './lib/types';
@@ -23,7 +24,7 @@ const SAY: Record<Way | 'ways', string> = {
 const TICKS = `<label class="tick"><input type="checkbox" name="privacy" required><span>Ho letto l'<a href="/informazioni" target="_blank">informativa sulla privacy</a></span></label>
   <label class="tick"><input type="checkbox" name="terms" required><span>Accetto le <a href="/condizioni" target="_blank">condizioni d'uso</a></span></label>`;
 
-/** "Esci" in the header and in the menu. */
+/** "Esci" in the menu. */
 const exit = (fn: (() => unknown) | null) => document.querySelectorAll<HTMLElement>('[data-out]').forEach(b => { b.hidden = !fn; b.onclick = fn });
 
 function view(name: Way | 'ways', focus = true) {
@@ -49,7 +50,7 @@ export async function start(boot: () => Promise<void>) {
   async function asGuest() {
     const {create, init} = await import('./guest');
     if (!await create()) { $('login-err').textContent = 'Questo browser non permette di salvare dati: succede in alcune finestre in incognito. Prova con una finestra normale.'; return }
-    accept('guest'); await init(); exit(() => { forgetWay(); location.replace('/') }); $('login').hidden = true; // the data stays in the browser
+    accept('guest'); await init(); exit(() => { forgetWay(); location.replace('/') }); me('Ospite', 'Dati solo in questo browser'); $('login').hidden = true; // the data stays in the browser
     await boot().catch(e => retry('Avvio non riuscito: ' + message(e)));
   }
   function guestStep(focus = true) {
@@ -97,7 +98,7 @@ export async function start(boot: () => Promise<void>) {
     const fb = A.getAuth(app);
     fb.languageCode = 'it';
     // leaving always reloads the page: no amounts stay behind the login
-    const forget = () => { try { localStorage.removeItem(LAB_KEY) } catch {} if (Object.keys(UI.p.ctl).length) { UI.p.ctl = {}; UI.save() } }; // amounts, tickers and strategy names: the next person on this computer must not find them
+    const forget = () => { try { localStorage.removeItem(LAB_KEY) } catch {} if (UI.p.name || Object.keys(UI.p.ctl).length) { UI.p.name = ''; UI.p.ctl = {}; UI.save() } }; // name, amounts, tickers and strategy names: the next person on this computer must not find them
     const leave = async (m?: string) => { forget(); try { if (m) sessionStorage.setItem('login-msg', m) } catch {} await A.signOut(fb); location.reload() };
     const account = (await import('./account')).init({A, auth: fb, leave, forget, passwords: !!passwords, isAdmin: () => S.me.role === 'admin', asGuest: guest ? () => { accept('guest'); return leave() } : null});
     let inside = false;
@@ -114,7 +115,7 @@ export async function start(boot: () => Promise<void>) {
     A.onAuthStateChanged(fb, async u => {
       if (account.busy()) return;
       auth.token = u ? () => u.getIdToken() : null;
-      $('account').hidden = !u; exit(u && (() => leave())); $('login').hidden = !!u;
+      $('account').hidden = !u; exit(u && (() => leave())); $('login').hidden = !!u; if (u) me(u.displayName || u.email!.split('@')[0]!, u.email!);
       if (!u) { auth.expired = null; if (inside) { forget(); location.reload() } return } // signed out here or in another tab
       if (!u.emailVerified) return account.show('verify');
       auth.expired = m => { auth.expired = null; leave(m) };

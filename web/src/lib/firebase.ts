@@ -1,6 +1,6 @@
 // The parts of the Firebase SDK used here: it comes from Google's CDN, not from npm.
 export interface FirebaseUser {
-  email: string; emailVerified: boolean; providerData: {providerId: string}[];
+  email: string; displayName?: string | null; emailVerified: boolean; providerData: {providerId: string}[];
   getIdToken(refresh?: boolean): Promise<string>; getIdTokenResult(): Promise<{signInProvider: string | null; claims: {email_verified?: boolean}}>; reload(): Promise<void>;
 }
 export interface Auth { languageCode: string | null; currentUser: FirebaseUser | null; authStateReady(): Promise<void> }

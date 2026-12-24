@@ -12,7 +12,8 @@ document.addEventListener('click', e => { // before the action itself: a window 
 }, true);
 document.addEventListener('keydown', e => {
   const step = {ArrowDown: 1, ArrowUp: -1, Home: 0, End: 0}[e.key]; if (step === undefined) return;
-  const at = e.target as Element, b = at.closest('[popovertarget]'), m = b ? $(b.getAttribute('popovertarget')!) : at.closest<HTMLElement>('.menu'); if (!m || b && !step) return;
+  const at = e.target as Element; if (at.matches('.menu input')) return; // the colours use the arrows
+  const b = at.closest('[popovertarget]'), m = b ? $(b.getAttribute('popovertarget')!) : at.closest<HTMLElement>('.menu'); if (!m || b && !step) return;
   e.preventDefault(); if (b) m.showPopover();
   const all = [...m.querySelectorAll<HTMLElement>('a, button')].filter(x => x.getClientRects().length), i = all.indexOf(at as HTMLElement);
   all.at(e.key === 'Home' ? 0 : e.key === 'End' ? -1 : i < 0 ? (step > 0 ? 0 : -1) : (i + step) % all.length)!.focus();

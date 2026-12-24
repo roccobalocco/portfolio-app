@@ -7,16 +7,16 @@
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/dist/style-MMJETQLP.css">
-<script src="/static/dist/head-BIRAPMSA.js"></script>
-<link rel="modulepreload" href="/static/dist/chunk-SN4SNYA3.js">
+<link rel="stylesheet" href="/static/dist/style-32NZQQQK.css">
+<script src="/static/dist/head-FFLFOSZG.js"></script>
+<link rel="modulepreload" href="/static/dist/chunk-E3MCERZ5.js">
 <link rel="modulepreload" href="/static/dist/chunk-UCJ22BSS.js">
-<link rel="modulepreload" href="/static/dist/chunk-H3QK3QXF.js">
+<link rel="modulepreload" href="/static/dist/chunk-GLSW7NMG.js">
 <link rel="modulepreload" href="/static/dist/chunk-OGPWD3LS.js">
 <link rel="modulepreload" href="/static/dist/chunk-777CWLN5.js">
-<link rel="modulepreload" href="/static/dist/chunk-PWJ5XOZB.js">
-<link rel="modulepreload" href="/static/dist/chunk-SQPUX74B.js">
-<script type="module" src="/static/dist/main-IMWWAEE7.js"></script>
+<link rel="modulepreload" href="/static/dist/chunk-L5UUHPCW.js">
+<link rel="modulepreload" href="/static/dist/chunk-L4RPN37B.js">
+<script type="module" src="/static/dist/main-QPGTDD2L.js"></script>
 </head>
 <body class="signed-out">
 <div id="login" class="login" hidden>
@@ -46,17 +46,19 @@
       <span id="updated">Caricamento…</span>
       <button id="hide" class="ghost icon" aria-pressed="false" aria-label="Nascondi gli importi" title="Nascondi gli importi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c5-8 15-8 20 0-5 8-15 8-20 0zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
       <button id="refresh" class="ghost icon" aria-label="Aggiorna prezzi e storico" title="Aggiorna prezzi e storico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.800M20 3v5h-5"/></svg></button>
-      <button id="tools-open" class="ghost" popovertarget="tools" aria-expanded="false" aria-controls="tools">Menu<i class="caret"></i></button>
-      <button class="ghost out" data-out hidden>Esci</button>
+      <button id="tools-open" class="ghost" popovertarget="tools" aria-expanded="false" aria-controls="tools"><span id="tools-now">Menu</span><i class="caret"></i></button>
     </div>
     <div id="tools" class="menu" popover role="group" aria-label="Menu">
+      <div class="me"><span id="me-sign"></span><div><b id="me-name"></b><span id="me-note"></span></div>
+        <div id="me-color" role="radiogroup" aria-label="Colore dell'app"><label title="giallo"><input type="radio" name="accent" value="giallo" aria-label="giallo"><i data-c="giallo"></i></label><label title="menta"><input type="radio" name="accent" value="menta" aria-label="menta"><i data-c="menta"></i></label><label title="cielo"><input type="radio" name="accent" value="cielo" aria-label="cielo"><i data-c="cielo"></i></label><label title="corallo"><input type="radio" name="accent" value="corallo" aria-label="corallo"><i data-c="corallo"></i></label><label title="lilla"><input type="radio" name="accent" value="lilla" aria-label="lilla"><i data-c="lilla"></i></label></div></div>
+      <button id="custom" aria-haspopup="dialog">Personalizza</button>
       <button data-share aria-haspopup="dialog">Condividi</button>
       <button data-dl="/api/export" data-name="portafoglio-backup.json">Scarica backup</button>
-      <button id="custom" aria-haspopup="dialog">Personalizza</button>
       <hr>
       <button data-gloss aria-haspopup="dialog">Glossario dei termini</button>
       <a href="/informazioni">Informazioni e privacy</a>
       <a href="/condizioni">Condizioni d'uso</a>
+      <hr>
       <button id="account" aria-haspopup="dialog" hidden>Account</button>
       <button data-out hidden>Esci</button>
     </div>
@@ -443,6 +445,11 @@
 </dialog>
 <dialog id="dlg-custom" class="sheet" aria-labelledby="cz-title">
   <div class="head"><h2 id="cz-title">Personalizza</h2><button id="cz-close">Chiudi</button></div>
+  <h3>Tu</h3>
+  <div class="fields">
+    <label>Il tuo nome<input id="cz-name" data-pref="name" maxlength="40" autocomplete="off"></label>
+    <label>Il tuo segno<select data-pref="sign"><option value="pesi">i pesi del tuo portafoglio</option><option value="iniziale">la tua iniziale</option></select></label>
+  </div>
   <h3>Pagina <span id="cz-page"></span></h3>
   <div id="cz-lists"></div>
   <button id="cz-reset">Ripristina questa pagina</button>

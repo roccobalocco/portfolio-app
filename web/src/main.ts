@@ -15,6 +15,7 @@ import {useStrategy} from './pages/strategy';
 import * as onboarding from './onboarding';
 import * as share from './share';
 import * as UI from './ui';
+import {drawMe, initMe} from './me';
 
 // ---- pages
 interface PageCode { init(): void; load(quiet?: boolean): Promise<unknown> }
@@ -94,8 +95,8 @@ async function boot() {
   dashboard.init(); UI.initKeep();
   // colours, decimals or hidden amounts changed: draw again what is on screen, the other pages when they open
   const pressed = () => $('hide').setAttribute('aria-pressed', String(UI.p.hide));
-  const redraw = () => { readColors(); pressed(); if (!S.pf) return; dashboard.renderDashboard(); forgetPages(); route() };
-  initDialog(redraw); pressed();
+  const redraw = () => { readColors(); pressed(); drawMe(); if (!S.pf) return; dashboard.renderDashboard(); forgetPages(); route() };
+  initDialog(redraw); initMe(redraw); pressed();
   $('custom').onclick = () => openDialog(S.view, titles[S.view] ?? '');
   document.querySelectorAll<HTMLElement>('[data-dl]').forEach(b => b.onclick = () => download(b.dataset.dl!, b.dataset.name!).catch(e => toast('Errore: ' + message(e))));
   share.init();

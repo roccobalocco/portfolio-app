@@ -18,7 +18,7 @@ function render() {
         ${l.presets ? `<div class="chips">${Object.keys(l.presets).map(x => `<button data-preset="${esc(x)}" data-id="${id}">${esc(x)}</button>`).join('')}</div>` : ''}
         <ul class="editor">${st.map((x, i) => row(id, x, i, st.length)).join('')}</ul></details>` }).join('') : '<p class="muted">In questa pagina non ci sono riquadri da cambiare.</p>';
   $('cz-reset').hidden = !mine.length;
-  document.querySelectorAll<HTMLInputElement>('#cz-look [data-pref]').forEach(x => { const v = p[x.dataset.pref as 'theme']; if (x.type === 'checkbox') x.checked = !!v; else x.value = v });
+  document.querySelectorAll<HTMLInputElement>('#dlg-custom [data-pref]').forEach(x => { const v = p[x.dataset.pref as 'theme']; if (x.type === 'checkbox') x.checked = !!v; else x.value = v });
 }
 const redraw = (el: HTMLElement) => { const q = Object.entries(el.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v!)}"]`).join(''); render(); $('cz-lists').querySelector<HTMLElement>(q)?.focus() };
 const dlg = () => $<HTMLDialogElement>('dlg-custom');
@@ -42,7 +42,7 @@ export function initDialog(changed: () => void) {
       const on = LISTS[d.id]!.presets![d.preset]!, st = state(d.id); st.forEach(x => x.on = on.includes(x.key)); put(d.id, st); redraw(b);
     }
   });
-  $('cz-look').addEventListener('change', e => {
+  dlg().addEventListener('change', e => {
     const x = e.target as HTMLInputElement, k = x.dataset.pref; if (!k) return;
     Object.assign(p, {[k]: x.type === 'checkbox' ? x.checked : k === 'dec' ? Number(x.value) : x.value}); save(); look(); onLook();
   });

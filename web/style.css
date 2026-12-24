@@ -58,14 +58,22 @@ header { position: sticky; top: 0; z-index: 10; background: var(--bg); border-bo
 a:focus-visible, summary:focus-visible { outline: 2px solid var(--s1); outline-offset: -2px }
 .status { flex: none; margin-left: auto; display: flex; gap: 4px; align-items: center; font-size: 13px; color: var(--muted); white-space: nowrap }
 #tools-open { display: flex; align-items: center; min-height: 44px; padding: 8px 12px; font-size: 15px; color: var(--muted) }
-.out { min-height: 44px !important; padding: 8px 12px !important; font-size: 15px; color: var(--muted) } .out:hover { color: var(--ink) }
-@media (max-width: 1020px) { .out { display: none } } /* there it is only in the menu */
 .icon { width: 44px; min-height: 44px; padding: 11px !important } .icon svg { width: 20px; height: 20px; display: block; margin: auto }
 .icon[aria-pressed=true] { background: var(--ink); color: var(--bg) }
 
 /* the two menus (ui.js gives the position of their button) */
 .menu { position: fixed; inset: var(--top) auto auto min(var(--left), 100vw - 270px); margin: 0; width: 248px; max-height: calc(100dvh - var(--top) - 12px); overflow-y: auto; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / .18) }
-#tools { inset: var(--top) var(--right) auto auto }
+#tools { inset: var(--top) var(--right) auto auto; width: 288px }
+#tools hr:has(+ [hidden] + [hidden]) { display: none } /* no login: nothing below the line */
+/* whose portfolio it is: the button and the top of the menu */
+#tools-open { gap: 8px; padding: 6px 8px } #tools-now { display: flex; align-items: center; gap: 8px } .who { max-width: 130px; overflow: hidden; text-overflow: ellipsis; color: var(--ink) }
+.sign { display: block; width: 32px; height: 32px; border-radius: 7px; background: var(--slab); fill: var(--slab-ink); stroke: var(--slab); stroke-linejoin: round } .sign text { font: 800 19px Manrope, sans-serif; stroke: none }
+.me { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; align-items: center; margin-bottom: 6px; padding: 14px 14px 6px; border-radius: 8px; background: var(--slab); color: var(--slab-ink) }
+.me .sign { width: 60px; height: 60px; margin: -4px 0 0 -6px } .me b { display: block; font-size: 20px; font-weight: 800; line-height: 1.15; overflow-wrap: anywhere } #me-note { display: block; margin-top: 2px; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere }
+#me-color { grid-column: 1 / -1; display: flex; margin: 4px 0 0 -10px } #me-color label { position: relative; display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer }
+#me-color input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer } #me-color i { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--slab-ink) }
+#me-color :checked + i { box-shadow: inset 0 0 0 5px var(--slab-ink) } #me-color :focus-visible + i { outline: 2px solid var(--slab-ink); outline-offset: 3px }
+[data-c=giallo] { background: #ffd84a } [data-c=menta] { background: #8fe3c0 } [data-c=cielo] { background: #a9d3ff } [data-c=corallo] { background: #ffb3a1 } [data-c=lilla] { background: #cfc2ff }
 .menu a, .menu button { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-weight: 600; text-align: left; text-decoration: none; overflow-wrap: anywhere }
 .menu :is(a, button):hover { background: var(--panel) } .menu hr { margin: 6px 12px; border: 0; border-top: 1px solid var(--line) }
 
@@ -221,7 +229,7 @@ button:disabled { opacity: .4; cursor: default }
   .bar { padding: 4px 12px }
   #nav { position: fixed; inset: auto 0 0; z-index: 20; background: var(--bg); border-top: 1px solid var(--line); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(5, 1fr) }
   #nav a, #more { display: grid; justify-items: center; gap: 2px; padding: 5px 0; font-size: 12px; min-height: 48px; background: none }
-  #nav a.on, #more.on { background: none } #more-now { max-width: 100% } .wide-only, #more .caret { display: none }
+  #nav a.on, #more.on { background: none } #more-now { max-width: 100% } .wide-only, #more .caret, .who { display: none }
   #more { min-width: 0 } #pages { inset: auto 8px calc(66px + env(safe-area-inset-bottom)) auto; max-height: 70dvh }
   #nav svg { display: block; width: 22px; height: 22px }
   .slab { padding: 16px; border-radius: 14px } .slab .sum > :first-child { flex-basis: 100% }
@@ -269,7 +277,7 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 /* daily limit, admin page, requests to the admin */
 #quota:not(:empty) { display: flex; align-items: center; justify-content: center; gap: 8px 16px; padding: 8px 16px; font-size: 14px; background: var(--slab); color: var(--slab-ink) }
 #quota a { color: inherit } #quota button { flex: none }
-.locked #nav, .locked .status > :not(#tools-open, .out), .locked #tools > :not(#account, [data-out], a), .locked .view:not(#v-admin) { display: none }
+.locked #nav, .locked .status > :not(#tools-open), .locked #tools > :not(.me, #account, [data-out], a), .locked .view:not(#v-admin) { display: none }
 .badge { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 10px; background: var(--neg); color: var(--bg); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center }
 @media (max-width: 760px) { #more { position: relative } #more .badge { position: absolute; top: 0; left: calc(50% + 4px); margin: 0 } }
 #v-admin .card { margin-bottom: 16px } #ad-email { width: min(320px, 100%) }
