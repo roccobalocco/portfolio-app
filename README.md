@@ -123,7 +123,7 @@ Cosa sapere:
 
 ### Titoli non ancora supportati
 
-Se un utente inserisce un titolo con un ISIN di cui l'app non trova il prezzo, nella raccolta `tickets` nasce una segnalazione **anonima**: contiene solo ISIN, stato, numero di tentativi, date ed eventuale simbolo, mai chi l'ha chiesto né importi. Ogni utente può farne 20 al giorno.
+Se un utente inserisce un titolo con un ISIN di cui l'app non trova il prezzo, nella raccolta `tickets` nasce una segnalazione **anonima**: contiene solo ISIN, stato, numero di tentativi, date ed eventuale simbolo, mai chi l'ha chiesto né importi. Nasce quando l'utente preme "Chiedi agli admin", anche dalla finestra "Nuovo titolo" se la ricerca non trova nulla: se ha cercato un ticker l'app chiede l'ISIN. L'ISIN è l'id del documento, quindi richieste uguali restano una sola. Ogni utente può farne 20 al giorno; gli ospiti e la modalità locale non possono.
 
 Quando un amministratore apre l'app, le segnalazioni aperte vengono ritentate (al massimo 10 per volta, ognuna non più di una volta ogni 20 ore): se si trova un simbolo con una quotazione la segnalazione è chiusa e chi inserisce poi quell'ISIN riceve il simbolo; dopo tre tentativi falliti passa all'amministratore, che può indicare il simbolo a mano, riaprirla o eliminarla. Non c'è un processo automatico: se nessun amministratore apre l'app non si ritenta nulla. Un simbolo trovato da solo può essere sbagliato: conviene controllarlo nel pannello.
 

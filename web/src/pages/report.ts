@@ -11,9 +11,9 @@ export function unquoted(a: {id?: number; isin: string; symbol?: string; price_s
   return !a.symbol || (a.price_source === 'yahoo' && !!p && p.symbol === a.symbol && !p.quote_time);
 }
 export const reportBox = (list: {name: string; isin: string}[], open: boolean) => !list.length ? '' : `<details class="warn report" ${open ? 'open' : ''}><summary>Senza prezzo automatico: ${list.length === 1 ? '1 titolo' : list.length + ' titoli'}</summary>
-  <p>Puoi chiedere all'admin di aggiungerli. La segnalazione è anonima: parte solo l'ISIN, senza nome, quantità o importi.</p>
+  <p>Puoi chiedere agli admin di aggiungerli. La richiesta è anonima: parte solo l'ISIN, senza nome, quantità o importi.</p>
   <ul class="adm">${list.map(a => `<li><div><b>${esc(a.name)}</b><small>${esc(a.isin)}</small></div>${reportBtn(a.isin)}</li>`).join('')}</ul></details>`;
-export const reportBtn = (isin: string) => `<button type="button" data-report="${esc(isin)}" aria-label="Segnala all'admin ${esc(isin)}">Segnala all'admin</button><span class="small" role="status"></span>`;
+export const reportBtn = (isin: string) => `<button type="button" data-report="${esc(isin)}" aria-label="Chiedi agli admin ${esc(isin)}">Chiedi agli admin</button><span class="small" role="status"></span>`;
 export function bindReport(root: HTMLElement, use: (isin: string, symbol: string) => unknown) {
   root.querySelectorAll<HTMLButtonElement>('[data-report]').forEach(b => b.onclick = async () => {
     const isin = b.dataset.report!, out = b.nextElementSibling!; b.disabled = true;
@@ -21,9 +21,9 @@ export function bindReport(root: HTMLElement, use: (isin: string, symbol: string
       const t = await api<Ticket>('/api/tickets', {method: 'POST', body: {isin}});
       const {symbol} = t;
       if (t.status === 'done' && symbol) {
-        out.textContent = 'L\'admin ha già trovato il simbolo.'; b.textContent = 'Usa ' + symbol; b.removeAttribute('aria-label'); b.disabled = false;
+        out.textContent = 'Gli admin hanno già trovato il simbolo.'; b.textContent = 'Usa ' + symbol; b.removeAttribute('aria-label'); b.disabled = false;
         b.onclick = async () => { b.disabled = true; try { await use(isin, symbol) } catch (e) { toast('Errore: ' + message(e)); b.disabled = false } };
-      } else out.textContent = t.status === 'done' ? 'Già gestita: per questo titolo non c\'è un simbolo, usa il prezzo manuale.' : 'Segnalato. Riprova tra qualche giorno: se il simbolo è stato trovato potrai usarlo.';
+      } else out.textContent = t.status === 'done' ? 'Già gestita: per questo titolo non c\'è un simbolo, usa il prezzo manuale.' : (t.new ? 'Richiesta inviata.' : 'Già chiesto: la richiesta è in attesa.') + ' Riprova tra qualche giorno: se il simbolo è stato trovato potrai usarlo.';
     } catch (e) { out.textContent = 'Errore: ' + message(e); b.disabled = false }
   });
 }

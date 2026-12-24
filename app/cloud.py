@@ -411,18 +411,18 @@ def get_ticket(token, isin):
 
 
 def open_ticket(token, email, isin):
-    """The ticket of this ISIN, created if missing."""
+    """The ticket of this ISIN, created if missing; `new` says if this call created it."""
     if wait := _count(_by_user, ("tickets", email), PER_USER_TICKETS, DAY):
         raise _too_many(wait, f"Puoi segnalare al massimo {PER_USER_TICKETS} titoli al giorno: riprova domani")
     ticket = get_ticket(token, isin)
     if ticket:
-        return ticket
+        return {**ticket, "new": False}
     fields = {"status": {"stringValue": "open"}, "tries": {"integerValue": "0"}, "created": {"stringValue": _utc(time.time())[:10]}}
     d = _firestore("POST", token, "/tickets", params={"documentId": isin}, json={"fields": fields})
     ticket = _ticket(d) if d else get_ticket(token, isin)  # None: somebody else created it meanwhile
     if not ticket:
         raise HTTPException(503, "Segnalazione non riuscita, riprova")
-    return ticket
+    return {**ticket, "new": bool(d)}
 
 
 def _sorted(tickets):
