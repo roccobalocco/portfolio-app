@@ -131,16 +131,16 @@ def limit_guest(addr, heavy=False):
     """A call of a guest. The address comes first: one person cannot use up the total for everybody."""
     if not guests_allowed():
         raise HTTPException(403, "L'uso senza account non è attivo")
-    kind, minute, day, total, what = (("heavy", PER_GUEST_HEAVY, PER_GUEST_HEAVY_DAY, GUESTS_HEAVY_DAY, "i calcoli lunghi (backtest, Monte Carlo e frontiera)")
-                                      if heavy else ("guest", PER_GUEST, PER_GUEST_DAY, GUESTS_DAY, "le richieste"))
+    kind, minute, day, total, what = (("heavy", PER_GUEST_HEAVY, PER_GUEST_HEAVY_DAY, GUESTS_HEAVY_DAY, "finiti i calcoli lunghi (backtest, Monte Carlo e frontiera)")
+                                      if heavy else ("guest", PER_GUEST, PER_GUEST_DAY, GUESTS_DAY, "finite le richieste"))
     if wait := _count(_by_address, (kind, addr), minute, 60):
         raise _too_many(wait)
     if _count(_by_address, (kind, addr), day, DAY):
         wait, when = _hours_left()
-        raise _too_many(wait, f"Da questa rete sono finiti per oggi {what} senza account: {when}")
+        raise _too_many(wait, f"Da questa rete per oggi sono {what} senza account: {when}")
     if _count(_guests, kind, total, DAY):
         wait, when = _hours_left()
-        raise _too_many(wait, f"Per oggi sono finiti {what} per chi usa l'app senza account: {when}")
+        raise _too_many(wait, f"Per oggi sono {what} per chi usa l'app senza account: {when}")
 
 
 def guest_downloads(n):
