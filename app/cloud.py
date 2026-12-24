@@ -18,6 +18,7 @@ from fastapi import HTTPException
 PROJECT = os.environ.get("FIREBASE_PROJECT_ID", "").strip()
 API_KEY = os.environ.get("FIREBASE_API_KEY", "").strip()   # public web identifier, not a secret
 AUTH_DOMAIN = os.environ.get("FIREBASE_AUTH_DOMAIN", "").strip() or f"{PROJECT}.firebaseapp.com"
+CONTROLLER = os.environ.get("PRIVACY_NAME", "").strip(), os.environ.get("PRIVACY_EMAIL", "").strip()  # shown in the privacy notice
 PASSWORDS = os.environ.get("PASSWORD_LOGIN", "").strip() == "1"  # only shows the forms: what is really allowed is set in the Firebase console
 MAX_SESSION = 30 * 86400  # after 30 days Google login is asked again
 FRESH = 300        # deleting the account needs a login made in the last 5 minutes, as Firebase itself asks
@@ -27,7 +28,7 @@ _checked = {}  # uid -> (token, time of the last check); only allowed accounts g
 _seen = {}     # email -> time of the last call; only allowed accounts get here
 _members = {}  # email -> (document of `allowed` or None, time it was read); also keeps the refusals
 
-PER_ADDRESS = 60          # requests a minute for the page and its files
+PER_ADDRESS = 300         # requests a minute for the page and its files: a first visit takes about 20, and an office or a school shares one address
 PER_STRANGER = 10         # /api calls a minute from one address without a valid login
 PER_STRANGER_DAY = 100
 PER_USER = 60             # /api calls a minute
@@ -39,9 +40,18 @@ RETRY_AFTER = 20 * 3600   # an open ticket is tried again at most once in this t
 RETRY_MAX = 10            # tickets tried in one call
 RETRY_SECONDS = 60        # start no other lookup after this long: the proxy in front of the server drops slow answers
 MAX_TRIES = 3             # then the admin has to act
+# Guests have no account: they are counted by address, and all together so that they leave room for the people with an account
+PER_GUEST = 90            # calls a minute from one address
+PER_GUEST_DAY = 600
+PER_GUEST_HEAVY = 10      # backtest, Monte Carlo and frontier, a minute from one address
+PER_GUEST_HEAVY_DAY = 80
+GUESTS_DAY = 4_000        # all the guests together
+GUESTS_HEAVY_DAY = 400
+GUESTS_DOWNLOADS = 3_000  # prices and compositions fetched for guests in a day, all together: what is already known is free
 DAY = 86400               # windows start at midnight UTC
 MAX_ADDRESSES = 10_000
 _by_address, _by_user = {}, {}  # (who, seconds) -> (window start, calls); apart, so a flood of addresses never evicts a user
+_guests = {}  # totals of all the guests: apart, so a flood of addresses never resets them
 _lock = threading.Lock()
 
 # PyJWKClient downloads the keys again for an unknown `kid` at most once every 30 seconds (its default cooldown)
@@ -104,6 +114,42 @@ def limit_stranger(addr):
     wait = _count(_by_address, ("api", addr), PER_STRANGER, 60) or _count(_by_address, ("api", addr), PER_STRANGER_DAY, DAY)
     if wait:
         raise _too_many(wait)
+
+
+def guests_allowed():
+    """Guests may enter only when the privacy notice can say who handles the data."""
+    name, email = CONTROLLER
+    return enabled() and bool(name) and EMAIL.fullmatch(email.lower()) is not None
+
+
+def _hours_left():
+    wait = int(DAY - time.time() % DAY) + 1
+    return wait, f"riprova tra circa {-(-wait // 3600)} ore"
+
+
+def limit_guest(addr, heavy=False):
+    """A call of a guest. The address comes first: one person cannot use up the total for everybody."""
+    if not guests_allowed():
+        raise HTTPException(403, "L'uso senza account non è attivo")
+    kind, minute, day, total, what = (("heavy", PER_GUEST_HEAVY, PER_GUEST_HEAVY_DAY, GUESTS_HEAVY_DAY, "i calcoli lunghi (backtest, Monte Carlo e frontiera)")
+                                      if heavy else ("guest", PER_GUEST, PER_GUEST_DAY, GUESTS_DAY, "le richieste"))
+    if wait := _count(_by_address, (kind, addr), minute, 60):
+        raise _too_many(wait)
+    if _count(_by_address, (kind, addr), day, DAY):
+        wait, when = _hours_left()
+        raise _too_many(wait, f"Da questa rete sono finiti per oggi {what} senza account: {when}")
+    if _count(_guests, kind, total, DAY):
+        wait, when = _hours_left()
+        raise _too_many(wait, f"Per oggi sono finiti {what} per chi usa l'app senza account: {when}")
+
+
+def guest_downloads(n):
+    """Count `n` prices or files about to be fetched for a guest."""
+    # shortcut: one step each under the lock, n is at most a few hundred
+    for _ in range(n):
+        if _count(_guests, "downloads", GUESTS_DOWNLOADS, DAY):
+            wait, when = _hours_left()
+            raise _too_many(wait, f"Per oggi i nuovi prezzi per chi usa l'app senza account sono finiti: {when}")
 
 
 def quota(email):

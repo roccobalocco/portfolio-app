@@ -245,7 +245,7 @@ def test_limit_per_address(env, clock, monkeypatch):
     for path in ("/", "/static/index.html"):
         assert cl.get(path, headers=a).status_code == 200
     assert _is_429(cl.get("/", headers={**a, "X-Forwarded-For": "198.51.100.9"}), 51)  # a forged entry changes nothing
-    assert cl.get("/healthz", headers=a).status_code == cl.get("/api/config", headers=a).status_code == 200
+    assert cl.get("/healthz", headers=a).status_code == 200 and cl.get("/api/config", headers=a).status_code == 429
     assert cl.get("/", headers={"CF-Connecting-IP": "203.0.113.2"}).status_code == 200
     clock[0] += 51
     assert cl.get("/", headers=a).status_code == 200
@@ -254,15 +254,15 @@ def test_limit_per_address(env, clock, monkeypatch):
 def test_address_without_login_has_few_api_calls(env, clock):
     cl, docs = env
     a = {"CF-Connecting-IP": "203.0.113.1"}
-    assert [cl.get("/api/config", headers=a).status_code for _ in range(9)] == [200] * 9
+    assert [cl.get("/api/altro", headers=a).status_code for _ in range(9)] == [401] * 9
     assert cl.get("/api/assets", headers=a).status_code == 401
-    for path in ("/api/config", "/api/assets", "/api/altro"):
+    for path in ("/api/assets", "/api/altro"):
         assert _is_429(cl.get(path, headers=a), 51)
     for _ in range(9):
         clock[0] += 60
-        assert [cl.get("/api/config", headers=a).status_code for _ in range(10)] == [200] * 10
+        assert [cl.get("/api/altro", headers=a).status_code for _ in range(10)] == [401] * 10
     clock[0] += 60
-    assert _is_429(cl.get("/api/config", headers=a), 86400 - 609)
+    assert _is_429(cl.get("/api/altro", headers=a), 86400 - 609)
     assert docs["store"] == 0 and docs["asked"] == []
 
 
