@@ -1,5 +1,6 @@
 """Market data via Yahoo Finance (yfinance), with a SQLite cache for daily history."""
 import datetime as dt
+from collections import OrderedDict
 import html as _html
 import json
 import logging
@@ -9,28 +10,98 @@ import urllib.request
 import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor
+from zoneinfo import ZoneInfo
 
 import httpx
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from . import db
+from . import cloud, db
 
 warnings.filterwarnings("ignore")
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
+
 HIST_START = "1990-01-01"
-HIST_TTL = 3 * 3600      # rinfresca lo storico giornaliero ogni 3 ore
-QUOTE_TTL = 60           # quotazioni "live" (Yahoo ha ~15 min di ritardo sulle borse EU)
+QUOTE_TTL = 15 * 60      # market open: Yahoo is about 15 minutes late anyway
+SETTLE = 30 * 60         # the official closing price is surely published this long after the close
+LAG_TTL = 3 * 3600       # the last session is still missing from the data: ask again after this long
+MIN_GAP = 60             # after a failure or a manual refresh, wait at least this long per symbol
+MAX_QUOTES = 1000
+
+# Public prices only, shared by all users: symbol -> (asked at, expires at, quote or None), oldest first.
 _quotes = {}
 _lock = threading.Lock()
+_quote_locks = [threading.Lock() for _ in range(64)]  # a symbol always gets the same one
+_hist_lock = threading.Lock()
+_hist_failed = {}        # symbol -> time of the last failed download
+
+
+# ---------------------------------------------------------------- market hours
+# suffix -> (time zone, open, close). Unknown markets count as open all day, Monday to Friday.
+_CONTINENT = ("09:00", "17:30")
+_HOURS = {
+    "MI": ("Europe/Rome", *_CONTINENT),
+    "DE": ("Europe/Berlin", *_CONTINENT),
+    "F": ("Europe/Berlin", "08:00", "22:00"),
+    "PA": ("Europe/Paris", *_CONTINENT),
+    "AS": ("Europe/Amsterdam", *_CONTINENT),
+    "SW": ("Europe/Zurich", *_CONTINENT),
+    "L": ("Europe/London", "08:00", "16:30"),
+}
+_US = ("America/New_York", "09:30", "16:00")
+_ALL_DAY = ("Europe/London", "00:00", "23:59")  # currencies on Yahoo follow the London day
+
+
+def _hours(sym):
+    """(time zone, open, close, trading days a week) of the market of a symbol."""
+    if sym.startswith("BIT:"):
+        return (*_HOURS["MI"], 5)
+    if re.fullmatch(r"[A-Z0-9]+-(EUR|USD|GBP)", sym):  # crypto never closes
+        return (*_ALL_DAY, 7)
+    if sym.startswith(("^", "SYN:")) or "=" in sym:
+        return (*_ALL_DAY, 5)
+    if "." in sym:
+        return (*_HOURS.get(sym.rsplit(".", 1)[1], _ALL_DAY), 5)
+    return (*_US, 5)
+
+
+def _expires(sym, fetched, data_day, live):
+    """When data downloaded at `fetched` can be outdated (epoch seconds). data_day: ISO day of its last price.
+    live=True for quotes, which move while the market is open; False for daily closes."""
+    # shortcut: holidays count as trading days, which costs a few useless requests; add a calendar if they matter
+    zone, opens, closes_, days = _hours(sym)
+    tz = ZoneInfo(zone)
+
+    def at(day, clock):
+        return dt.datetime.combine(day, dt.time.fromisoformat(clock), tz).timestamp()
+
+    day = dt.datetime.fromtimestamp(fetched, tz).date() - dt.timedelta(days=4)
+    done = None  # last session already closed and settled
+    while day.weekday() >= days or at(day, closes_) + SETTLE <= fetched:
+        if day.weekday() < days:
+            done = day.isoformat()
+        day += dt.timedelta(days=1)
+    if not live:
+        until = at(day, closes_) + SETTLE
+    elif fetched >= at(day, opens):
+        until = fetched + QUOTE_TTL
+    else:
+        until = at(day, opens)
+    if done and (data_day or "") < done and not sym.startswith("SYN:"):  # SYN: monthly data, always behind
+        until = min(until, fetched + LAG_TTL)
+    return until
+
+
+def http():
+    return cloud._http  # created once at start
 
 
 # ---------------------------------------------------------------- history
 def _fred(series):
     """Monthly or daily series from FRED (Federal Reserve of St. Louis), free and without a key."""
-    r = httpx.get("https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": series}, timeout=30)
+    r = http().get("https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": series}, timeout=30)
     r.raise_for_status()
     rows = [x.split(",") for x in r.text.splitlines()[1:]]
     return pd.Series({pd.Timestamp(d): float(v) for d, v in rows if v not in ("", ".")}).sort_index()
@@ -97,30 +168,47 @@ def _fetch_market(sym, start):
     if h.index.tz is not None:
         h.index = h.index.tz_localize(None)
     out = []
-    for d, row in h.iterrows():
-        c = row.get("Close")
-        a = row.get("Adj Close", c)
+    close = h["Close"].tolist()
+    for d, c, a in zip(h.index, close, h["Adj Close"].tolist() if "Adj Close" in h else close):
         if pd.notna(c) and c > 0:
             out.append((sym, d.strftime("%Y-%m-%d"), float(c), float(a if pd.notna(a) else c)))
     return out, cur
 
 
-def ensure_history(symbols, start=HIST_START, force=False):
-    symbols = sorted({s for s in symbols if s})
-    if not symbols:
-        return
+def _stale_history(symbols, start, force):
+    """Downloads needed, as (symbol, from date, whole history?, cache_meta row)."""
     now = time.time()
-    todo = []
+    todo, meta = [], _meta(symbols)
     for s in symbols:
-        m = db.cache_one("SELECT * FROM cache_meta WHERE symbol=?", (s,))
+        if now - _hist_failed.get(s, 0) < MIN_GAP:
+            continue
+        m = meta.get(s)
         if m is None or start < (m["req_start"] or "9999"):
             todo.append((s, start, True, m))
-        elif force or now - (m["fetched_at"] or 0) > HIST_TTL:
+            continue
+        got = m["fetched_at"] or 0
+        if now - got >= MIN_GAP if force else now >= _expires(s, got, m["last_date"], live=False):
             last = m["last_date"] or start
             st = (pd.Timestamp(last) - pd.Timedelta(days=10)).strftime("%Y-%m-%d")
             todo.append((s, st, False, m))
-    if not todo:
+    return todo
+
+
+def ensure_history(symbols, start=HIST_START, force=False):
+    symbols = sorted({s for s in symbols if s})
+    if not _stale_history(symbols, start, force):
         return
+    # shortcut: one history download at a time for all users; use a lock per symbol if they start to queue
+    with _hist_lock:
+        todo = _stale_history(symbols, start, force)  # another request may have just downloaded them
+        if todo:
+            _download_history(todo)
+
+
+def _download_history(todo):
+    now = time.time()
+    for s in [s for s, t in _hist_failed.items() if now - t >= MIN_GAP]:
+        del _hist_failed[s]
 
     def work(item):
         s, st, full, m = item
@@ -141,6 +229,7 @@ def ensure_history(symbols, start=HIST_START, force=False):
     with db.cache() as c:
         for (s, st, full, m), res in results:
             if res is None:
+                _hist_failed[s] = now
                 continue
             data, cur = res
             if data:
@@ -152,6 +241,11 @@ def ensure_history(symbols, start=HIST_START, force=False):
                 "INSERT OR REPLACE INTO cache_meta(symbol,fetched_at,req_start,last_date,currency) VALUES (?,?,?,?,?)",
                 (s, now, req, last, cur),
             )
+
+
+def _meta(symbols):
+    with db.cache() as c:
+        return {r["symbol"]: dict(r) for r in c.execute(f"SELECT * FROM cache_meta WHERE symbol IN ({','.join('?' * len(symbols))})", list(symbols))}
 
 
 def currency_of(sym):
@@ -169,12 +263,32 @@ def _fx_symbol(cur):
     return f"{cur}EUR=X", 1.0
 
 
+_tables = OrderedDict()  # (version, symbols, adjusted, eur) -> closes; public prices only, the caller must not change them
+
+
 def closes(symbols, adjusted=True, eur=True):
     """DataFrame (DatetimeIndex x symbols) of daily closes, optionally converted to EUR."""
     symbols = [s for s in dict.fromkeys(symbols) if s]
     if not symbols:
         return pd.DataFrame()
     ensure_history(symbols)
+    fx = {f for m in _meta(symbols).values() if eur and (f := _fx_symbol(m["currency"])[0])}
+    ensure_history(fx)
+    version = tuple(sorted((s, m["fetched_at"]) for s, m in _meta({*symbols, *fx}).items()))
+    key = (version, tuple(symbols), adjusted, eur, int(_BONDS["t"]))
+    with _lock:
+        if key in _tables:
+            _tables.move_to_end(key)
+            return _tables[key]
+    wide = _closes(symbols, adjusted, eur)
+    with _lock:
+        _tables[key] = wide
+        while len(_tables) > 8:
+            _tables.popitem(last=False)
+    return wide
+
+
+def _closes(symbols, adjusted, eur):
     col = "adjclose" if adjusted else "close"
     q = ",".join("?" * len(symbols))
     with db.cache() as c:
@@ -202,10 +316,13 @@ def closes(symbols, adjusted=True, eur=True):
                     years = np.clip(np.asarray((wide.index - first).days, dtype=float) / 365.25, 0, None)
                     wide[s_] = col_ + cpn * years
     if eur:
+        meta, rates = _meta(symbols), {}
         for s in symbols:
-            fxs, mult = _fx_symbol(currency_of(s))
+            fxs, mult = _fx_symbol((meta.get(s) or {}).get("currency") or "EUR")
             if fxs:
-                fx = closes([fxs], adjusted=False, eur=False)
+                if fxs not in rates:
+                    rates[fxs] = closes([fxs], adjusted=False, eur=False)
+                fx = rates[fxs]
                 if not fx.empty:
                     f = fx[fxs].reindex(wide.index.union(fx.index)).ffill().reindex(wide.index)
                     wide[s] = wide[s] * f * mult
@@ -235,8 +352,14 @@ def _quote_one(sym):
         meta = t.history_metadata or {}
     except Exception:
         pass
-    last = float(h["Close"].iloc[-1])
-    prev = float(h["Close"].iloc[-2]) if len(h) > 1 else last
+    c = h["Close"].dropna()
+    now = meta.get("regularMarketPrice")
+    if pd.isna(h["Close"].iloc[-1]) and now and pd.notna(now) and now > 0:  # around midnight the last day comes without its close
+        c = pd.concat([c, pd.Series([now], index=h.index[-1:])])
+    if c.empty:
+        return None
+    last = float(c.iloc[-1])
+    prev = float(c.iloc[-2]) if len(c) > 1 else last
     ts = meta.get("regularMarketTime")
     try:
         ts = int(ts.timestamp()) if hasattr(ts, "timestamp") else int(ts)
@@ -247,36 +370,78 @@ def _quote_one(sym):
         "last": last,
         "prev": prev,
         "currency": meta.get("currency") or "EUR",
-        "time": ts or int(h.index[-1].timestamp()),
+        "time": ts or int(c.index[-1].timestamp()),
     }
+
+
+def _fresh(sym, force):
+    """The remembered (asked, expires, quote) if it must not be downloaded again, else None."""
+    with _lock:
+        e = _quotes.get(sym)
+    now = time.time()
+    return e if e and (now - e[0] < MIN_GAP if force else now < e[1]) else None
+
+
+def _load_quote(sym, force=False):
+    with _quote_locks[hash(sym) % len(_quote_locks)]:  # who comes second waits, then finds the quote ready
+        e = _fresh(sym, force)
+        if e:
+            return e[2]
+        now = time.time()
+        q = _safe(_quote_one, sym)
+        if q:
+            day = dt.datetime.fromtimestamp(q["time"], ZoneInfo(_hours(sym)[0])).date().isoformat()
+            until = _expires(sym, now, day, live=True)
+        else:
+            until = now + MIN_GAP
+        with _lock:
+            old = _quotes.pop(sym, None)
+            q = q or (old and old[2])  # failed: keep showing the previous quote
+            _quotes[sym] = (now, until, q)
+            if len(_quotes) > MAX_QUOTES:
+                del _quotes[next(iter(_quotes))]
+        return q
+
+
+def _load_quotes(symbols, force=False):
+    """{symbol: quote or None}, downloading only what is missing or expired."""
+    out = {s: _fresh(s, force) for s in symbols}
+    todo = [s for s, e in out.items() if e is None]
+    out = {s: e and e[2] for s, e in out.items()}
+    if todo:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            out.update(zip(todo, ex.map(lambda s: _load_quote(s, force), todo)))
+    return out
+
+
+def quotes_expire_in(symbols):
+    """Seconds before asking again can give a different value (0 = now, None = no symbols)."""
+    symbols = {s for s in symbols if s}
+    with _lock:
+        held = {s: _quotes.get(s) for s in symbols}
+        for e in list(held.values()):
+            fxs = _fx_symbol(e[2]["currency"])[0] if e and e[2] else None
+            if fxs:
+                held[fxs] = _quotes.get(fxs)
+    if not held:
+        return None
+    return max(0, int(min(e[1] if e else 0 for e in held.values()) - time.time()))
 
 
 def quotes(symbols, force=False):
     symbols = sorted({s for s in symbols if s})
-    now = time.time()
-    with _lock:
-        todo = [s for s in symbols if force or s not in _quotes or now - _quotes[s][0] > QUOTE_TTL]
-    if todo:
-        with ThreadPoolExecutor(max_workers=8) as ex:
-            res = list(ex.map(lambda s: (s, _safe(_quote_one, s)), todo))
-        with _lock:
-            for s, q in res:
-                if q:
-                    _quotes[s] = (now, q)
+    raw = _load_quotes(symbols, force)
+    fx = _load_quotes({f for q in raw.values() if q and (f := _fx_symbol(q["currency"])[0])}, force)
     out = {}
-    fx_cache = {}
     for s in symbols:
-        q = _quotes.get(s, (0, None))[1]
+        q = raw[s]
         if not q:
             continue
         q = dict(q)
         fxs, mult = _fx_symbol(q["currency"])
         if fxs:
-            if fxs not in fx_cache:
-                fq = _safe(_quote_one, fxs)
-                fx_cache[fxs] = fq["last"] if fq else None
-            rate = fx_cache[fxs]
-            if rate:
+            if fx[fxs]:
+                rate = fx[fxs]["last"]
                 q["last_eur"] = q["last"] * rate * mult
                 q["prev_eur"] = q["prev"] * rate * mult
         else:
@@ -324,10 +489,8 @@ def resolve(query):
     if "." in query:
         cands.insert(0, query.upper())
     cands = list(dict.fromkeys(cands))[:30]
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        res = list(ex.map(lambda s: _safe(_quote_one, s), cands))
     out = []
-    for s, q in zip(cands, res):
+    for s, q in _load_quotes(cands).items():
         if q:
             out.append({"symbol": s, "last": q["last"], "currency": q["currency"]})
     # EUR quotes first, then Milano / Xetra

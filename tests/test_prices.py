@@ -1,0 +1,222 @@
+"""When prices are downloaded again: market hours, closing price, manual refresh. No network, frozen clock."""
+import datetime as dt
+import threading
+import time as real_time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
+import pytest
+
+from app import db, prices
+
+
+def utc(s):
+    return dt.datetime.fromisoformat(s + "+00:00").timestamp()
+
+
+class Market:
+    """Fake Yahoo: counts the downloads; the last trade is `traded`, or now."""
+
+    def __init__(self):
+        self.now, self.calls, self.traded, self.fail, self.currency = 0, [], None, False, "EUR"
+
+    def at(self, s):
+        self.now = utc(s)
+        return self
+
+    def quote(self, sym):
+        self.calls.append(sym)
+        if self.fail:
+            raise OSError("offline")
+        cur = "EUR" if sym.endswith("=X") else self.currency
+        return {"symbol": sym, "last": 10.0, "prev": 9.0, "currency": cur, "time": int(self.traded or self.now)}
+
+    def history(self, sym, start):
+        self.calls.append(sym)
+        if self.fail:
+            raise OSError("offline")
+        day = dt.datetime.fromtimestamp(self.traded or self.now, dt.timezone.utc).date().isoformat()
+        return [(sym, day, 10.0, 10.0)], "EUR"
+
+    def asks(self, sym="AAA1.MI", **kw):
+        """Does a request now cause a download?"""
+        n = len(self.calls)
+        prices.quotes([sym], **kw)
+        return len(self.calls) > n
+
+    def asks_history(self, sym="AAA1.MI", **kw):
+        n = len(self.calls)
+        prices.ensure_history([sym], **kw)
+        return len(self.calls) > n
+
+
+@pytest.fixture
+def mk(monkeypatch):
+    m = Market()
+    monkeypatch.setattr(prices, "time", SimpleNamespace(time=lambda: m.now))
+    monkeypatch.setattr(prices, "_quote_one", m.quote)
+    monkeypatch.setattr(prices, "_fetch_one", m.history)
+    db.init(local=False)
+
+    def clean():
+        prices._quotes.clear()
+        prices._hist_failed.clear()
+        with db.cache() as c:
+            c.execute("DELETE FROM price_cache")
+            c.execute("DELETE FROM cache_meta")
+    clean()
+    yield m
+    clean()
+
+
+# 2026-01-14 is a Wednesday; Milan is UTC+1 in winter: open 08:00-16:30 UTC, settled at 17:00 UTC
+def test_open_market_reuses_quote_for_15_minutes(mk):
+    assert mk.at("2026-01-14T10:00").asks()
+    assert not mk.at("2026-01-14T10:14").asks()
+    assert mk.at("2026-01-14T10:15").asks()
+
+
+def test_one_quote_after_the_close_then_none_until_opening(mk):
+    assert mk.at("2026-01-14T16:29").asks()
+    assert mk.at("2026-01-14T16:50").asks()       # closed, but the official price may still be missing
+    assert mk.at("2026-01-14T17:05").asks()       # this is the closing price
+    assert not mk.at("2026-01-14T23:30").asks()
+    assert not mk.at("2026-01-15T07:59").asks()
+    assert mk.at("2026-01-15T08:00").asks()
+
+
+def test_weekend_is_closed(mk):
+    assert mk.at("2026-01-16T17:00").asks()       # Friday, settled
+    assert not mk.at("2026-01-17T12:00").asks()
+    assert not mk.at("2026-01-19T07:59").asks()
+    assert mk.at("2026-01-19T08:00").asks()
+
+
+def test_summer_time(mk):
+    # Europe changes on 2026-03-29: Monday the 30th opens at 07:00 UTC, not 08:00
+    assert mk.at("2026-03-27T17:00").asks()
+    assert not mk.at("2026-03-30T06:59").asks()
+    assert mk.at("2026-03-30T07:00").asks()
+
+
+@pytest.mark.parametrize("sym, opens, settled", [
+    ("AAA1.DE", "08:00", "17:00"), ("AAA1.PA", "08:00", "17:00"), ("AAA1.AS", "08:00", "17:00"),
+    ("AAA1.L", "08:00", "17:00"), ("BIT:IT0000000000", "08:00", "17:00"), ("AAA1", "14:30", "21:30"),
+    ("AAA-B", "14:30", "21:30"),
+])
+def test_hours_by_market(mk, sym, opens, settled):
+    mk.at(f"2026-01-14T{settled}").asks(sym)
+    assert prices._quotes[sym][1] == utc(f"2026-01-15T{opens}")
+    prices._quotes.clear()
+    mk.now -= 60
+    mk.asks(sym)
+    assert prices._quotes[sym][1] == mk.now + prices.QUOTE_TTL
+
+
+def test_currencies_stop_at_weekend_crypto_and_unknown_markets_do_not_go_stale(mk):
+    assert mk.at("2026-01-14T03:00").asks("USDEUR=X") and mk.at("2026-01-14T03:15").asks("USDEUR=X")
+    assert mk.at("2026-01-17T01:00").asks("USDEUR=X") and not mk.at("2026-01-18T20:00").asks("USDEUR=X")
+    assert mk.at("2026-01-17T12:00").asks("ZZZ-EUR") and mk.at("2026-01-17T12:15").asks("ZZZ-EUR")
+    assert mk.at("2026-01-14T03:00").asks("AAA1.XX") and mk.at("2026-01-14T03:15").asks("AAA1.XX")
+
+
+def test_missing_closing_price_is_asked_again(mk):
+    mk.traded = utc("2026-01-13T16:00")           # Yahoo still shows the day before
+    assert mk.at("2026-01-14T17:00").asks()
+    assert not mk.at("2026-01-14T19:59").asks()
+    assert mk.at("2026-01-14T20:00").asks()
+
+
+def test_force_downloads_at_most_once_a_minute(mk):
+    mk.at("2026-01-17T12:00")
+    assert mk.asks() and not mk.asks(force=True)
+    mk.now += 60
+    assert not mk.asks() and mk.asks(force=True) and not mk.asks(force=True)
+
+
+def test_failure_keeps_the_old_quote_and_waits_a_minute(mk):
+    mk.at("2026-01-14T10:00").asks()
+    mk.fail = True
+    mk.at("2026-01-14T10:15")
+    assert mk.asks() and not mk.asks()
+    assert prices.quotes(["AAA1.MI"])["AAA1.MI"]["last"] == 10
+    mk.now += 60
+    assert mk.asks()
+
+
+def test_exchange_rate_is_remembered_too(mk):
+    mk.currency = "USD"
+    mk.at("2026-01-14T15:00")
+    assert prices.quotes(["AAA1", "AAA2"])["AAA1"]["last_eur"] == 100
+    prices.quotes(["AAA1", "AAA2"])
+    assert sorted(mk.calls) == ["AAA1", "AAA2", "USDEUR=X"]
+
+
+def test_same_symbol_asked_together_is_downloaded_once(mk, monkeypatch):
+    def slow(*a):
+        real_time.sleep(0.05)
+        return fetch(*a)
+    for name, fetch_ in (("_quote_one", mk.quote), ("_fetch_one", mk.history)):
+        fetch = fetch_
+        monkeypatch.setattr(prices, name, slow)
+        mk.at("2026-01-14T10:00").calls.clear()
+        ask = prices.quotes if name == "_quote_one" else prices.ensure_history
+        gate = threading.Barrier(6)
+        with ThreadPoolExecutor(6) as ex:
+            list(ex.map(lambda _: (gate.wait(), ask(["AAA1.MI"])), range(6)))
+        assert mk.calls == ["AAA1.MI"]
+
+
+def test_quote_memory_is_bounded(mk, monkeypatch):
+    monkeypatch.setattr(prices, "MAX_QUOTES", 3)
+    mk.at("2026-01-14T10:00")
+    assert len(prices.quotes([f"AAA{i}.MI" for i in range(9)])) == 9
+    assert len(prices._quotes) == 3
+
+
+def test_seconds_until_prices_expire(mk):
+    mk.at("2026-01-14T10:00")
+    assert prices.quotes_expire_in([]) is None and prices.quotes_expire_in(["AAA1.MI"]) == 0
+    mk.asks()
+    mk.now += 100
+    assert prices.quotes_expire_in(["AAA1.MI"]) == 800
+    mk.at("2026-01-14T17:00").asks()
+    assert prices.quotes_expire_in(["AAA1.MI"]) == 15 * 3600
+    mk.currency = "USD"                            # New York closed, but the exchange rate still moves
+    mk.at("2026-01-14T22:00").asks("AAA1")
+    assert prices.quotes_expire_in(["AAA1"]) == 900
+
+
+def test_history_waits_for_a_new_close(mk):
+    assert mk.at("2026-01-14T10:00").asks_history()
+    assert not mk.at("2026-01-14T16:59").asks_history()   # 7 hours later, no new close yet
+    assert mk.at("2026-01-14T17:00").asks_history()
+    assert not mk.at("2026-01-15T16:59").asks_history()
+    assert mk.at("2026-01-16T17:00").asks_history()
+    assert not mk.at("2026-01-19T16:59").asks_history()   # weekend and Monday's session
+
+
+def test_history_retries_when_the_last_close_is_missing(mk):
+    mk.traded = utc("2026-01-13T16:00")
+    assert mk.at("2026-01-14T17:00").asks_history()
+    assert not mk.at("2026-01-14T19:59").asks_history()
+    assert mk.at("2026-01-14T20:00").asks_history()
+
+
+def test_history_force_and_failure_wait_a_minute(mk):
+    mk.at("2026-01-17T12:00")
+    assert mk.asks_history() and not mk.asks_history(force=True)
+    mk.now += 60
+    assert mk.asks_history(force=True)
+    mk.fail = True
+    mk.now += 60
+    assert mk.asks_history(force=True) and not mk.asks_history(force=True)
+    assert mk.asks_history("AAA2.MI") and not mk.asks_history("AAA2.MI")
+
+
+def test_history_stays_incremental(mk, monkeypatch):
+    starts = []
+    monkeypatch.setattr(prices, "_fetch_one", lambda s, st: (starts.append(st), mk.history(s, st))[1])
+    mk.at("2026-01-14T17:00").asks_history()
+    mk.at("2026-01-15T17:00").asks_history()
+    assert starts == [prices.HIST_START, "2026-01-04"]
