@@ -1,7 +1,7 @@
 // The dialog of one instrument
 import {$, confirmBtn, dialog, input, message, select, toast} from '../lib/dom';
 import {esc, fmtDate, localISO, num} from '../lib/format';
-import {api} from '../lib/api';
+import {api, auth} from '../lib/api';
 import {app} from '../lib/state';
 import {bindReport, reportBtn, unquoted} from './report';
 import type {Asset} from '../lib/types';
@@ -25,12 +25,32 @@ function drawFx() {
   const c = input('af-cur').value.trim();
   $('af-fx').textContent = !c || c.toUpperCase() === 'EUR' ? '' : `Quotato in ${c}: l'app converte il prezzo in euro con il cambio di Yahoo Finance. Nei movimenti scrivi quanto hai pagato in euro.`;
 }
-function drawAssetReport() { // in the dialog the symbol only fills the fields: the user still presses "Salva"
+const ISIN = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
+function useFound(_: string, symbol: string) { // in the dialog the symbol only fills the fields: the user still presses "Salva"
+  input('af-symbol').value = symbol; select('af-source').value = 'yahoo'; $('af-cands').innerHTML = '';
+  if (symbol.startsWith('BIT:')) select('af-mult').value = '0.01'; else autofill(symbol);
+  drawAssetReport(); $('af-save').focus(); toast('Simbolo inserito: ora premi Salva');
+}
+/** The search found nothing: ask the admins, and what to do meanwhile. A ticker is ambiguous, so the request always goes by ISIN. */
+function drawNothing(q: string) {
+  const known = ISIN.test(q) ? q : input('af-isin').value.trim().toUpperCase();
+  $('af-cands').innerHTML = `<div class="small"><p><b>Nessun risultato per ${esc(q)}.</b> ${auth.token ? 'Puoi chiedere agli admin di aggiungerlo. La richiesta è anonima: parte solo l\'ISIN, senza nome, quantità o importi.' : auth.guest ? 'Per chiedere agli admin di aggiungerlo serve un account.' : ''}</p>
+    <p>Intanto puoi usarlo lo stesso: in «Fonte prezzo» scegli «Manuale» e scrivi il prezzo. Per le analisi metti in «Proxy storico extra» il simbolo di un ETF quotato simile (IITB.MI, proposto in automatico, è un ETF di BTP).</p>
+    ${auth.token ? `<div class="adm"><div><label>ISIN da chiedere<input id="af-ask" value="${esc(known)}" placeholder="es. IE00BK5BQT80" maxlength="12" autocomplete="off"></label></div><div id="af-ask-go"></div></div>` : ''}</div>`;
+  if (!auth.token) return;
+  const ask = input('af-ask'), go = $('af-ask-go');
+  const draw = () => { go.innerHTML = reportBtn(ask.value.trim().toUpperCase()); bindReport(go, useFound) };
+  ask.oninput = () => { input('af-isin').value = ask.value.trim().toUpperCase(); draw() };
+  input('af-isin').oninput = () => { if (ask.isConnected) { ask.value = input('af-isin').value.trim(); draw() } }; // the same code in both fields
+  ask.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go.querySelector('button')!.click() } }; // not "Salva"
+  draw();
+}
+function drawAssetReport() {
   const isin = input('af-isin').value.trim().toUpperCase(), a = {...editingAsset, isin, symbol: input('af-symbol').value.trim().toUpperCase(), price_source: select('af-source').value}, box = $('af-report');
-  box.hidden = !unquoted(a); if (box.hidden || box.dataset.isin === isin) return;
+  box.hidden = !!document.getElementById('af-ask') || !unquoted(a); if (box.hidden || box.dataset.isin === isin) return;
   box.dataset.isin = isin;
-  box.innerHTML = `<div class="adm"><div class="small">Titolo senza prezzo automatico? Chiedi all'admin di aggiungerlo. La segnalazione è anonima: parte solo l'ISIN, senza nome, quantità o importi.</div>${reportBtn(isin)}</div>`;
-  bindReport(box, (_, symbol) => { input('af-symbol').value = symbol; select('af-source').value = 'yahoo'; if (symbol.startsWith('BIT:')) select('af-mult').value = '0.01'; drawAssetReport(); $('af-save').focus(); toast('Simbolo inserito: ora premi Salva') });
+  box.innerHTML = `<div class="adm"><div class="small">Titolo senza prezzo automatico? Chiedi agli admin di aggiungerlo. La richiesta è anonima: parte solo l'ISIN, senza nome, quantità o importi.</div>${reportBtn(isin)}</div>`;
+  bindReport(box, useFound);
 }
 export async function openAsset(a: Asset | null) {
   editingAsset = a; mine.clear(); asked++; $('af-auto').textContent = '';
@@ -68,9 +88,10 @@ export function initAssetDialog() {
     $('af-cands').innerHTML = '<span class="muted small">Ricerca…</span>';
     try {
       const c = await api<{symbol: string; currency: string; desc?: string; bond?: boolean; last: number | null}[]>('/api/resolve?q=' + encodeURIComponent(q) + (input('af-mprice').value ? '&price=' + input('af-mprice').value : ''));
-      if (/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(q.toUpperCase()) && !input('af-isin').value) input('af-isin').value = q.toUpperCase();
+      if (ISIN.test(q.toUpperCase()) && !input('af-isin').value) input('af-isin').value = q.toUpperCase();
+      if (!c.length) { drawNothing(q.toUpperCase()); drawAssetReport(); return }
+      $('af-cands').innerHTML = c.map(x => `<button type="button" data-s="${esc(x.symbol)}" data-c="${esc(x.currency)}" data-b="${x.bond ? 1 : ''}" title="${esc(x.desc || '')}">${esc(x.desc ? x.desc : x.symbol)} · ${num(x.last, 3)} ${esc(x.currency)}</button>`).join('');
       drawAssetReport();
-      $('af-cands').innerHTML = c.length ? c.map(x => `<button type="button" data-s="${esc(x.symbol)}" data-c="${esc(x.currency)}" data-b="${x.bond ? 1 : ''}" title="${esc(x.desc || '')}">${esc(x.desc ? x.desc : x.symbol)} · ${num(x.last, 3)} ${esc(x.currency)}</button>`).join('') : '<span class="muted small">Nessun risultato: inserisci il simbolo a mano o usa il prezzo manuale.</span>';
       $('af-cands').querySelectorAll('button').forEach(b => b.onclick = () => { input('af-symbol').value = b.dataset.s!; input('af-cur').value = b.dataset.c!; select('af-source').value = 'yahoo'; drawAssetReport(); drawFx();
         if (!b.dataset.b) { if (!editingAsset) select('af-mult').value = '1'; autofill(b.dataset.s!) } else {
           asked++; $('af-auto').textContent = ''; fill({name: b.title.replace(/ \(Borsa Italiana\)$/, ''), instrument: 'Obbligazione', region: b.dataset.s!.startsWith('BIT:IT000') ? 'Italia (governativo)' : null});

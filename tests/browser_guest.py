@@ -39,7 +39,7 @@ def serve(port):
         return 60 * np.exp(np.cumsum(np.random.default_rng(sum(map(ord, s))).normal(.0003, .008, len(days))))
     prices._fetch_one = lambda s, start: ([(s, d.isoformat(), float(p), float(p)) for d, p in zip(days, series(s))], "EUR")
     prices._quote_one = lambda s: {"symbol": s, "last": float(series(s)[-1]), "prev": float(series(s)[-2]), "currency": "EUR", "time": int(time.time())}
-    prices.bond_list, prices.resolve = (lambda: []), (lambda q: [{"symbol": s, "last": 10.0, "currency": c} for s, c in (("USA1", "USD"), ("EUR1.MI", "EUR"))])
+    prices.bond_list, prices.resolve = (lambda: []), (lambda q: [] if q.startswith(("NULLA", "IE00")) else [{"symbol": s, "last": 10.0, "currency": c} for s, c in (("USA1", "USD"), ("EUR1.MI", "EUR"))])
     prices.details = lambda s: {"name": "Fondo " + s, "instrument": "ETF", "ter": .2, "asset_class": "Azionario", "area": "Emergenti", "region": "Paesi emergenti"}
     rows = [[f"Società {i}", f"X{i}", ["USA", "JPN", "GBR", "CHN", "FRA"][i % 5], "Tecnologia", 1 / 1400, "EUR"] for i in range(1400)]
     exposure._download = lambda isin: (rows, "2026-12-22")
@@ -47,13 +47,16 @@ def serve(port):
     async def token(r):
         return JSONResponse({"t": test_cloud.token(r.query_params["uid"], email=r.query_params["email"])})
 
-    async def control(r):  # ?NAME=number changes a limit of cloud.py, ?reset forgets the counts
+    async def control(r):  # ?NAME=number changes a limit of cloud.py, ?reset forgets the counts, ?solve=ISIN closes a request with a symbol
         for k, v in r.query_params.items():
+            if k == "solve":
+                docs["tickets"][v]["fields"].update(status={"stringValue": "done"}, symbol={"stringValue": "EUR1.MI"})
+                continue
             if k == "reset":
                 cloud._by_address.clear(), cloud._guests.clear()
             else:
                 setattr(cloud, k, int(v))
-        return JSONResponse({"writes": docs["writes"], "reads": docs["store"], "asked": len(docs["asked"])})
+        return JSONResponse({"writes": docs["writes"], "reads": docs["store"], "asked": len(docs["asked"]), "tickets": list(docs["tickets"])})
     main.app.router.routes[:0] = [Route("/__token", token), Route("/__control", control)]
     uvicorn.run(main.app, host="127.0.0.1", port=port, log_level="warning")
 
@@ -401,7 +404,69 @@ def check_search_fills_the_form(b):
     google_free(pg)
 
 
+def search_nothing(pg, q):
+    pg.evaluate("location.hash = 'movimenti'")
+    pg.click("#a-new")
+    pg.fill("#af-search", q)
+    pg.click("#af-resolve")
+    pg.wait_for_selector("#af-cands >> text=Nessun risultato per " + q)
+
+
+def check_nothing_found_asks_the_admins(b):
+    isin, go, out = "IE00BK5BQT80", "#af-ask-go button", "#af-ask-go [role=status]"
+    for w, who in ((1366, "io@example.com"), (390, "due@example.com")):  # two people ask for the same title
+        pg = open_page(b, w)
+        pg.evaluate("who => localStorage.setItem('fakeuser', who)", who)
+        pg.click("[data-w=google]")
+        pg.check("[name=privacy]")
+        pg.check("[name=terms]")
+        pg.wait_for_selector("main:not(.wait)", state="visible")
+        pg.wait_for_timeout(500)
+        pg.keyboard.press("Escape")
+        search_nothing(pg, "NULLA")  # a ticker: the ISIN is asked, and checked
+        assert pg.input_value("#af-ask") == "" and not pg.is_visible("#af-report")
+        shot(pg, f"18-nessun-risultato-{w}")
+        pg.fill("#af-ask", isin[:-1] + "4")
+        pg.press("#af-ask", "Enter")
+        pg.wait_for_selector(out + ":has-text('ISIN non valido')")
+        assert pg.is_visible("#dlg-asset") and control()["tickets"] == ([] if w > 900 else [isin])
+        pg.fill("#af-ask", isin.lower())
+        assert pg.inner_text(out) == "" and pg.input_value("#af-isin") == isin
+        pg.fill("#af-ask", "")
+        pg.fill("#af-isin", isin)  # the other way round
+        assert pg.input_value("#af-ask") == isin
+        pg.click(go)
+        pg.wait_for_selector(out + (":has-text('Richiesta inviata')" if w > 900 else ":has-text('Già chiesto')"))
+        shot(pg, f"19-richiesta-{w}")
+        pg.fill("#af-search", isin)  # again, now by ISIN: already written in the field
+        pg.click("#af-resolve")
+        pg.wait_for_selector("#af-cands >> text=Nessun risultato per " + isin)
+        assert pg.input_value("#af-ask") == isin
+        pg.click(go)
+        pg.wait_for_selector(out + ":has-text('Già chiesto')")
+        assert control()["tickets"] == [isin] and not pg.errors, pg.errors
+    control("solve=" + isin)
+    pg.click("#af-resolve")
+    pg.wait_for_selector(go + ":not([disabled])")
+    pg.click(go)
+    pg.click(go + ":has-text('Usa EUR1.MI')")
+    pg.wait_for_selector("#af-auto:has-text('controllale')")
+    assert [pg.input_value("#af-" + k) for k in ("symbol", "isin", "name")] == ["EUR1.MI", isin, "Fondo EUR1.MI"]
+    pg.click("#af-save")
+    pg.wait_for_selector("#a-table >> text=Fondo EUR1.MI")
+    for w in (1366, 390):
+        pg = open_page(b, w)
+        enter(pg)
+        pg.keyboard.press("Escape")
+        search_nothing(pg, isin)
+        assert "serve un account" in pg.inner_text("#af-cands") and "Manuale" in pg.inner_text("#af-cands")
+        assert pg.locator("#dlg-asset [data-report]").count() == 0
+        shot(pg, f"20-nessun-risultato-ospite-{w}")
+        google_free(pg)
+
+
 def check_waiting_shows_the_logo(b):
+    control("reset=1")  # the checks before this one used up the visits of a minute
     logo = "s => { const c = getComputedStyle(document.querySelector(s), '::after'); return c.content !== 'none' && c.backgroundImage }"
     for w in (1366, 390):
         pg = open_page(b, w, "light" if w > 900 else "dark")

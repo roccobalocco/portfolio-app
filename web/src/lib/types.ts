@@ -15,7 +15,7 @@ export interface Transaction { id: number; asset_id: number; asset_name: string;
 export interface Settings { opening_date: string | null; strategies: Strategy[]; pages: Page[]; demo: boolean; welcome: boolean }
 export interface Me { email: string | null; role: string; quota: {used: number; limit: number} | null; tickets?: number }
 export interface User { email: string; role: string; status: string; daily: N; used: number; limit: number; at_limit: boolean; last_seen: string | null }
-export interface Ticket { isin: string; status: 'open' | 'manual' | 'done'; symbol?: string | null; tries?: number; created: string; last_try?: string | null }
+export interface Ticket { isin: string; status: 'open' | 'manual' | 'done'; symbol?: string | null; new?: boolean; tries?: number; created: string; last_try?: string | null }
 
 export interface Payment { asset_id: number; key: string; date: string; name: string; kind: string; gross: number; net: number }
 export interface Due { items: Payment[]; skipped: number }
