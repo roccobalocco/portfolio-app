@@ -14,6 +14,7 @@ App web per tracciare un portafoglio di ETF, azioni e obbligazioni, confrontarlo
 - **Analisi**: backtest dei pesi attuali con o senza ribilanciamento, contro benchmark predefiniti o un simbolo a scelta; CAGR, volatilità, Sharpe, Sortino, max drawdown, beta, tracking error, rendimenti annuali, finestre mobili da 1 a 20 anni con una partenza ogni giorno di borsa, crescita media o tipica del capitale su tutte le partenze, griglia anno di entrata per anno di uscita, scenari di stress storici, matrice di correlazione.
 - **Simulazioni**: laboratorio per cambiare i pesi e confrontare con l'allocazione attuale; Monte Carlo (bootstrap dei mesi storici o parametrico) con versamenti mensili e inflazione.
 - **Titoli e movimenti**: aggiungi, modifica o elimina titoli e movimenti (acquisti, vendite, dividendi e cedole), caricamento dei file del broker, prezzi manuali per le obbligazioni, backup e ripristino in JSON, esportazione CSV.
+- **Condividi**: crea un file CSV del proprio portafoglio da dare a un'altra persona (vedi "Condividere il portafoglio").
 
 ## Avvio in locale (Windows)
 
@@ -35,6 +36,15 @@ In "Titoli e movimenti" trascina i file del broker (Excel, CSV o PDF con testo).
 - **portafoglio** ("Portafoglio di sintesi"): da qui ricava il **saldo iniziale**, cioè le posizioni all'inizio dello storico (1° gennaio, modificabile), tolti gli ordini noti. Se poi aggiungi ordini più vecchi, il saldo si riduce da solo e il totale resta quello del broker.
 
 Prima di salvare c'è sempre un'anteprima, dove puoi cambiare il contenuto di ogni colonna, il tipo di file e la riga delle intestazioni: così si caricano anche file di altri broker. Le date sono lette come giorno/mese/anno o AAAA-MM-GG. Ogni movimento si può anche inserire, modificare o eliminare a mano.
+
+## Condividere il portafoglio
+
+"Condividi" (in "Titoli e movimenti", sul telefono anche in "Altro") prepara un file CSV che si apre con Excel. Prima di scaricarlo o inviarlo si vede tutto il contenuto; l'app non pubblica nulla e non crea link.
+
+- **Solo composizione** (predefinito): nome, ISIN, simbolo, classe, area, regione, strumento e peso. I pesi sono in percentuale intera di proposito: gli ETF si comprano a pezzi interi e hanno prezzi pubblici, quindi con i decimali spesso si può risalire agli importi. Con portafogli di poche migliaia di euro anche la percentuale intera restringe le possibilità.
+- **Con importi**: aggiunge quantità, valore e costo.
+
+Non ci sono mai date, note, desiderate, pagine personali o dati dell'account. "Carica dal broker" rifiuta questo file, così i titoli di un altro non entrano tra i propri movimenti.
 
 ## Dati
 

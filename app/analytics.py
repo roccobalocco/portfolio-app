@@ -93,7 +93,8 @@ def portfolio(force=False):
             last = hist[-1]["price"] if hist else a["manual_price"]
             prev = hist[-2]["price"] if len(hist) > 1 else last
             qtime = hist[-1]["date"] if hist else None
-        if last is None and p["qty"] > 0:  # fallback: costo medio
+        no_price = last is None and p["qty"] > 0
+        if no_price:  # fallback: costo medio
             last = prev = p["cost"] / (p["qty"] * m) if p["qty"] else None
         value = p["qty"] * (last or 0) * m
         rows.append({
@@ -103,6 +104,7 @@ def portfolio(force=False):
             "cost": p["cost"],
             "last": last,
             "prev": prev,
+            "no_price": no_price,
             "quote_time": qtime,
             "value": value,
             "day_change": p["qty"] * ((last or 0) - (prev or 0)) * m,

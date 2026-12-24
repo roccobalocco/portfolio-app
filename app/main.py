@@ -22,7 +22,7 @@ from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, NonNegativeInt, TypeAdapter, ValidationError
 
-from . import analytics, cloud, db, exposure, frontier, importer, insights, ledger, prices, readers, vault
+from . import analytics, cloud, db, exposure, frontier, importer, insights, ledger, prices, readers, share, vault
 
 cloud.check_config()
 if cloud.enabled():
@@ -611,6 +611,8 @@ def import_files(request: Request, files: list[UploadFile] = File(default=[]), t
     orders, positions, tables = [], [], []
     for i, (name, data) in enumerate(sources):
         manual = chosen[i].model_dump() if i < len(chosen) and chosen[i] else None
+        if share.is_shared(readers.text_rows(readers.decode(data.split(b"\n", 1)[0][:2000]))):  # somebody else's holdings must never enter the user's
+            raise HTTPException(400, f"{name}: è un portafoglio condiviso, non un file del broker: nessuna modifica")
         o, p, table = readers.read_file(name, data, manual)
         if table["error"] and not preview:
             raise HTTPException(400, f"{name}: {table['error']}")
@@ -654,6 +656,11 @@ def tx_csv():
                               (r["date"], r["asset_name"], a.get("isin", ""), r["kind"], r["quantity"], r["price"],
                                r["fees"], r["note"] or "")))
     return PlainTextResponse("\n".join(lines), headers={"Content-Disposition": "attachment; filename=movimenti.csv"})
+
+
+@api.get("/api/share")
+def share_table(amounts: bool = False):
+    return share.table(amounts)
 
 
 class FrontierPortfolio(BaseModel):

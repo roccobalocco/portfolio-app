@@ -354,6 +354,7 @@
     <button id="a-new" class="primary">Nuovo titolo</button>
     <button data-dl="/api/export" data-name="portafoglio-backup.json">Scarica backup (JSON)</button>
     <button data-dl="/api/transactions.csv" data-name="movimenti.csv">Movimenti in CSV</button>
+    <button data-share aria-haspopup="dialog">Condividi</button>
     <label class="btn" style="display:inline-flex;align-items:center;color:var(--ink);font-size:15px">Ripristina backup<input type="file" id="restore" accept=".json" style="display:none"></label>
   </div>
   <div id="a-report"></div>
@@ -420,7 +421,7 @@
   </form>
 </dialog>
 <dialog id="dlg-more" class="sheet" aria-label="Altre pagine">
-  <nav><a href="#simulazioni">Simulazioni</a><a href="#movimenti">Titoli e movimenti</a><button data-gloss>Glossario dei termini</button><button id="more-custom">Personalizza</button></nav>
+  <nav><a href="#simulazioni">Simulazioni</a><a href="#movimenti">Titoli e movimenti</a><button data-share aria-haspopup="dialog">Condividi</button><button data-gloss>Glossario dei termini</button><button id="more-custom">Personalizza</button></nav>
 </dialog>
 <dialog id="dlg-custom" class="sheet" aria-labelledby="cz-title">
   <div class="head"><h2 id="cz-title">Personalizza</h2><button id="cz-close">Chiudi</button></div>
@@ -455,6 +456,7 @@
 <script src="/static/help.js"></script>
 <script src="/static/glossary.js"></script>
 <script src="/static/frontier.js"></script>
+<script src="/static/share.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

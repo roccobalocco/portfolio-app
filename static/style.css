@@ -281,3 +281,7 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px } .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--line) }
 .links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px } .links button { width: auto; padding-inline: 0; font-size: 14px }
 #login-err:empty, #login-ok:empty { display: none } #login-ok:not(:empty), #ac-msg:not(.err, :empty) { background: color-mix(in srgb, var(--slab) 30%, transparent); border-radius: 8px; padding: 8px 12px }
+
+/* share (share.js) */
+#sh-mode { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 20px } #sh-mode input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--ink) }
+#sh-out { margin: 12px 0 } #sh-out h4 { margin: 0 0 6px } #sh-out .scroll { max-height: 40dvh; overflow: auto } #sh-out th, #sh-out td { white-space: nowrap } #sh-out td:first-child { white-space: normal; min-width: 130px }

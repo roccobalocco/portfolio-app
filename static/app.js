@@ -870,6 +870,7 @@ async function boot() {
   $('more').onclick = () => $('dlg-more').showModal();
   $('more-custom').onclick = () => { $('dlg-more').close(); $('custom').onclick() };
   document.querySelectorAll('#dlg-more a').forEach(a => a.onclick = () => $('dlg-more').close());
+  Share.init({api, esc, toast, hidden: () => UI.p.hide});
   document.querySelectorAll('.sheet').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close() }));
   $('hide').onclick = UI.toggleHide;
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
