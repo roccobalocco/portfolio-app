@@ -7,16 +7,18 @@
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/dist/style-2ZYYL6JZ.css">
+<link rel="stylesheet" href="/static/dist/style-ENOXLRIK.css">
 <script src="/static/dist/head-SJY45GMQ.js"></script>
-<link rel="modulepreload" href="/static/dist/chunk-NNAZGUK5.js">
+<link rel="modulepreload" href="/static/dist/chunk-LCET7AOC.js">
 <link rel="modulepreload" href="/static/dist/chunk-UCJ22BSS.js">
-<link rel="modulepreload" href="/static/dist/chunk-EDWFA7C3.js">
+<link rel="modulepreload" href="/static/dist/chunk-S3FLPWHE.js">
+<link rel="modulepreload" href="/static/dist/chunk-BBEVFUCJ.js">
+<link rel="modulepreload" href="/static/dist/chunk-LQK7XQQM.js">
 <link rel="modulepreload" href="/static/dist/chunk-OGPWD3LS.js">
 <link rel="modulepreload" href="/static/dist/chunk-777CWLN5.js">
-<link rel="modulepreload" href="/static/dist/chunk-UXXGJ3OT.js">
+<link rel="modulepreload" href="/static/dist/chunk-TUTBHVFT.js">
 <link rel="modulepreload" href="/static/dist/chunk-U2KM3SMP.js">
-<script type="module" src="/static/dist/main-6YA5EIJR.js"></script>
+<script type="module" src="/static/dist/main-6LZXG7QK.js"></script>
 </head>
 <body class="signed-out">
 <div id="login" class="login" hidden>
@@ -132,6 +134,7 @@
   <article class="card" data-card="map" data-title="Mappa" data-wide id="x-map-card"><h3>Mappa</h3><div class="plot" id="x-map"></div><p class="note" id="x-map-note" hidden>La mappa si vede quando raggruppi per paese o per dove vendono.</p></article>
   <article class="card" data-card="list" data-title="Elenco" data-wide>
     <h3 id="x-title"></h3>
+    <div id="x-shape"></div>
     <div class="scroll"><table id="x-table"></table></div>
     <button id="x-more" style="margin-top:10px" hidden>Mostra altre 200</button>
     <div id="x-ops" hidden>
@@ -179,8 +182,8 @@
     <article class="card" data-card="ret" data-title="Rendimento nel tempo"><h3>Rendimento ponderato nel tempo (TWR)</h3><div class="plot" id="p-ret"></div></article>
     <article class="card" data-card="dd" data-title="Discesa dal massimo"><h3>Discesa dal massimo</h3><div class="plot short" id="p-dd"></div></article>
     <article class="card" data-card="assets" data-title="Contributo di ogni titolo" data-extra data-wide><h3>Contributo di ogni titolo nel periodo</h3><div class="scroll"><table id="p-assets" class="pin"></table></div></article>
-    <article class="card" data-card="months" data-title="Riepilogo mensile" data-extra data-wide><h3>Riepilogo mensile (TWR %)</h3><div class="scroll"><table class="heat" id="p-heat"></table></div></article>
-    <article class="card" data-card="years" data-title="Riepilogo annuale" data-extra><h3>Riepilogo annuale</h3><div class="scroll"><table id="p-years"></table></div></article>
+    <article class="card" data-card="months" data-title="Riepilogo mensile" data-extra data-wide><h3>Riepilogo mensile (TWR %)</h3><div class="plot short" id="p-heat-plot" hidden></div><div class="scroll"><table class="heat" id="p-heat"></table></div></article>
+    <article class="card" data-card="years" data-title="Riepilogo annuale" data-extra><h3>Riepilogo annuale</h3><div class="plot short" id="p-years-plot" hidden></div><div class="scroll"><table id="p-years"></table></div></article>
   </div>
 </section>
 

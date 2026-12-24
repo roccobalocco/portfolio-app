@@ -2,7 +2,9 @@
 import {$, facts, message, type Fact} from '../lib/dom';
 import {amt, esc, eur, eurS, num, pct, sgn} from '../lib/format';
 import {api} from '../lib/api';
+import {forms, type Form} from '../lib/forms';
 import {narrow} from '../lib/plot';
+import {blocks, pie, table} from '../lib/shapes';
 import {S} from '../lib/state';
 import {mark} from '../lib/terms';
 import {series} from '../lib/theme';
@@ -44,11 +46,14 @@ export function renderDashboard() {
       <div class="t" title="${esc(eur(a.value))}"><div class="f" style="width:${(a.weight * 100).toFixed(2)}%;background:${series(0)}"></div></div>
       <span class="num">${pct(a.weight, 1, false)}</span></div>`).join('');
   };
+  const draw = (id: string, arr: Share[], f: Form, head: string) => {
+    const parts = arr.filter(a => a.weight > 0).sort((a, b) => b.weight - a.weight); // the server's order, unless a price is negative or missing
+    if (f === 'barre' || !parts.length) bars(id, arr); else $(id).innerHTML = f === 'torta' ? pie(parts) : f === 'mappa' ? blocks($(id), parts) : table(arr, head);
+  };
   refreshStrategy();
-  bars('al-area', pf.allocation.area);
-  bars('al-region', pf.allocation.region);
-  bars('al-class', pf.allocation.asset_class);
-  bars('al-instr', pf.allocation.instrument);
+  forms('al-area', ['barre', 'torta', 'tabella'], f => draw('al-area', pf.allocation.area, f, 'Area'));
+  forms('al-region', ['barre', 'torta', 'mappa', 'tabella'], f => draw('al-region', pf.allocation.region, f, 'Regione'));
+  forms('al-class', ['barre', 'torta', 'tabella'], f => { draw('al-class', pf.allocation.asset_class, f, 'Classe'); draw('al-instr', pf.allocation.instrument, f, 'Strumento') });
 }
 const px = (r: Position) => r.price_mult === 0.01 ? 2 : r.last < 20 ? 3 : 2;
 type Column = [label: string, cell: (r: Position, max: number) => string, total?: (t: Totals) => string, signed?: 'pnl_pct' | 'pnl' | 'day_change_pct'];

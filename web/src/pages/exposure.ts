@@ -2,7 +2,9 @@
 import {$, busy, confirmBtn, input, message, select, toast} from '../lib/dom';
 import {amt, esc, eur, fmtDate, nf, num, pct} from '../lib/format';
 import {api} from '../lib/api';
-import {plot} from '../lib/plot';
+import {forms} from '../lib/forms';
+import {narrow, plot} from '../lib/plot';
+import {blocks, pie, top, type Part} from '../lib/shapes';
 import {C, series} from '../lib/theme';
 import type {Exposure, Holding, Overlap} from '../lib/types';
 const DIMS = [['country', 'Paese'], ['region', 'Regione'], ['area', 'Area'], ['sector', 'Settore'], ['company', 'Società'], ['ops', 'Dove vendono']];
@@ -13,6 +15,15 @@ export async function load(keepCompanies = false) {
   const v = $('v-esposizione'); if (!EX.assets.length) busy(v, true);
   try { EX = await api<Exposure>('/api/exposure'); if (!keepCompanies) exCos.key = ''; await renderExposure(); renderSources(); api<Overlap>('/api/exposure/overlap').then(renderOverlap).catch(e => { $('x-pairs-note').textContent = 'Errore: ' + message(e) }) }
   catch (e) { $('x-warn').innerHTML = `<div class="warn err">${esc(message(e))}</div>` } finally { busy(v, false) }
+}
+/** The list as a pie or blocks. The table is always written: hidden, it is ready for the next choice. Of the companies only the largest are drawn. */
+function shapes(parts: Part[], companies = false) {
+  const BIG = narrow() ? 12 : 30, box = $('x-shape'), list = $('x-table').parentElement!;
+  forms('x-shape', companies ? ['tabella', 'mappa'] : ['tabella', 'torta', 'mappa'], f => {
+    list.hidden = f !== 'tabella'; box.innerHTML = ''; if (!parts.length || !list.hidden) return;
+    const some = companies ? parts.slice(0, BIG) : top(parts, BIG);
+    box.innerHTML = f === 'torta' ? pie(parts) : (companies && parts.length > BIG ? `<p class="note">Solo le ${BIG} società più grandi: insieme sono il ${pct(some.reduce((s, x) => s + x.weight, 0), 1, false)} del totale.</p>` : '') + blocks(box, some, companies ? 2 : 1);
+  });
 }
 const exFund = () => select('x-fund').value;
 const exAssets = () => EX.assets.filter(a => exFund() ? String(a.id) === exFund() : input('x-bonds').checked || !a.bond);
@@ -49,6 +60,7 @@ async function renderExposure() {
     `<tr><td class="name"><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</td><td class="${bar}"><div class="wbar" style="width:${(x.v / max * 100).toFixed(2)}%;height:12px"></div></td>
       <td class="num"><b>${pct(x.v / total, 2, false)}</b></td>${ops ? `<td class="num muted">${pct((seat[x.key] || 0) / total, 2, false)}</td>` : ''}<td class="num">${amt(x.v)}</td>
       <td class="small muted hide-sm">${Object.entries(x.by).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s, v]) => `${esc(s.replace('BIT:', ''))} ${pct(v / x.v, 0, false)}`).join(' · ')}</td></tr>`).join('') + '</tbody>';
+  shapes(rows.map(x => ({label: x.name, value: x.v, weight: x.v / total})));
   if (byCountry) {
     const m = rows.filter(x => x.key !== 'ND');
     plot('x-map', [{type: 'choropleth', locationmode: 'ISO-3', locations: m.map(x => x.key), z: m.map(x => x.v / total), text: m.map(x => `${x.name}<br>${pct(x.v / total, 2, false)} · ${eur(x.v)}`),
@@ -59,7 +71,7 @@ async function renderExposure() {
 async function renderCompanies(total: number) {
   const q = new URLSearchParams({bonds: String(exFund() ? true : input('x-bonds').checked)}); if (exFund()) q.set('asset', exFund());
   if (exCos.key !== q.toString()) {
-    $('x-title').textContent = 'Carico tutte le società…'; $('x-table').innerHTML = '';
+    $('x-title').textContent = 'Carico tutte le società…'; $('x-table').innerHTML = $('x-shape').innerHTML = '';
     const rows = await api<Holding[]>('/api/exposure/holdings?' + q); exCos = {key: q.toString(), rows};
     if (dim !== 'company') return;
   }
@@ -72,6 +84,7 @@ async function renderCompanies(total: number) {
   $('x-table').innerHTML = `<thead><tr><th class="num">#</th><th>Società</th><th>Paese</th><th class="hide-sm">Settore</th><th class="num">%</th><th class="num">€</th><th class="hide-sm">In</th></tr></thead><tbody>` + rows.slice(0, exLimit).map(([i, r]) =>
     `<tr><td class="num muted">${i}</td><td class="name"><b>${esc(r[0])}</b><small>${esc(r[1])}</small></td><td>${esc(name(r))}</td><td class="hide-sm">${esc(r[3])}</td><td class="num"><b>${pct(r[4] / total, 3, false)}</b></td><td class="num">${amt(r[4])}</td><td class="small muted hide-sm">${esc(r[5].map(x => x.replace('BIT:', '')).join(', '))}</td></tr>`).join('') + '</tbody>';
   $('x-more').hidden = rows.length <= exLimit;
+  shapes(rows.map(([, r]) => ({label: r[0], value: r[4], weight: r[4] / total})), true);
 }
 function renderPairs(o: Overlap) {
   const {pairs, same} = o, short = (i: number) => esc(o.labels[i]!.replace('BIT:', '')), twins = (i: number) => (same.find(g => g[0] === i) || []).slice(1), one = (i: number) => `<b title="${esc(o.names[i]!)}">${esc(o.names[i]!)}</b><small>${short(i)}</small>`, fund = (i: number) => one(i) + twins(i).map(j => `<small class="twin">con il doppione ${short(j)}</small>`).join('');
