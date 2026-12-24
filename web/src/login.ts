@@ -1,7 +1,9 @@
-// Login (only when the server runs in cloud mode)
+// The first page (only when the server runs in cloud mode): two ways in, the two texts to accept, and the Google login.
+// Nothing is asked to Google, and nothing personal is stored, before the texts are accepted and the person chose that way.
 import {$, message} from './lib/dom';
 import {ApiError, api, auth} from './lib/api';
-import {LAB_KEY, S, VIEWS, app, atLimit} from './lib/state';
+import {accept, accepted, forgetWay, old, refuse, way, type Way} from './lib/accepted';
+import {LAB_KEY, S, VIEWS, atLimit} from './lib/state';
 import {loadTerms} from './lib/terms';
 import * as UI from './ui';
 import {drawQuota, readQuota} from './quota';
@@ -9,48 +11,120 @@ import type {AppModule, AuthModule} from './lib/firebase';
 import type {Me} from './lib/types';
 auth.quota = readQuota;
 const FB = 'https://www.gstatic.com/firebasejs/12.8.0/';
-export function retry(m: string) { $('login').hidden = $('login-go').hidden = false; $('login-in').hidden = true; $('login-go').onclick = () => location.reload(); $('login-err').textContent = m }
+const SAY: Record<Way | 'ways', string> = {
+  ways: `<p class="says">Quanto valgono, come vanno e dove sono davvero i tuoi investimenti.</p>
+    <div class="rib" aria-hidden="true"><i>60%</i><i>20%</i><i>20%</i></div><p>L'esempio che puoi aprire subito: paesi sviluppati, paesi emergenti, titoli di Stato.</p>`,
+  guest: `<h2 class="says" tabindex="-1">I tuoi dati restano solo in questo browser.</h2>
+    <p>Li perdi se cancelli i dati del browser, usi una finestra in incognito o cambi dispositivo. Safari li cancella dopo 7 giorni senza visite.</p>
+    <p>Scarica spesso il backup dal menu: è l'unica copia.</p>`,
+  google: `<h2 class="says" tabindex="-1">I tuoi dati ti seguono su ogni dispositivo.</h2>
+    <p>Entra solo chi è stato invitato. I dati si salvano cifrati; il server li decifra per fare i calcoli.</p>`,
+};
+const TICKS = `<label class="tick"><input type="checkbox" name="privacy" required><span>Ho letto l'<a href="/informazioni" target="_blank">informativa sulla privacy</a></span></label>
+  <label class="tick"><input type="checkbox" name="terms" required><span>Accetto le <a href="/condizioni" target="_blank">condizioni d'uso</a></span></label>`;
+
+function view(name: Way | 'ways', focus = true) {
+  $('login').hidden = false; $('login-go').hidden = true; $('login-err').textContent = $('login-in').textContent = $('login-save').textContent = '';
+  $('ways').hidden = name !== 'ways'; $('step-head').hidden = name === 'ways'; $('login-say').innerHTML = SAY[name];
+  if (focus) $('login-say').querySelector<HTMLElement>('h2')?.focus();
+}
+export function retry(m: string, guest = !!auth.guest) {
+  document.body.classList.add('signed-out'); if (!$('login-say').innerHTML) $('login-say').innerHTML = SAY.ways;
+  $('login').hidden = $('login-go').hidden = false; $('login-in').hidden = $('ways').hidden = $('step-head').hidden = true; $('login-go').onclick = () => location.reload(); $('login-err').textContent = m;
+  if (guest) import('./guest').then(g => g.rescue($('login-save')));
+}
 export async function start(boot: () => Promise<void>) {
   const r = await fetch('/api/config');
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `il server non risponde (${r.status})`); // never mistake a failure for the local mode
-  const {firebase: cfg, passwords}: {firebase: object | null; passwords?: boolean} = await r.json();
+  const {firebase: cfg, passwords, guest}: {firebase: object | null; passwords?: boolean; guest?: boolean} = await r.json();
   if (!cfg) return boot();
-  const [{initializeApp}, A]: [AppModule, AuthModule] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js')]);
-  const app = initializeApp(cfg);
-  app.container?.providers?.delete('heartbeat'); // the SDK would keep its usage dates in the browser and send them to Google: the login does not need it. Internal name: check it when FB changes
-  const fb = A.getAuth(app);
-  fb.languageCode = 'it';
-  // leaving always reloads the page: no amounts stay behind the login
-  const forget = () => { try { localStorage.removeItem(LAB_KEY) } catch {} if (Object.keys(UI.p.ctl).length) { UI.p.ctl = {}; UI.save() } }; // amounts, tickers and strategy names: the next person on this computer must not find them
-  const leave = async (m?: string) => { forget(); try { if (m) sessionStorage.setItem('login-msg', m) } catch {} await A.signOut(fb); location.reload() };
-  const account = (await import('./account')).init({A, auth: fb, leave, forget, passwords: !!passwords, isAdmin: () => S.me.role === 'admin'});
-  let inside = false;
-  const enter = async () => {
-    S.me = await api<Me>('/api/me'); inside = true; // the server decides who may enter
-    const admin = S.me.role === 'admin' ? await import('./pages/admin') : null;
-    if (admin) { VIEWS.push('admin'); admin.init() }
-    if (atLimit()) { $('quota').dataset.state = ''; drawQuota() } // the text depends on the role, known only now
-    if (!atLimit()) { await boot(); admin?.start(); return }
-    // no calls left: only the notice and, for an admin, the page to unlock
-    document.body.classList.remove('signed-out'); document.body.classList.add('locked'); loadTerms();
-    if (admin) { $('v-admin').classList.add('on'); admin.start() }
-  };
-  A.onAuthStateChanged(fb, async u => {
-    if (account.busy()) return;
-    auth.token = u ? () => u.getIdToken() : null;
-    $('account').hidden = !u; $('login').hidden = !!u;
-    if (!u) { auth.expired = null; if (inside) { forget(); location.reload() } return } // signed out here or in another tab
-    if (!u.emailVerified) return account.show('verify');
-    auth.expired = m => { auth.expired = null; leave(m) };
-    try {
-      if (!(await u.getIdTokenResult()).claims.email_verified) await u.getIdToken(true); // confirmed after this token was made
-      await enter();
-    } catch (e) {
-      const status = e instanceof ApiError ? e.status : 0;
-      if (status === 401) return;
-      document.body.classList.add('signed-out');
-      if (status === 403) return account.show('out');
-      retry(message(e)); // e.g. server waking up: stay signed in
-    }
-  });
+
+  const head = $('step-head');
+  const back = () => { forgetWay(); ways(); $('ways').querySelector('button')!.focus() };
+  const notes = () => old() ? '<p class="note">I testi sono cambiati: rileggili e accettali per continuare.</p>' : '';
+  /** The two boxes, unless this browser already accepted these versions; `go` runs once both are ticked. */
+  async function asGuest() {
+    const {create, init} = await import('./guest');
+    if (!await create()) { $('login-err').textContent = 'Questo browser non permette di salvare dati: succede in alcune finestre in incognito. Prova con una finestra normale.'; return }
+    accept('guest'); await init(); $('login').hidden = true;
+    await boot().catch(e => retry('Avvio non riuscito: ' + message(e)));
+  }
+  function guestStep(focus = true) {
+    view('guest', focus);
+    head.innerHTML = `<p>A ogni calcolo il portafoglio passa dal server, che non lo salva. Non servono nome né e-mail.</p>${notes()}<form>${accepted() ? '' : TICKS}
+      <button class="primary">Inizia come ospite</button><button type="button" class="ghost" data-back>Indietro</button></form>`;
+    head.querySelector<HTMLElement>('[data-back]')!.onclick = back;
+    const f = head.querySelector('form')!, b = f.querySelector('button')!;
+    f.onsubmit = async e => { e.preventDefault(); b.disabled = true; await asGuest(); b.disabled = false };
+  }
+  function googleStep(focus = true) {
+    view('google', focus);
+    head.innerHTML = `${notes()}<form>${accepted() ? '' : TICKS}<p class="note" role="status"></p></form>${guest ? '<button type="button" class="ghost" data-back>Indietro</button>' : ''}`;
+    if (guest) head.querySelector<HTMLElement>('[data-back]')!.onclick = back;
+    const f = head.querySelector('form')!, say = f.querySelector('.note')!, boxes = [...f.querySelectorAll('input')];
+    f.onsubmit = e => e.preventDefault();
+    const go = async () => {
+      const ok = boxes.every(b => b.checked);
+      $('login-in').hidden = !ok; say.textContent = ok ? '' : 'Spunta le due caselle per accedere.'; if (!ok) { if (accepted()) refuse(); return }
+      accept('google'); const again = !!loaded; if (!boxes.length && !again) $('login').hidden = true; // the page shows only if nobody is signed in
+      try { const account = await google(); if (again) await account.show('in') } catch (e) { retry('Accesso non disponibile: ' + message(e)) }
+    };
+    boxes.forEach(b => b.onchange = go); return go();
+  }
+  function ways() {
+    if (!guest) return googleStep(false);
+    view('ways');
+    $('ways').innerHTML = `<div><button type="button" class="primary" data-w="guest">Prova senza account</button><p class="note">Niente login: i dati restano in questo browser.</p></div>
+      <div><button type="button" class="gbtn" data-w="google"><img src="/static/google-g.svg" alt="" width="20" height="20"><span>Accedi con Google</span></button><p class="note">Per chi è stato invitato: i dati si ritrovano su ogni dispositivo.</p></div>`;
+    $('ways').querySelectorAll<HTMLElement>('[data-w]').forEach(b => b.onclick = () => b.dataset.w === 'guest' ? guestStep() : googleStep());
+  }
+
+  let loaded: ReturnType<typeof firebase> | null = null;
+  const google = () => loaded ??= firebase().catch(e => { loaded = null; throw e });
+  async function firebase() {
+    const [{initializeApp}, A]: [AppModule, AuthModule] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js')]);
+    const app = initializeApp(cfg!);
+    app.container?.providers?.delete('heartbeat'); // the SDK would keep its usage dates in the browser and send them to Google: the login does not need it. Internal name: check it when FB changes
+    const fb = A.getAuth(app);
+    fb.languageCode = 'it';
+    // leaving always reloads the page: no amounts stay behind the login
+    const forget = () => { try { localStorage.removeItem(LAB_KEY) } catch {} if (Object.keys(UI.p.ctl).length) { UI.p.ctl = {}; UI.save() } }; // amounts, tickers and strategy names: the next person on this computer must not find them
+    const leave = async (m?: string) => { forget(); try { if (m) sessionStorage.setItem('login-msg', m) } catch {} await A.signOut(fb); location.reload() };
+    const account = (await import('./account')).init({A, auth: fb, leave, forget, passwords: !!passwords, isAdmin: () => S.me.role === 'admin', asGuest: guest ? () => { accept('guest'); return leave() } : null});
+    let inside = false;
+    const enter = async () => {
+      S.me = await api<Me>('/api/me'); inside = true; // the server decides who may enter
+      const admin = S.me.role === 'admin' ? await import('./pages/admin') : null;
+      if (admin) { VIEWS.push('admin'); admin.init() }
+      if (atLimit()) { $('quota').dataset.state = ''; drawQuota() } // the text depends on the role, known only now
+      if (!atLimit()) { await boot(); admin?.start(); return }
+      // no calls left: only the notice and, for an admin, the page to unlock
+      document.body.classList.remove('signed-out'); document.body.classList.add('locked'); loadTerms();
+      if (admin) { $('v-admin').classList.add('on'); admin.start() }
+    };
+    A.onAuthStateChanged(fb, async u => {
+      if (account.busy()) return;
+      auth.token = u ? () => u.getIdToken() : null;
+      $('account').hidden = !u; $('login').hidden = !!u;
+      if (!u) { auth.expired = null; if (inside) { forget(); location.reload() } return } // signed out here or in another tab
+      if (!u.emailVerified) return account.show('verify');
+      auth.expired = m => { auth.expired = null; leave(m) };
+      try {
+        if (!(await u.getIdTokenResult()).claims.email_verified) await u.getIdToken(true); // confirmed after this token was made
+        await enter();
+      } catch (e) {
+        const status = e instanceof ApiError ? e.status : 0;
+        if (status === 401) return;
+        document.body.classList.add('signed-out');
+        if (status === 403) return account.show('out');
+        retry(message(e)); // e.g. server waking up: stay signed in
+      }
+    });
+    return account;
+  }
+
+  if (way() === 'guest' && !guest && await (await import('./guest')).exists()) return retry('L\'uso senza account non è più attivo.', true);
+  if (way() === 'guest' && guest) return accepted() && await (await import('./guest')).exists() ? asGuest() : guestStep(false);
+  if (way() === 'google') { await googleStep(false); return }
+  ways();
 }

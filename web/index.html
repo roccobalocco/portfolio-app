@@ -14,12 +14,15 @@
 </head>
 <body class="signed-out">
 <div id="login" class="login" hidden>
-  <div class="card">
-    <h1>Portafoglio</h1>
+  <div class="slab"><h1>Portafoglio</h1><div id="login-say"></div></div>
+  <div class="gate">
+    <div id="ways" hidden></div>
+    <div id="step-head" hidden></div>
     <div id="login-in"></div>
     <button id="login-go" class="primary" hidden>Riprova</button>
     <p id="login-err" class="err small" role="alert"></p>
-    <p class="small"><a href="/informazioni">Informazioni e privacy</a></p>
+    <div id="login-save"></div>
+    <p class="links small"><a href="/informazioni" target="_blank">Informazioni e privacy</a><a href="/condizioni" target="_blank">Condizioni d'uso</a></p>
   </div>
 </div>
 <header>
@@ -46,6 +49,7 @@
       <hr>
       <button data-gloss aria-haspopup="dialog">Glossario dei termini</button>
       <a href="/informazioni">Informazioni e privacy</a>
+      <a href="/condizioni">Condizioni d'uso</a>
       <button id="account" aria-haspopup="dialog" hidden>Account</button>
     </div>
   </div>

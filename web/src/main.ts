@@ -1,5 +1,5 @@
 // Start and navigation. The code of a page arrives the first time it is opened.
-import {api, ApiError, auth, download} from './lib/api';
+import {api, ApiError, download, online} from './lib/api';
 import {$, busy, message, toast} from './lib/dom';
 import {esc} from './lib/format';
 import {app, atLimit, LAB_KEY, S, VIEWS} from './lib/state';
@@ -83,7 +83,7 @@ async function boot() {
   // together: the pages need all of them, and none needs another
   const terms = loadTerms(), bench = api<Benchmark[]>('/api/benchmarks').catch(() => []), first = api<Portfolio>('/api/portfolio');
   first.catch(() => {}); // loadPortfolio shows the error; if the settings fail nobody waits for this one
-  const cfg = await api<Settings>('/api/settings').catch((e): Partial<Settings> => { if (auth.token || (e instanceof ApiError && e.status === 429)) throw e; return {} }); // without them the saved strategies would look empty and could be overwritten
+  const cfg = await api<Settings>('/api/settings').catch((e): Partial<Settings> => { if (online() || (e instanceof ApiError && e.status === 429)) throw e; return {} }); // without them the saved strategies would look empty and could be overwritten
   S.opening = cfg.opening_date ?? null; S.strats = cfg.strategies || [];
   const titles: Record<string, string> = {dashboard: 'Riepilogo', esposizione: 'Esposizione', andamento: 'Andamento', analisi: 'Analisi', simulazioni: 'Simulazioni', movimenti: 'Movimenti', admin: 'Admin'};
   addPages(cfg.pages || [], titles);
@@ -107,12 +107,12 @@ async function boot() {
   window.addEventListener('hashchange', route);
   await dashboard.loadPortfolio(first);
   route();
-  const minutes = auth.token ? 15 : 1; // online every refresh uses up the daily limit, and the company list is the heaviest answer
-  if (auth.token) document.querySelector('[data-pref=auto]')!.nextSibling!.textContent = ' Aggiorna i prezzi ogni 15 minuti';
+  const minutes = online() ? 15 : 1; // online every refresh uses up the daily limit, and the company list is the heaviest answer
+  if (online()) document.querySelector('[data-pref=auto]')!.nextSibling!.textContent = ' Aggiorna i prezzi ogni 15 minuti';
   setInterval(async () => {
     if (!UI.p.auto || document.hidden || atLimit()) return;
     const old = S.pf; await dashboard.loadPortfolio();
-    if (S.pf !== old && location.hash === '#esposizione') code.esposizione?.load(!!auth.token);
+    if (S.pf !== old && location.hash === '#esposizione') code.esposizione?.load(online());
   }, minutes * 60000);
   const refresh = $<HTMLButtonElement>('refresh');
   refresh.onclick = async () => {

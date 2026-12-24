@@ -164,9 +164,15 @@ dialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap:
 
 [hidden] { display: none !important }
 .signed-out > header, .signed-out > main { display: none }
-.login { min-height: 100vh; display: grid; place-items: center; padding: 16px }
-.login .card { width: min(380px, 100%); padding: 28px }
-.login button { width: 100% }
+.login { min-height: 100vh; min-height: 100dvh; display: grid; align-content: center; gap: 16px; padding: 16px; max-width: 1040px; margin: 0 auto }
+.login button { width: 100%; min-height: 44px }
+.login .slab { display: flex; flex-direction: column; padding: 24px } .login .slab h1 { font-size: 18px } .login .slab p { margin: 12px 0 0; max-width: 46ch; font-weight: 500 } .login .slab h2:focus { outline: none }
+.login .slab .says { margin: 24px 0 0; max-width: 20ch; font-size: clamp(27px, 4.4vw, 44px); font-weight: 800; line-height: 1.08; letter-spacing: -.02em; text-wrap: balance }
+.login .rib { margin-top: 24px } .login .rib + p { font-size: 14px }
+.gate { display: grid; align-content: center; gap: 12px; padding: 8px } .gate p { margin: 0 } .gate :is(#ways, #step-head, #login-save, form) { display: grid; gap: 12px } #ways { gap: 24px } #ways .note { margin-top: 8px }
+.gate .tick { min-height: 44px; font-size: 15px; font-weight: 500 } .gate .tick input { flex: none; width: 22px; height: 22px } .gate .tick a { display: inline-block; padding: 10px 0; color: inherit; text-underline-offset: 3px }
+#login-in:empty, #login-save:empty { display: none } .gate > .links { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--line); gap: 0 20px; justify-content: start } .gate > .links a { display: flex; align-items: center; min-height: 44px; color: var(--muted) }
+@media (min-width: 761px) { .login { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 48px } .login .slab { min-height: 440px; padding: 32px } .login .slab > div { margin-top: auto } .login .slab p { font-size: 16px } .login .rib + p { font-size: 14px } }
 .drop { display: grid; gap: 4px; place-items: center; text-align: center; padding: 22px 16px; border: 2px dashed var(--line); border-radius: 12px; cursor: pointer; font-size: 13px }
 .drop b { color: var(--ink); font-size: 15px }
 .drop span { overflow-wrap: anywhere }
@@ -289,9 +295,9 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 @media (min-width: 761px) { .tip { position: fixed; margin: 0; width: 380px; padding: 16px; border: 1px solid var(--line) } .tip::backdrop { background: none } }
 
 /* login and account (account.js). The Google button follows developers.google.com/identity/branding-guidelines: do not restyle it */
-.login .gbtn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 40px; padding: 0 12px; border: 1px solid light-dark(#747775, #8e918f); border-radius: 4px; background: light-dark(#ffffff, #131314); color: light-dark(#1f1f1f, #e3e3e3); font: 500 14px/20px 'Google Sans', Roboto, Arial, sans-serif }
+.login .gbtn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 44px; padding: 0 12px; border: 1px solid light-dark(#747775, #8e918f); border-radius: 4px; background: light-dark(#ffffff, #131314); color: light-dark(#1f1f1f, #e3e3e3); font: 500 14px/20px 'Google Sans', Roboto, Arial, sans-serif }
 #login-in { display: grid; gap: 12px } #login-in p, #login-in h2 { margin: 0 } #login-in h2:focus { outline: none } #login-in p, .acc p { overflow-wrap: anywhere }
-#login h1 { margin-bottom: 12px } #login-in form, .acc form { display: grid; gap: 12px; padding: 0 } .acc form { margin: 8px 0 } .acc .note + button { margin-top: 10px } .login summary { padding: 6px 0 }
+#login-in form, .acc form { display: grid; gap: 12px; padding: 0 } .acc form { margin: 8px 0 } .acc .note + button { margin-top: 10px } .login summary { padding: 6px 0 }
 #login-in label:not(.tick) input, .acc label:not(.tick) input { width: 100% }
 .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px } .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--line) }
 .links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px } .links button { width: auto; padding-inline: 0; font-size: 14px }
@@ -308,12 +314,19 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 .about h2 { margin: 0; font-size: 18px; line-height: 1.3 } .about p, .about ul { margin: 0 0 12px; max-width: 68ch } .about ul { padding-left: 18px } .about li { margin-bottom: 8px } .about td { vertical-align: top } .about .scroll { margin-bottom: 16px }
 @media (min-width: 761px) { .about section { grid-template-columns: 220px minmax(0, 1fr) } }
 
+.about > .note { margin: 16px 4px 0; max-width: none }
+
 /* first access and sample portfolio (onboarding.ts) */
-#demo-bar { display: flex; align-items: center; justify-content: center; gap: 4px 16px; padding: 2px 16px; font-size: 14px; font-weight: 600; background: color-mix(in srgb, var(--slab) 30%, var(--bg)) }
-#demo-bar button { min-height: 44px; border: 0; background: none; padding: 4px 8px; text-decoration: underline; text-underline-offset: 3px }
+.strip { display: flex; align-items: center; justify-content: center; gap: 4px 16px; padding: 2px 16px; font-size: 14px; font-weight: 600; background: color-mix(in srgb, var(--slab) 30%, var(--bg)) }
+.strip button { min-height: 44px; border: 0; background: none; padding: 4px 8px; text-decoration: underline; text-underline-offset: 3px }
 #ob-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px } #ob-empty :is(h2, p) { margin: 0 0 4px } #ob-empty button { min-height: 44px }
 #dlg-welcome h2:focus { outline: none } #dlg-welcome button, #dlg-demo button { min-height: 44px } #dlg-welcome .head { flex-wrap: nowrap } #dlg-welcome .err:empty, #dlg-demo .err:empty { display: none }
 #dlg-welcome .slab { margin: 16px 0 12px } #dlg-welcome .slab p { margin: 10px 0 0; font-weight: 600; font-size: 14px } #dlg-welcome .slab p.small { font-weight: 500; font-size: 13px }
-#dlg-welcome .rib i { flex: 1; min-height: 48px; padding: 0 8px; display: grid; align-items: center; font-style: normal; font-weight: 600; font-size: 13px; background: var(--slab-ink); color: var(--slab); border-radius: 3px } #dlg-welcome .rib i:first-child { flex: 3; border-radius: 10px 3px 3px 3px } #dlg-welcome .rib i:last-child { border-radius: 3px 10px 3px 3px }
+:is(#dlg-welcome, .login) .rib i { flex: 1; min-height: 48px; padding: 0 8px; display: grid; align-items: center; font-style: normal; font-weight: 600; font-size: 13px; background: var(--slab-ink); color: var(--slab); border-radius: 3px } :is(#dlg-welcome, .login) .rib i:first-child { flex: 3; border-radius: 10px 3px 3px 3px } :is(#dlg-welcome, .login) .rib i:last-child { border-radius: 3px 10px 3px 3px }
 #ob-demo { width: 100%; margin-top: 14px; background: var(--slab-ink); border-color: var(--slab-ink); color: var(--slab) } #ob-demo:focus-visible { outline-color: var(--slab-ink) } #ob-own { width: 100% }
 #ob-ways nav { margin-top: 12px } #ob-ways small { display: block; margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--muted) }
+
+/* use without an account (guest.ts) */
+#guest-bar { background: var(--panel) } #guest-bar > span:last-child { display: flex; flex: none }
+#dlg-guest > button { min-height: 44px } #dlg-guest .note + button { margin-top: 10px } #gu-close { min-height: 44px }
+@media (max-width: 760px) { #guest-bar { flex-wrap: wrap; padding: 6px 12px 2px } }

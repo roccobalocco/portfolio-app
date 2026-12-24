@@ -42,12 +42,12 @@ async function act(el: HTMLElement, out: HTMLElement, fn: () => unknown, google 
   try { await fn() } catch (e) { say(out, why(e as Failure, google), true) } finally { el.removeAttribute('aria-busy'); el.classList.remove('loading') }
 }
 
-interface Deps { A: AuthModule; auth: Auth; leave: (m?: string) => Promise<void>; forget: () => void; isAdmin: () => boolean; passwords: boolean }
+interface Deps { A: AuthModule; auth: Auth; leave: (m?: string) => Promise<void>; forget: () => void; isAdmin: () => boolean; passwords: boolean; asGuest: (() => Promise<void>) | null }
 /** The fields a form may have, by name. */
 type Fields = HTMLFormElement & {email: HTMLInputElement; password?: HTMLInputElement; fresh: HTMLInputElement};
 const isWrong = (e: Failure) => e.code === 'auth/invalid-credential' || e.code === 'auth/wrong-password';
 type Panel = 'in' | 'new' | 'forgot' | 'verify' | 'out';
-export function init({A, auth, leave, forget, isAdmin, passwords}: Deps) {
+export function init({A, auth, leave, forget, isAdmin, passwords, asGuest}: Deps) {
   const me = () => auth.currentUser!; // asked only when somebody is signed in
   let mail = '', quiet = false;
   // popup, not redirect: browsers that block third-party storage break the redirect when the app is not on the Firebase domain
@@ -75,8 +75,7 @@ export function init({A, auth, leave, forget, isAdmin, passwords}: Deps) {
 
   // ---- page before the login
   const PANELS: Record<Panel, (pw: boolean) => string> = {
-    in: () => `<p class="muted">Accedi per vedere i tuoi investimenti.</p>
-      <button type="button" class="gbtn" id="lg-google"><img src="/static/google-g.svg" alt="" width="20" height="20"><span>Accedi con Google</span></button>
+    in: () => `<button type="button" class="gbtn" id="lg-google"><img src="/static/google-g.svg" alt="" width="20" height="20"><span>Accedi con Google</span></button>
       <label class="tick"><input type="checkbox" id="lg-stay"> Resta collegato su questo dispositivo</label>
       <p class="note">Se lo scegli, l'accesso resta salvato in questo browser anche quando lo chiudi. Altrimenti finisce con questa scheda.</p>${passwords ? `
       <p class="or">oppure</p>
@@ -96,8 +95,8 @@ export function init({A, auth, leave, forget, isAdmin, passwords}: Deps) {
       <button type="button" id="lg-again">Manda di nuovo l'e-mail</button>
       <button type="button" class="ghost" data-leave>Usa un altro account</button>`,
     out: pw => `<h2 tabindex="-1">Accesso non autorizzato</h2>
-      <p>Sei entrato come <b>${esc(me().email)}</b>, ma questa e-mail non può usare l'app. Chiedi all'amministratore di autorizzarla.</p>
-      <button type="button" class="primary" data-leave>Usa un altro account</button>
+      <p>Sei entrato come <b>${esc(me().email)}</b>, ma questa e-mail non può usare l'app con un account. ${asGuest ? 'Puoi continuare senza account, oppure chiedere' : 'Chiedi'} l'invito di persona a chi la gestisce.</p>
+      ${asGuest ? '<button type="button" class="primary" data-guest>Continua come ospite</button><button type="button" data-leave>Usa un altro account</button>' : '<button type="button" class="primary" data-leave>Usa un altro account</button>'}
       <details><summary>Elimina questo login</summary>
         <p class="note">Cancella solo il login. Se qui avevi dei dati e ti è stato tolto l'accesso, chiedi prima all'amministratore: senza questo login non si potranno più leggere.</p>
         <form>${proofField(pw)}<button class="danger">Elimina il login</button></form></details>`,
@@ -120,11 +119,12 @@ export function init({A, auth, leave, forget, isAdmin, passwords}: Deps) {
   const stay = (on: boolean) => auth.authStateReady().then(() => auth.currentUser ? undefined : A.setPersistence(auth, on ? A.indexedDBLocalPersistence : A.browserSessionPersistence)).catch(() => {});
   async function show(name: Panel, message = '') {
     const pw = name === 'out' && await byPassword(), box = $('login-in'), err = $('login-err');
-    box.innerHTML = PANELS[name](pw) + '<p id="login-ok" class="small" role="status"></p>'; $('login').hidden = false; say(err, message, true);
+    box.innerHTML = PANELS[name](pw) + '<p id="login-ok" class="small" role="status"></p>'; $('login').hidden = false; $('step-head').hidden = name !== 'in'; say(err, message, true);
     const form = box.querySelector<Fields>('form');
     if (form) form.onsubmit = e => { e.preventDefault(); say($('login-ok'), ''); act(form, err, () => ACTIONS[name]!(form), name === 'out' && !pw) };
     box.querySelectorAll<HTMLElement>('[data-go]').forEach(b => b.onclick = () => { mail = form!.email.value; show(b.dataset.go as Panel); (box.querySelector('h2') || $('lg-google')).focus() });
     box.querySelectorAll<HTMLElement>('[data-leave]').forEach(b => b.onclick = () => leave());
+    box.querySelectorAll<HTMLElement>('[data-guest]').forEach(b => b.onclick = () => asGuest!());
     if (name === 'in') { stay(false); $('lg-stay').onchange = () => stay(input('lg-stay').checked) }
     if (name === 'in') $('lg-google').onclick = e => act(e.currentTarget as HTMLElement, err, () => A.signInWithPopup(auth, google()), true);
     if (name === 'verify') {

@@ -9,7 +9,7 @@ let refresh: () => Promise<void>, demo = false, empty = false, ask = false, repl
 
 export function init(cfg: Partial<Settings>, reload: () => Promise<void>) {
   refresh = reload; auth.unlock = unlock; ask = !!cfg.welcome;
-  document.querySelector('header')!.insertAdjacentHTML('beforeend', `<div id="demo-bar" role="region" aria-label="Portafoglio di esempio" hidden>
+  document.querySelector('header')!.insertAdjacentHTML('beforeend', `<div id="demo-bar" class="strip" role="region" aria-label="Portafoglio di esempio" hidden>
     <span>Stai vedendo un portafoglio di esempio</span><button type="button" id="demo-end" aria-haspopup="dialog">Elimina l'esempio e inizia</button></div>`);
   $('v-dashboard').insertAdjacentHTML('afterbegin', `<div id="ob-empty" class="card" hidden><div><h2>Qui non c'è ancora niente</h2>
     <p>Inserisci i tuoi titoli o prova l'app con un portafoglio di esempio.</p></div><button type="button" class="primary" data-welcome aria-haspopup="dialog">Inizia</button></div>`);
@@ -64,7 +64,7 @@ function step(first: boolean) {
 function open() {
   button('ob-demo').disabled = !empty;
   $('ob-why').textContent = empty ? 'È solo un esempio, non un consiglio: gli ETF e i prezzi sono veri, gli acquisti inventati. Lo elimini quando vuoi.'
-    : demo ? 'L\'esempio è già caricato.' : 'L\'esempio si carica solo in un account vuoto: tu hai già dei titoli.';
+    : demo ? 'L\'esempio è già caricato.' : 'L\'esempio si carica solo in un portafoglio vuoto: tu hai già dei titoli.';
   step(true);
 }
 const ways = () => step(false);
