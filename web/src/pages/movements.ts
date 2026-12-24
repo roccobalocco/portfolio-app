@@ -20,6 +20,7 @@ export async function load() {
   $('a-table').querySelectorAll<HTMLElement>('[data-edit]').forEach(b => b.onclick = () => openAsset(S.assets.find(a => a.id === +b.dataset.edit!) ?? null));
   $('a-report').innerHTML = reportBox(S.assets.filter(a => unquoted(a)), false); bindReport($('a-report'), useSymbol);
   $('tx-asset').innerHTML = S.assets.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  kindChanged();
   const kind: Record<string, string> = {BUY: 'Acquisto', SELL: 'Vendita', DIV: 'Dividendo/cedola'};
   $('tx-table').innerHTML = `<thead><tr><th>Data</th><th>Titolo</th><th>Tipo</th><th class="num">Quantità</th><th class="num">Prezzo / importo</th><th class="num hide-sm">Commissioni</th><th class="hide-sm">Nota</th><th></th></tr></thead><tbody>` +
     TXS.map(t => `<tr><td>${fmtDate(t.date)}</td><td class="name"><b>${esc(t.asset_name)}</b></td><td>${kind[t.kind] || esc(t.kind)}</td>
@@ -36,11 +37,11 @@ function editTx(t: Transaction) {
   $('tx-form').scrollIntoView({behavior: 'smooth', block: 'center'});
 }
 function resetTx() { form('tx-form').reset(); input('tx-id').value = ''; input('tx-date').value = localISO(); $('tx-save').textContent = 'Aggiungi'; $('tx-cancel').style.display = 'none'; kindChanged() }
-function kindChanged() { $('tx-price-l').firstChild!.textContent = select('tx-kind').value === 'DIV' ? 'Importo €' : 'Prezzo' }
+function kindChanged() { $('tx-price-l').firstChild!.textContent = select('tx-kind').value === 'DIV' ? 'Importo €' : S.assets.find(a => a.id === +select('tx-asset').value)?.price_mult === .01 ? 'Prezzo %' : 'Prezzo €' }
 
 export function init() {
   input('tx-date').value = localISO(); initAssetDialog(); initImport();
-  $('tx-kind').onchange = kindChanged;
+  $('tx-kind').onchange = $('tx-asset').onchange = kindChanged;
   $('tx-cancel').onclick = resetTx;
   $('tx-form').onsubmit = async e => {
     e.preventDefault();

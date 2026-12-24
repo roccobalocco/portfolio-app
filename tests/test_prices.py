@@ -220,3 +220,38 @@ def test_history_stays_incremental(mk, monkeypatch):
     mk.at("2026-01-14T17:00").asks_history()
     mk.at("2026-01-15T17:00").asks_history()
     assert starts == [prices.HIST_START, "2026-01-04"]
+
+
+@pytest.mark.parametrize("name,kind,country,expected", [
+    ("Vanguard FTSE All-World UCITS ETF USD Accumulation", "ETF", None, ("Azionario", "Globale", "Mondo")),
+    ("Xtrackers MSCI World UCITS ETF Class 1C Acc", "ETF", None, ("Azionario", "Sviluppati", "Mondo sviluppato")),
+    ("iShares Core MSCI EM IMI UCITS ETF USD (Acc)", "ETF", None, ("Azionario", "Emergenti", "Paesi emergenti")),
+    ("Xtrackers II Eurozone Government Bond UCITS ETF 1D EUR", "ETF", None, ("Obbligazionario", "Obbligazioni", "Governativo Eurozona")),
+    ("iShares J.P. Morgan USD EM Bond UCITS ETF", "ETF", None, ("Obbligazionario", "Obbligazioni", "Obbligazioni")),
+    ("Vanguard S&P 500 UCITS ETF", "ETF", None, ("Azionario", "Sviluppati", "Stati Uniti")),
+    ("Xtrackers MSCI Brazil UCITS ETF", "ETF", None, ("Azionario", "Emergenti", "America Latina")),
+    ("Invesco Physical Gold ETC", "ETF", None, ("Materie prime", "Altro", "Materie prime")),
+    ("VanEck Gold Miners UCITS ETF", "ETF", None, ("Azionario", "Globale", "Mondo")),
+    ("Apple Inc.", "EQUITY", "United States", ("Azionario", "Sviluppati", "Stati Uniti")),
+    ("World Kinect Corporation", "EQUITY", None, None),  # a company: the words of the funds do not count
+    ("Fondo Senza Indizi", "ETF", None, None)])
+def test_class_and_region_are_guessed_from_the_name(name, kind, country, expected):
+    assert prices._classify(name, kind, country) == expected
+
+
+def test_details_survive_a_yahoo_that_refuses(monkeypatch):
+    class Refused:
+        def __init__(self, sym):
+            pass
+
+        @property
+        def info(self):
+            raise OSError("401")
+
+        def get_history_metadata(self):
+            return {"longName": "Fondo Inventato MSCI World", "instrumentType": "ETF"}
+    monkeypatch.setattr(prices.yf, "Ticker", Refused)
+    d = prices.details("AAA1.MI")
+    assert (d["name"], d["instrument"], d["ter"], d["region"]) == ("Fondo Inventato MSCI World", "ETF", None, "Mondo sviluppato")
+    monkeypatch.setattr(Refused, "get_history_metadata", lambda self: {})
+    assert prices.details("AAA1.MI") == {}

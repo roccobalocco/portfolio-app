@@ -18,7 +18,7 @@ import pandas as pd
 import yfinance as yf
 from fastapi import HTTPException
 
-from . import cloud, db
+from . import cloud, countries, db
 
 warnings.filterwarnings("ignore")
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
@@ -515,6 +515,59 @@ def resolve(query):
     pref = {".MI": 0, ".DE": 1}
     out.sort(key=lambda x: (x["currency"] != "EUR", pref.get("." + x["symbol"].split(".")[-1], 5)))
     return out
+
+
+TYPES = {"EQUITY": "Azione", "ETF": "ETF", "MUTUALFUND": "Fondo", "CRYPTOCURRENCY": "Criptovaluta"}
+# words in the name of a fund -> class, area, region. The first that matches wins
+FUND_WORDS = [(re.compile(p, re.I), v) for p, v in (
+    (r"\bbtp\b|ital\w+ (gov|bond)", ("Obbligazionario", "Obbligazioni", "Italia (governativo)")),
+    (r"overnight|money market|[€e]str\b", ("Monetario", "Altro", "Monetario")),
+    (r"(euro\w*|emu|eur) (gov|sovereign|treasury)", ("Obbligazionario", "Obbligazioni", "Governativo Eurozona")),
+    (r"\bcorp(orate)?\b.*\bbonds?\b|high yield.*bond", ("Obbligazionario", "Obbligazioni", "Obbligazioni societarie")),
+    (r"\bbonds?\b|treasur|\bgilts?\b|\bgovt\b|aggregate", ("Obbligazionario", "Obbligazioni", "Obbligazioni")),
+    (r"\bminers?\b|\bmining\b|producers", ("Azionario", "Globale", "Mondo")),
+    (r"\bgold\b|\bsilver\b|commodit|precious metal", ("Materie prime", "Altro", "Materie prime")),
+    (r"real estate|property|\breits?\b", ("Immobiliare", "Globale", "Mondo")),
+    (r"latin america", ("Azionario", "Emergenti", "America Latina")),
+    (r"(em|emerging)( markets?)? asia|asia.*emerging", ("Azionario", "Emergenti", "Asia emergente")),
+    (r"emerging|\bem\b", ("Azionario", "Emergenti", "Paesi emergenti")),
+    (r"acwi|all[- ]world|all country", ("Azionario", "Globale", "Mondo")),
+    (r"\bworld\b", ("Azionario", "Sviluppati", "Mondo sviluppato")),
+    (r"pacific.*ex[- ]japan", ("Azionario", "Sviluppati", "Pacifico ex Giappone")),
+    (r"s&p 500|nasdaq|\busa?\b|russell|dow jones industrial", ("Azionario", "Sviluppati", "Stati Uniti")),
+    (r"europe|stoxx|\bemu\b|eurozone", ("Azionario", "Sviluppati", "Europa")))]
+
+
+def _classify(name, kind, country):
+    """(class, area, region) or None: Yahoo does not say them, so this is a guess that the user checks."""
+    if kind == "CRYPTOCURRENCY":
+        return "Altro", "Altro", "Criptovalute"
+    if kind != "EQUITY":
+        for words, found in FUND_WORDS:
+            if words.search(name):
+                return found
+    code = countries.code(country or "") if kind == "EQUITY" else countries.code_in_text(name)
+    c = countries.COUNTRIES[code]
+    if c["area"] not in ("Sviluppati", "Emergenti"):
+        return None
+    return "Azionario", c["area"], "Stati Uniti" if code == "USA" else c["region"]
+
+
+def details(sym):
+    """What Yahoo knows about an instrument, to fill in the form of a new one. {} when it does not answer."""
+    spend([sym])
+    t = yf.Ticker(sym)
+    i = _safe(lambda: t.info) or {}
+    if not (i.get("longName") or i.get("shortName")):  # this one asks for more and is refused more often
+        i = {**(_safe(t.get_history_metadata) or {})}
+        i["quoteType"] = i.get("instrumentType")
+    name = i.get("longName") or i.get("shortName")
+    if not name:
+        return {}
+    found = _classify(name, i.get("quoteType"), i.get("country")) or (None, None, None)
+    ter = i.get("netExpenseRatio")
+    return {"name": name, "instrument": TYPES.get(i.get("quoteType")), "ter": ter if isinstance(ter, (int, float)) and 0 < ter <= 10 else None,
+            "asset_class": found[0], "area": found[1], "region": found[2]}
 
 
 # ---------------------------------------------------------------- Borsa Italiana (MOT bonds: BTP, BOT, ...)

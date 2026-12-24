@@ -6,6 +6,25 @@ import {app} from '../lib/state';
 import {bindReport, reportBtn, unquoted} from './report';
 import type {Asset} from '../lib/types';
 let editingAsset: Asset | null = null;
+type Details = Partial<Record<'name' | 'instrument' | 'asset_class' | 'area' | 'region', string | null>> & {ter?: number | null};
+const mine = new Set<string>(); // fields the person wrote: never filled in for them
+let asked = 0;
+/** Fills a new instrument; of one that exists only the empty fields. */
+function fill(d: Details) {
+  const all: [string, string | number | null | undefined, string][] = [['name', d.name, ''], ['instr', d.instrument, 'ETF'], ['class', d.asset_class, 'Azionario'], ['area', d.area, 'Sviluppati'], ['region', d.region, ''], ['ter', d.ter, '']];
+  for (const [k, v, empty] of all) { const x = input('af-' + k); if (!mine.has(x.id) && !(editingAsset && x.value)) x.value = String(v ?? (editingAsset ? '' : empty)) }
+}
+async function autofill(symbol: string) {
+  const turn = ++asked, say = $('af-auto'); say.textContent = 'Prendo i dati da Yahoo…';
+  const d = await api<Details>('/api/details?symbol=' + encodeURIComponent(symbol)).catch((): Details => ({}));
+  if (turn !== asked) return; // another result was chosen, or the window was opened again
+  if (d.name) fill(d);
+  say.textContent = !d.name ? 'Yahoo non ha dato altri dati: completa tu i campi.' : d.asset_class ? 'Campi compilati. Classe, area e regione sono ricavate dal nome o dal Paese: controllale.' : 'Nome e tipo compilati. Scegli tu classe, area e regione.';
+}
+function drawFx() {
+  const c = input('af-cur').value.trim();
+  $('af-fx').textContent = !c || c.toUpperCase() === 'EUR' ? '' : `Quotato in ${c}: l'app converte il prezzo in euro con il cambio di Yahoo Finance. Nei movimenti scrivi quanto hai pagato in euro.`;
+}
 function drawAssetReport() { // in the dialog the symbol only fills the fields: the user still presses "Salva"
   const isin = input('af-isin').value.trim().toUpperCase(), a = {...editingAsset, isin, symbol: input('af-symbol').value.trim().toUpperCase(), price_source: select('af-source').value}, box = $('af-report');
   box.hidden = !unquoted(a); if (box.hidden || box.dataset.isin === isin) return;
@@ -14,14 +33,14 @@ function drawAssetReport() { // in the dialog the symbol only fills the fields: 
   bindReport(box, (_, symbol) => { input('af-symbol').value = symbol; select('af-source').value = 'yahoo'; if (symbol.startsWith('BIT:')) select('af-mult').value = '0.01'; drawAssetReport(); $('af-save').focus(); toast('Simbolo inserito: ora premi Salva') });
 }
 export async function openAsset(a: Asset | null) {
-  editingAsset = a;
+  editingAsset = a; mine.clear(); asked++; $('af-auto').textContent = '';
   $('asset-title').textContent = a ? 'Modifica titolo' : 'Nuovo titolo';
   const f: Record<string, keyof Asset> = {name: 'name', isin: 'isin', symbol: 'symbol', proxy: 'proxy_symbol', source: 'price_source', mult: 'price_mult', mprice: 'manual_price',
              accrued: 'accrued', class: 'asset_class', area: 'area', region: 'region', instr: 'instrument', cur: 'currency', notes: 'notes', repl: 'replication', ter: 'ter', tax: 'tax_rate', coupon: 'coupon', freq: 'coupon_freq'};
   const d: Partial<Asset> = a || {price_source: 'yahoo', price_mult: 1, asset_class: 'Azionario', area: 'Sviluppati', instrument: 'ETF', currency: 'EUR', accrued: 0, coupon_freq: 2};
   Object.entries(f).forEach(([k, v]) => input('af-' + k).value = String(d[v] ?? ''));
   select('af-mult').value = String(d.price_mult ?? 1);
-  input('af-search').value = a?.isin || ''; $('af-cands').innerHTML = '';
+  input('af-search').value = a?.isin || ''; $('af-cands').innerHTML = ''; drawFx();
   $('af-del').style.display = a ? '' : 'none';
   $('af-mprices').innerHTML = ''; delete $('af-report').dataset.isin; drawAssetReport();
   if (a && (a.price_source === 'manual' || (a.price_mult ?? 1) !== 1)) {
@@ -42,6 +61,7 @@ export async function openAsset(a: Asset | null) {
 export function initAssetDialog() {
   $('af-close').onclick = () => dialog('dlg-asset').close();
   ['af-isin', 'af-symbol', 'af-source'].forEach(id => $(id).addEventListener('input', drawAssetReport));
+  $('asset-form').addEventListener('input', e => { mine.add((e.target as HTMLElement).id); drawFx() });
   $('af-source').onchange = () => { if (select('af-source').value === 'manual' && !input('af-proxy').value) input('af-proxy').value = 'IITB.MI' };
   $('af-resolve').onclick = async () => {
     const q = input('af-search').value.trim(); if (!q) return;
@@ -51,8 +71,10 @@ export function initAssetDialog() {
       if (/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(q.toUpperCase()) && !input('af-isin').value) input('af-isin').value = q.toUpperCase();
       drawAssetReport();
       $('af-cands').innerHTML = c.length ? c.map(x => `<button type="button" data-s="${esc(x.symbol)}" data-c="${esc(x.currency)}" data-b="${x.bond ? 1 : ''}" title="${esc(x.desc || '')}">${esc(x.desc ? x.desc : x.symbol)} · ${num(x.last, 3)} ${esc(x.currency)}</button>`).join('') : '<span class="muted small">Nessun risultato: inserisci il simbolo a mano o usa il prezzo manuale.</span>';
-      $('af-cands').querySelectorAll('button').forEach(b => b.onclick = () => { input('af-symbol').value = b.dataset.s!; input('af-cur').value = b.dataset.c!; select('af-source').value = 'yahoo'; drawAssetReport();
-        if (b.dataset.b) { select('af-mult').value = '0.01'; select('af-class').value = 'Obbligazionario'; select('af-area').value = 'Obbligazioni'; input('af-instr').value = input('af-instr').value || 'Obbligazione' } });
+      $('af-cands').querySelectorAll('button').forEach(b => b.onclick = () => { input('af-symbol').value = b.dataset.s!; input('af-cur').value = b.dataset.c!; select('af-source').value = 'yahoo'; drawAssetReport(); drawFx();
+        if (!b.dataset.b) { if (!editingAsset) select('af-mult').value = '1'; autofill(b.dataset.s!) } else {
+          asked++; $('af-auto').textContent = ''; fill({name: b.title.replace(/ \(Borsa Italiana\)$/, ''), instrument: 'Obbligazione', region: b.dataset.s!.startsWith('BIT:IT000') ? 'Italia (governativo)' : null});
+          select('af-mult').value = '0.01'; select('af-class').value = 'Obbligazionario'; select('af-area').value = 'Obbligazioni'; input('af-instr').value = input('af-instr').value || 'Obbligazione' } });
     } catch (e) { $('af-cands').innerHTML = `<span class="err small">${esc(message(e))}</span>` }
   };
   $('asset-form').onsubmit = async e => {

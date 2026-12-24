@@ -514,6 +514,14 @@ def resolve(q: str, price: Optional[float] = None):
     return out + prices.resolve(q)
 
 
+@api.get("/api/details")
+def details(symbol: str):
+    symbol = symbol.strip().upper()
+    if not prices.SYMBOL.fullmatch(symbol):
+        raise HTTPException(400, "simbolo non valido")
+    return prices.details(symbol)
+
+
 # ------------------------------------------------------------------ transactions
 @api.get("/api/transactions")
 def list_tx():
