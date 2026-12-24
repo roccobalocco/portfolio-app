@@ -86,6 +86,13 @@ Il server verifica il token di chi accede e usa quello stesso token per leggere 
 | `FIREBASE_AUTH_DOMAIN` | facoltativa, predefinita `<progetto>.firebaseapp.com` |
 | `PASSWORD_LOGIN` | facoltativa: `1` mostra anche il login con e-mail e password; se manca si entra solo con Google |
 | `DATA_KEY` | **segreta**: chiave che cifra i dati; se manca il server non parte |
+| `PRIVACY_NAME`, `PRIVACY_EMAIL` | nome e contatto del titolare del trattamento, mostrati a tutti nell'informativa; se ne manca uno l'uso senza account è spento |
+
+### Usare l'app senza account
+
+Con `PRIVACY_NAME` e `PRIVACY_EMAIL` la pagina iniziale offre "Prova senza account". Il portafoglio sta solo nel browser (IndexedDB): a ogni chiamata il browser lo manda a `/api/guest`, il server lo controlla, calcola su un database in memoria e restituisce le tabelle cambiate. Non salva nulla, non usa Firebase e non scrive i dati nei log. Restano in cache solo prezzi e composizioni pubbliche, per simbolo.
+
+Chi cancella i dati del browser perde il portafoglio: l'app invita a scaricare il backup, che serve anche per passare a un account. Prima di entrare, con o senza account, bisogna spuntare le due caselle (informativa e condizioni d'uso). Se cambi uno dei due testi in modo importante, aggiorna la sua data in `web/versions.json`: l'app li farà accettare di nuovo.
 
 ### Utenti e amministratori
 
@@ -135,9 +142,14 @@ Solo online, il server limita le richieste per non consumare i piani gratuiti:
 | Chi | Al minuto | Al giorno |
 |---|---|---|
 | Indirizzo IP, chiamate `/api` senza un accesso valido | 10 | 100 |
-| Indirizzo IP, pagina e file | 60 | – |
+| Indirizzo IP, pagina e file | 300 | – |
+| Senza account, da un indirizzo IP | 90 | 600 |
+| Senza account, da un indirizzo IP: backtest, Monte Carlo e frontiera | 10 | 80 |
+| Senza account, tutti insieme | – | 4.000, di cui 400 calcoli pesanti; 3.000 prezzi da scaricare |
 | Account, da qualsiasi indirizzo | 60 | 1.000, oppure `daily` |
 | Account, `/api/me`, `/api/account` e pannello amministratore (conteggio separato) | 30 | 300 |
+
+Senza account si calcolano al massimo 2 richieste alla volta e il portafoglio ha dimensioni massime (60 titoli, 3.000 movimenti, 2 MB; le altre in `app/guest.py`).
 
 Oltre il limite risponde 429. Finite le chiamate del giorno, l'utente deve aspettare la mezzanotte UTC o chiedere a un amministratore di sbloccarlo; un amministratore può sempre sbloccare anche se stesso. Ogni risposta riporta `X-Quota-Used` e `X-Quota-Limit`.
 
@@ -147,11 +159,11 @@ I contatori sono in memoria: ripartono da zero quando il server si riavvia. Il l
 
 ## Informazioni e privacy
 
-La pagina `/informazioni` (`web/informazioni.html`) si legge anche senza login: dice cos'è l'app, da dove vengono i dati e cosa viene salvato. Se cambi cosa si salva o quali servizi esterni si usano, aggiornala.
+Le pagine `/informazioni` e `/condizioni` (in `web/`) si leggono anche senza login: la prima è l'informativa, la seconda contiene le condizioni d'uso. Descrivono questa versione dell'app su Render e Firebase: se la pubblichi tu, controllale. Se cambi cosa si salva o quali servizi esterni si usano, aggiornala.
 
 L'app non crea cookie e non ha un banner: nel browser salva solo ciò che serve a quello che l'utente ha chiesto. Il login resta dopo la chiusura della scheda solo per chi spunta "Resta collegato". I caratteri arrivano da questo server; da altri siti arrivano solo la libreria dei grafici (`cdn.plot.ly`) e, online, il login di Google.
 
-Prima di aprire l'app ad altre persone, chi la gestisce deve aggiungere alla pagina: chi è il titolare del trattamento e come contattarlo, la base giuridica, dove si trova il database Firestore e su quali garanzie si basano i trasferimenti fuori dall'UE. Va anche controllato nel browser quali cookie aggiunge Render (Cloudflare) all'indirizzo pubblico.
+Prima di aprire l'app ad altre persone fai controllare i due testi da un legale. Va anche controllato nel browser quali cookie aggiunge Render (Cloudflare) all'indirizzo pubblico.
 
 ## Sviluppo
 
@@ -170,7 +182,7 @@ npm run check
 npm run build
 ```
 
-`check` controlla i tipi, `build` riscrive `static/dist` e le due pagine in `static/`: non modificarli a mano e aggiungili al commit insieme ai sorgenti, altrimenti la CI si ferma. In `web/src` c'è un file per pagina in `pages/`, il codice comune in `lib/`, l'avvio in `main.ts`; accesso e account sono in `login.ts` e `account.ts`. Le pagine si scaricano la prima volta che si aprono.
+`check` controlla i tipi, `build` riscrive `static/dist` e le pagine in `static/`: non modificarli a mano e aggiungili al commit insieme ai sorgenti, altrimenti la CI si ferma. In `web/src` c'è un file per pagina in `pages/`, il codice comune in `lib/`, l'avvio in `main.ts`; accesso e account sono in `login.ts` e `account.ts`, l'uso senza account in `guest.ts`. Le pagine si scaricano la prima volta che si aprono.
 
 Con `pip install playwright` e `playwright install chromium`, pytest apre anche tutte le pagine in un browser con un titolo inventato; senza Playwright quella prova viene saltata.
 
