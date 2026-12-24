@@ -10,7 +10,7 @@ import re
 import sqlite3
 import threading
 import time
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from urllib.parse import urlsplit
 
@@ -333,6 +333,7 @@ class ManualPrice(BaseModel):
 class Strategy(BaseModel):
     name: str
     targets: dict[str, float]
+    proxies: Optional[dict[str, Annotated[list[str], Field(min_length=1, max_length=5)]]] = None  # price history for regions without owned assets, only to compare
 
 
 class Columns(BaseModel):
@@ -577,7 +578,10 @@ def set_strategies(items: list[Strategy]):
         tot = sum(s.targets.values())
         if any(not 0 <= v <= 100 for v in s.targets.values()) or abs(tot - 100) > 0.05:
             raise HTTPException(400, f"{s.name}: i pesi devono sommare a 100% (ora {tot:.2f}%)")
-    out = [s.model_dump() for s in items]
+        s.proxies = {k: ch for k, ch in (s.proxies or {}).items() if k in s.targets} or None
+        if any(not re.fullmatch(r"[A-Z0-9.:^=-]{1,20}", c) for ch in (s.proxies or {}).values() for c in ch):
+            raise HTTPException(400, f"{s.name}: simboli non validi")
+    out = [s.model_dump(exclude_none=True) for s in items]
     db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('strategies',?)", (json.dumps(out),))
     db.execute("DELETE FROM settings WHERE key='targets'")
     return out

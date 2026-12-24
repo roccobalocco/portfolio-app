@@ -281,12 +281,12 @@ function renderStrategy() {
   const read = () => { const t = {}; inputs.forEach(i => { if (i.value !== '') t[i.dataset.target] = +i.value }); return t };
   $('st-name').oninput = () => { stDirty = true };
   $('st-pick').onchange = () => { if (stDirty) toast('Modifiche non salvate scartate'); useStrategy(+$('st-pick').value); renderStrategy(); renderRibbon() };
-  $('st-save').onclick = () => { const l = [...STRATS]; l[stCur] = {name: $('st-name').value, targets: read()}; saveStrategies(l, stCur, 'Desiderata salvata') };
+  $('st-save').onclick = () => { const l = [...STRATS]; l[stCur] = {...l[stCur], name: $('st-name').value, targets: read()}; saveStrategies(l, stCur, 'Desiderata salvata') };
   // the copy takes the weights on screen, so unsaved changes become a new version and the original stays as it was
   $('st-copy').onclick = () => {
     const base = (STRATS[stCur].name + ' (copia').slice(0, 35); let n = 1, name;
     do { name = base + (n > 1 ? ' ' + n : '') + ')'; n++ } while (STRATS.some(s => s.name.toLowerCase() === name.toLowerCase()));
-    saveStrategies([...STRATS, {name, targets: read()}], STRATS.length, 'Copia creata');
+    saveStrategies([...STRATS, {...STRATS[stCur], name, targets: read()}], STRATS.length, 'Copia creata');
   };
   $('st-del').onclick = () => confirmBtn($('st-del'), () => saveStrategies(STRATS.filter((_, i) => i !== stCur), 0, 'Desiderata eliminata'));
 }
@@ -508,7 +508,8 @@ function strategyPortfolio(s, warn) {
   const comps = [];
   Object.entries(s.targets).filter(([, w]) => w > 0).forEach(([k, w]) => {
     const mine = COMPONENTS.filter(c => region[c.asset_id] === k), tot = mine.reduce((a, c) => a + c.weight, 0);
-    if (!mine.length) warn.push(`${s.name}: non hai titoli in "${k}" (${num(w)}%), quota ripartita sul resto`);
+    if (!mine.length && s.proxies?.[k]) comps.push({chain: s.proxies[k], label: `${k} (${s.proxies[k][0]})`, weight: w}); // not owned: compared with the ETF chosen for that region
+    else if (!mine.length) warn.push(`${s.name}: non hai titoli in "${k}" (${num(w)}%), quota ripartita sul resto`);
     mine.forEach(c => comps.push({chain: c.chain, label: c.label, weight: w * c.weight / tot}));
   });
   return {name: s.name, components: comps};
