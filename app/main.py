@@ -856,3 +856,8 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 @app.get("/")
 def index():
     return FileResponse(os.path.join(STATIC, "index.html"))
+
+
+@app.get("/informazioni")
+def about():  # a page of its own: it can be read, and linked, before the login
+    return FileResponse(os.path.join(STATIC, "informazioni.html"))

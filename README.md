@@ -132,6 +132,14 @@ Aprire la pagina costa 6 chiamate, visitare tutte le sezioni circa 20, una sched
 
 I contatori sono in memoria: ripartono da zero quando il server si riavvia. Il limite per indirizzo rallenta un abuso, ma non ferma chi usa molti indirizzi, e non vale per chi interroga Firestore direttamente: le regole negano i dati, ma con un account Google qualsiasi si possono consumare letture. Senza un metodo di pagamento registrato i servizi vengono sospesi fino al rinnovo del limite, senza addebiti. I valori si cambiano all'inizio di `app/cloud.py`.
 
+## Informazioni e privacy
+
+La pagina `/informazioni` (`static/informazioni.html`) si legge anche senza login: dice cos'è l'app, da dove vengono i dati e cosa viene salvato. Se cambi cosa si salva o quali servizi esterni si usano, aggiornala.
+
+L'app non crea cookie e non ha un banner: nel browser salva solo ciò che serve a quello che l'utente ha chiesto. Il login resta dopo la chiusura della scheda solo per chi spunta "Resta collegato". I caratteri arrivano da questo server; da altri siti arrivano solo la libreria dei grafici (`cdn.plot.ly`) e, online, il login di Google.
+
+Prima di aprire l'app ad altre persone, chi la gestisce deve aggiungere alla pagina: chi è il titolare del trattamento e come contattarlo, la base giuridica, dove si trova il database Firestore e su quali garanzie si basano i trasferimenti fuori dall'UE. Va anche controllato nel browser quali cookie aggiunge Render (Cloudflare) all'indirizzo pubblico.
+
 ## Sviluppo
 
 ```

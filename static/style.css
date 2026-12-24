@@ -300,3 +300,10 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 /* share (share.js) */
 #sh-mode { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 20px } #sh-mode input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--ink) }
 #sh-out { margin: 12px 0 } #sh-out h4 { margin: 0 0 6px } #sh-out .scroll { max-height: 40dvh; overflow: auto } #sh-out th, #sh-out td { white-space: nowrap } #sh-out td:first-child { white-space: normal; min-width: 130px }
+
+/* about and privacy page (informazioni.html) */
+.back { margin-left: auto; display: flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--ink) }
+.about { max-width: 1000px } .about h1 { font-size: 18px } .about .says { margin: 28px 0 0; max-width: 22ch; font-size: clamp(28px, 5vw, 48px); font-weight: 800; line-height: 1.08; letter-spacing: -.02em; text-wrap: balance }
+.about section { display: grid; gap: 4px 40px; padding: 24px 4px; border-bottom: 1px solid var(--line) } .about section:last-of-type { border: 0 }
+.about h2 { margin: 0; font-size: 18px; line-height: 1.3 } .about p, .about ul { margin: 0 0 12px; max-width: 68ch } .about ul { padding-left: 18px } .about li { margin-bottom: 8px } .about td { vertical-align: top } .about .scroll { margin-bottom: 16px }
+@media (min-width: 761px) { .about section { grid-template-columns: 220px minmax(0, 1fr) } }
