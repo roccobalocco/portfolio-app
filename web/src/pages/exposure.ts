@@ -7,7 +7,7 @@ import {C, series} from '../lib/theme';
 import type {Exposure, Holding, Overlap} from '../lib/types';
 const DIMS = [['country', 'Paese'], ['region', 'Regione'], ['area', 'Area'], ['sector', 'Settore'], ['company', 'Società'], ['ops', 'Dove vendono']];
 const EXP_OPS = '<span class="tag exp" title="Stima: solo una parte delle società pubblica le vendite per paese">Sperimentale</span>';
-const METHOD: Record<string, string> = {real: 'Reale', upload: 'Reale (caricato)', index: 'Indice', estimate: 'Stima da indice', direct: 'Titolo diretto', missing: 'Non disponibile'};
+const METHOD: Record<string, string> = {real: 'Reale', upload: 'Reale (caricato)', index: 'Indice', estimate: 'Stima da indice', direct: 'Titolo diretto', missing: 'Non disponibile', none: 'Senza società'};
 let EX: Exposure = {assets: [], countries: {}}, dim = 'country', exLimit = 200, exCos: {key: string; rows: Holding[]} = {key: '', rows: []};
 export async function load(keepCompanies = false) {
   const v = $('v-esposizione'); if (!EX.assets.length) busy(v, true);
@@ -24,8 +24,10 @@ async function renderExposure() {
   $('x-dim').innerHTML = DIMS.map(([k, l]) => `<button data-d="${k}" aria-pressed="${k === dim}" class="${k === dim ? 'on' : ''}">${l}${k === 'ops' ? ' ' + EXP_OPS : ''}</button>`).join('');
   $('x-dim').querySelectorAll('button').forEach(b => b.onclick = () => { dim = b.dataset.d!; exLimit = 200; $('x-table').parentElement!.classList.remove('all'); renderExposure() });
   const list = exAssets(), total = list.reduce((s, a) => s + a.value, 0);
-  const miss = list.filter(a => a.method === 'missing');
-  $('x-warn').innerHTML = miss.length ? `<div class="warn">Composizione non disponibile per: ${miss.map(a => esc(a.name)).join(', ')}. Conta come "Non classificato": carica il file dell'emittente qui sotto.</div>` : '';
+  const names = (l: typeof list) => l.map(a => esc(a.name)).join(', '), miss = list.filter(a => a.method === 'missing'), alone = list.filter(a => a.method === 'direct' && a.countries.ND), none = list.filter(a => a.method === 'none');
+  $('x-warn').innerHTML = miss.length ? `<div class="warn">Composizione non disponibile per: ${names(miss)}. Conta come "Non classificato": carica il file dell'emittente qui sotto.</div>` : '';
+  if (alone.length) $('x-warn').innerHTML += `<div class="warn">Paese sconosciuto per: ${names(alone)}. Conta come "Non classificato": se è un titolo singolo controlla l'ISIN, se è un fondo scrivi "Fondo" o "ETF" nello strumento e carica la composizione.</div>`;
+  if (none.length) $('x-warn').innerHTML += `<p class="note">${names(none)}: materie prime, cripto e liquidità non hanno un Paese né società. Sono nella riga "Senza Paese" e contano nel totale.</p>`;
   const ops = dim === 'ops', byCountry = ops || dim === 'country';
   $('x-map').hidden = !byCountry; $('x-map-note').hidden = byCountry; $('x-ops').hidden = !ops; $('x-find-l').hidden = dim !== 'company';
   if (dim === 'company') return renderCompanies(total);
@@ -50,7 +52,7 @@ async function renderExposure() {
       <td class="num"><b>${pct(x.v / total, 2, false)}</b></td>${ops ? `<td class="num muted">${pct((seat[x.key] || 0) / total, 2, false)}</td>` : ''}<td class="num">${amt(x.v)}</td>
       <td class="small muted hide-sm">${Object.entries(x.by).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s, v]) => `${esc(s.replace('BIT:', ''))} ${pct(v / x.v, 0, false)}`).join(' · ')}</td></tr>`).join('') + '</tbody>';
   if (byCountry) {
-    const m = rows.filter(x => x.key !== 'ND');
+    const m = rows.filter(x => x.key !== 'ND' && x.key !== 'XX');
     plot('x-map', [{type: 'choropleth', locationmode: 'ISO-3', locations: m.map(x => x.key), z: m.map(x => x.v / total), text: m.map(x => `${x.name}<br>${pct(x.v / total, 2, false)} · ${eur(x.v)}`),
       hovertemplate: '%{text}<extra></extra>', colorscale: [[0, C.dmid], [1, series(0)]], zmin: 0, marker: {line: {color: C.panel, width: 0.5}}, colorbar: {tickformat: '.0%', thickness: 10, len: 0.7, outlinewidth: 0}}],
       {margin: {l: 0, r: 0, t: 0, b: 0}, hovermode: 'closest', geo: {projection: {type: 'natural earth'}, bgcolor: 'rgba(0,0,0,0)', showframe: false, showcoastlines: false, showcountries: true, countrycolor: C.line, showland: true, landcolor: C.dmid, lataxis: {range: [-56, 80]}}});
@@ -90,7 +92,7 @@ function renderOverlap(o: Overlap) {
 function renderSources() {
   $('x-src').innerHTML = `<thead><tr><th>Titolo</th><th>Composizione</th><th class="num">Titoli dentro</th><th>Aggiornata</th><th></th></tr></thead><tbody>` + EX.assets.map(a =>
     `<tr><td class="name"><b>${esc(a.name)}</b><small>${esc((a.symbol || '').replace('BIT:', ''))}</small></td><td><span class="tag">${METHOD[a.method]}</span> <span class="small muted">${esc(a.source)}</span></td>
-      <td class="num">${a.method === 'direct' || a.method === 'missing' ? '–' : nf(0).format(a.count)}</td><td>${fmtDate(a.date)}</td>
+      <td class="num">${['direct', 'missing', 'none'].includes(a.method) ? '–' : nf(0).format(a.count)}</td><td>${fmtDate(a.date)}</td>
       <td style="white-space:nowrap">${a.method === 'direct' ? '' : a.method === 'upload' ? `<button class="ghost danger" data-xdel="${a.id}">Togli il file</button>` : `<label class="btn up">Carica file<input type="file" accept=".csv,.xlsx,.xls" data-xup="${a.id}"></label>`}</td></tr>`).join('') + '</tbody>';
   $('x-src').querySelectorAll<HTMLInputElement>('[data-xup]').forEach(i => i.onchange = async () => {
     const f = new FormData(); f.append('file', i.files![0]!);

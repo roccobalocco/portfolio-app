@@ -282,6 +282,7 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 @media (max-width: 760px) { #more { position: relative } #more .badge { position: absolute; top: 0; left: calc(50% + 4px); margin: 0 } }
 #v-admin .card { margin-bottom: 16px } #ad-email { width: min(320px, 100%) }
 #ad-manual-card.todo { border: 2px solid var(--neg) }
+.tag.good { background: none; border: 1px solid var(--pos); color: var(--pos); font-weight: 700 }
 .tag.alert { background: var(--neg); color: var(--bg); font-weight: 700 }
 .adm { list-style: none; margin: 0; padding: 0 }
 .adm > li, div.adm { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; padding: 10px 0 } .adm > li + li { border-top: 1px solid var(--line) }
@@ -292,6 +293,8 @@ button.on .tag.exp { color: inherit; border-color: currentColor }
 .twin { display: block }
 
 /* efficient frontier */
+.cards[hidden] { display: none }
+ul.subs { margin: 8px 0; padding: 0; list-style: none; font-size: 13px } .subs li { padding: 5px 0; overflow-wrap: anywhere } .subs li + li { border-top: 1px solid var(--line) }
 #fr-list { list-style: none; margin: 0; padding: 0; font-size: 14px } #fr-list li { display: flex; gap: 10px; padding: 8px 0 } #fr-list li + li { border-top: 1px solid var(--line) } #fr-list li > span { flex: none; width: 16px; text-align: center }
 #fr-out .fr-range { flex: 1 1 300px } #fr-msg { margin-bottom: 12px } input[type=range] { width: 100%; padding: 0; border: 0; background: none; accent-color: var(--ink) }
 #fr-notes ul { margin: 6px 0; padding-left: 18px } #fr-weights th.num { white-space: normal; min-width: 84px }

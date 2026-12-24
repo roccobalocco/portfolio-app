@@ -7,16 +7,16 @@
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/dist/style-32NZQQQK.css">
+<link rel="stylesheet" href="/static/dist/style-TWTRSXVM.css">
 <script src="/static/dist/head-FFLFOSZG.js"></script>
-<link rel="modulepreload" href="/static/dist/chunk-E3MCERZ5.js">
+<link rel="modulepreload" href="/static/dist/chunk-SWM6HPYX.js">
 <link rel="modulepreload" href="/static/dist/chunk-UCJ22BSS.js">
-<link rel="modulepreload" href="/static/dist/chunk-GLSW7NMG.js">
+<link rel="modulepreload" href="/static/dist/chunk-QIEQN4EG.js">
 <link rel="modulepreload" href="/static/dist/chunk-OGPWD3LS.js">
 <link rel="modulepreload" href="/static/dist/chunk-777CWLN5.js">
-<link rel="modulepreload" href="/static/dist/chunk-L5UUHPCW.js">
+<link rel="modulepreload" href="/static/dist/chunk-CNYURR3V.js">
 <link rel="modulepreload" href="/static/dist/chunk-L4RPN37B.js">
-<script type="module" src="/static/dist/main-SRIPMAGK.js"></script>
+<script type="module" src="/static/dist/main-K6VWLLMH.js"></script>
 </head>
 <body class="signed-out">
 <div id="login" class="login" hidden>
@@ -258,7 +258,7 @@
   </article>
   </div>
   <p class="note">Le desiderate usano i titoli che hai oggi: se in una regione ne hai più di uno, il peso si divide in proporzione al loro valore attuale. Non contengono le obbligazioni lasciate fuori, quindi il confronto alla pari è con "Attuale senza obbligazioni".</p>
-  <p class="note">Il backtest usa i pesi attuali e i prezzi rettificati per i dividendi. Quando un titolo non ha storico abbastanza lungo, l'app usa l'alternativa più vicina: per i BTP un BTP ordinario con scadenza simile e poi l'ETF IITB, per gli ETF un ETF di lunga data della stessa regione (l'elenco è sopra il grafico). Ancora prima usa fondi USA sugli stessi mercati convertiti in euro (marco tedesco prima del 1999), l'indice MSCI World con dividendi stimati e, per i titoli di Stato, un indice calcolato dai rendimenti a 10 anni. Per le obbligazioni il rendimento include la cedola maturata. Prima della quotazione i risultati sono quindi approssimati.</p>
+  <p class="note">Il backtest usa i pesi attuali e i prezzi rettificati per i dividendi. Quando un titolo non ha storico abbastanza lungo, l'app cerca un sostituto: per i BTP un BTP ordinario con scadenza simile e poi l'ETF IITB, per gli ETF un ETF di lunga data della stessa regione, per oro, argento e bitcoin il loro prezzo; ancora prima fondi USA sugli stessi mercati convertiti in euro e l'indice MSCI World con dividendi stimati. Lo usa solo se nel periodo in comune, almeno un anno, si è mosso come il titolo almeno al 75%: l'elenco con le percentuali è sopra il grafico. Senza un sostituto valido l'analisi parte dal primo prezzo del titolo, e se non c'è nemmeno quello non si può fare. Per le obbligazioni il rendimento include la cedola maturata. Prima della quotazione i risultati sono quindi approssimati.</p>
 </section>
 
 <!-- ============================================================ SIMULAZIONI -->
@@ -328,7 +328,7 @@
   <div id="fr-out" hidden>
     <div class="grid g2">
       <div class="card"><h3>Rischio e rendimento</h3><div class="plot tall" id="fr-plot"></div></div>
-      <div class="card"><h3>I tuoi portafogli e la frontiera</h3><ul id="fr-list"></ul></div>
+      <div class="card"><h3>I tuoi portafogli e la frontiera</h3><div id="fr-subs"></div><ul id="fr-list"></ul></div>
     </div>
     <div class="card" style="margin-top:16px">
       <h3>Pesi di un punto della frontiera ricampionata</h3>
