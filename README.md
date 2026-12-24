@@ -135,3 +135,9 @@ I messaggi dei commit seguono la convenzione di semantic-release (Conventional C
 - Le obbligazioni (es. BTP) non hanno quotazioni su Yahoo: hanno il prezzo manuale (in % del nominale) e un ETF proxy (predefinito `IITB.MI`) per il backtest.
 - Per gli ETF nati da poco, lo storico del backtest si allunga con una catena di proxy (automatica per regione, oppure indicata a mano nel campo "Proxy storico extra", es. `EIMI.MI`). Prima del 2008 circa si usano fondi USA sugli stessi mercati convertiti in euro (fino al 1996 per un portafoglio con tutte le regioni), un MSCI World con dividendi stimati all'1,5% annuo e, per i titoli di Stato, un indice calcolato dai rendimenti a 10 anni (FRED). I salti di prezzo che il mercato di riferimento non conferma vengono corretti e contati nella pagina.
 - I dati di Yahoo Finance sono gratuiti e non ufficiali: vanno bene per l'analisi personale, non per operare.
+
+## Licenza
+
+Copyright (C) 2026 roccobalocco. Il codice è distribuito con licenza [GNU AGPL 3.0](LICENSE) (`AGPL-3.0-only`), senza alcuna garanzia: chi distribuisce una versione modificata, o la offre come servizio online, deve darne il codice sorgente con la stessa licenza.
+
+Restano con le proprie licenze i dati in `app/revenue.json` (MetricsHour, MIT; Banca Mondiale, CC BY 4.0). Il logo Google è un marchio di Google e non è coperto da questa licenza.
