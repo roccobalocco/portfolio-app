@@ -436,13 +436,14 @@ def similarity(a, b):
     return out
 
 
-def spliced(chain, adj, notes=None):
+def spliced(chain, adj, notes=None, own_only=False):
     """The instrument's own prices, extended backwards with the returns of the substitutes that are similar enough to it
     (rescaled at the junction). None if there is nothing to use. Adds to `notes`:
     used [(symbol, from, to, similarity or None)], refused [(symbol, similarity or None)], fixed {symbol: false jumps},
-    silent: the instrument's own symbol when it came without prices."""
+    silent: the instrument's own symbol when it came without prices.
+    own_only: only the instrument's own prices; the substitutes just help to find Yahoo's false jumps."""
     notes = {} if notes is None else notes
-    notes.update(used=[], refused=[], fixed={}, silent=None)
+    notes.update(used=[], refused=[], fixed={}, silent=None, own_only=own_only)
     data = {}
     for sym in chain:
         q = adj[sym.lstrip("+")].dropna() if sym.lstrip("+") in adj.columns else []
@@ -460,6 +461,10 @@ def spliced(chain, adj, notes=None):
             if own is None or data[sym].index[0] < own.index[0]:
                 notes["refused"].append((sym.lstrip("+"), alike[sym]))
             del data[sym]
+    if own_only:
+        notes["refused"] = []  # nobody asked for them
+        if own is None:
+            return None
     s = None
     for sym, q in data.items():
         name = sym.lstrip("+")
@@ -471,6 +476,8 @@ def spliced(chain, adj, notes=None):
             s = q
             if own is None:
                 notes["used"].append((name, q.index[0], q.index[-1], None))
+            if own_only:
+                break
             continue
         first = s.index[0]
         before = q[q.index < first]
@@ -489,6 +496,8 @@ def no_history(items):
     names = ", ".join(f"«{n}»" + (f" ({why(x['refused'])})" if x["refused"] else "") for n, x in items)
     silent = [x["silent"] for _, x in items if x["silent"]]
     many = len(items) > 1
+    if items[0][1]["own_only"] and not silent:
+        return f"{names} non {'hanno' if many else 'ha'} uno storico dei prezzi. In «Anni senza dati» scegli «riempi con titoli simili», oppure togli {'questi titoli' if many else 'questo titolo'} dal calcolo."
     return ((f"Yahoo non ha dato prezzi per {', '.join(silent)}: forse basta riprovare tra qualche minuto. Adesso " if silent else "") + f"{names} non {'hanno' if many else 'ha'} né uno storico dei prezzi né un sostituto abbastanza simile (almeno {LEAST:.0%}). "
             "Apri il titolo e scrivi uno strumento simile in «Proxy storico extra»: per la liquidità in euro, per esempio, XEON.DE.")
 
@@ -727,11 +736,11 @@ def rolling(s, bench=None, inflation=0.0, initial=10000.0, monthly=0.0, steps=No
 
 
 def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=False, only_series=False,
-             band=0.05, band_rel=0.25, initial=10000.0, monthly=0.0, inflation=0.0, rolls=True):
+             band=0.05, band_rel=0.25, initial=10000.0, monthly=0.0, inflation=0.0, rolls=True, own_only=False):
     """portfolios: [{name, components:[{chain:[...], weight}]}]. First one is the reference.
     Long daily series are thinned to weekly for the charts, unless `raw`: the metrics always use every day.
     Without `raw` the days are sent once for all the lines and the lines have only the decimals the page needs.
-    rolls: also every possible holding period."""
+    rolls: also every possible holding period. own_only: see `spliced`; the benchmarks are extended anyway, or they would shorten the period."""
     for p in portfolios:
         for c in p["components"]:
             c["chain"] = extend(c["chain"])
@@ -745,10 +754,11 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
         for i, c in enumerate(p["components"]):
             if not c.get("weight"):
                 continue
-            k = tuple(c["chain"])
+            alone = own_only and not p.get("is_benchmark")
+            k = tuple(c["chain"]), alone
             if k not in done:
                 notes = {}
-                done[k] = spliced(c["chain"], adj, notes), notes
+                done[k] = spliced(c["chain"], adj, notes, alone), notes
             s, notes = done[k]
             name = c.get("label") or (c["chain"] or ["?"])[0].lstrip("+")
             p["_notes"].append((name, notes))
@@ -771,7 +781,7 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
     limit = max(begins, key=lambda x: x[0])
     common = max(s.first_valid_index() for _, ser, _ in built for s in ser.values())
     notes = [x for p, _, _ in built if not p.get("is_benchmark") for x in p["_notes"]]
-    history = {"proxies": used_substitutes(notes, common), "refused": refused_substitutes(notes),
+    history = {"proxies": used_substitutes(notes, common), "refused": refused_substitutes(notes), "own_only": own_only,
                "limit": {"date": limit[0].strftime("%Y-%m-%d"), "label": limit[1]}}
     st = max(pd.Timestamp(start), common) if start else common
     if start and pd.Timestamp(start) < common:
@@ -844,7 +854,7 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
             "rebalance": rebalance, "results": out, "warnings": warnings, "repairs": repairs, **history}
 
 
-def correlation(components, start=None):
+def correlation(components, start=None, own_only=False):
     for c in components:
         c["chain"] = extend(c["chain"])
     if start is None:
@@ -853,7 +863,7 @@ def correlation(components, start=None):
     cols, lost = {}, []
     for c in components:
         notes = {}
-        s = spliced(c["chain"], adj, notes)
+        s = spliced(c["chain"], adj, notes, own_only)
         if s is None:
             lost.append((c["label"], notes))
         else:
@@ -880,8 +890,8 @@ def correlation(components, start=None):
 
 # ====================================================================== Monte Carlo
 def montecarlo(components, years=10, initial=None, monthly=0.0, n=5000, method="bootstrap",
-               exp_return=None, exp_vol=None, inflation=0.0, block=6, start=None, rebalance="Y", seed=None):
-    bt = backtest([{"name": "Portafoglio", "components": components}], start=start, rebalance=rebalance, only_series=True)
+               exp_return=None, exp_vol=None, inflation=0.0, block=6, start=None, rebalance="Y", seed=None, own_only=False):
+    bt = backtest([{"name": "Portafoglio", "components": components}], start=start, rebalance=rebalance, only_series=True, own_only=own_only)
     if "error" in bt:
         return bt
     s = bt["series"]

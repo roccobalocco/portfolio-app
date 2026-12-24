@@ -173,7 +173,7 @@ def chance(R, w, lo, hi, shrink, block, rng, n=200):
 
 
 # ====================================================================== data
-def monthly_returns(components, start=None):
+def monthly_returns(components, start=None, own_only=False):
     """Monthly EUR returns of the assets over their common history. Components with the same `group` become one asset
     (mix by their weights, rebalanced monthly). Returns (DataFrame, {proxies, refused, limit}, warnings)."""
     chains = [extend(c["chain"]) for c in components]
@@ -182,7 +182,7 @@ def monthly_returns(components, start=None):
     for i, (c, chain) in enumerate(zip(components, chains)):
         label = c.get("label") or chain[0]
         notes = {}
-        s = spliced(chain, adj, notes)
+        s = spliced(chain, adj, notes, own_only)
         if s is None:
             if c.get("weight"):
                 lost.append((label, notes))
@@ -216,7 +216,7 @@ def monthly_returns(components, start=None):
     for g, ids in groups.items():
         w = np.array([max(float(components[i].get("weight") or 0), 0) for i in ids])
         out[g] = m[ids].values @ (w / w.sum() if w.sum() else np.full(len(ids), 1 / len(ids)))
-    return pd.DataFrame(out, index=m.index), {"proxies": used_substitutes(pieces, df.index[0]), "refused": refused_substitutes(pieces),
+    return pd.DataFrame(out, index=m.index), {"proxies": used_substitutes(pieces, df.index[0]), "refused": refused_substitutes(pieces), "own_only": own_only,
                                               "limit": components[late].get("label") or chains[late][0]}, warnings
 
 
@@ -257,14 +257,14 @@ def _weights(p, labels, group_of, warnings):
 
 # ====================================================================== frontier
 def frontier(components, portfolios=None, min_w=0.0, max_w=1.0, limits=None, rf=0.02, start=None, n=300,
-             shrink=True, points=25, block=6, seed=0):
+             shrink=True, points=25, block=6, seed=0, own_only=False):
     """components: [{chain, label, weight, group?}] as in `backtest`; portfolios: [{name, weights: {label or group: w}}]
     (default: the weights of the components). Limits are shares 0-1, `limits` = {label or group: (min, max)}."""
     if not components:
         raise ValueError("Nessuno strumento")
     if not (0 <= n <= 1000 and 2 <= points <= 40 and 1 <= block <= MIN_MONTHS and -0.05 <= rf <= 0.5):
         raise ValueError("Parametri fuori dai limiti")
-    df, past, warnings = monthly_returns(components, start)
+    df, past, warnings = monthly_returns(components, start, own_only)
     labels, R = list(df.columns), df.values
     T, N = R.shape
     if N > 40:

@@ -396,6 +396,7 @@ class BacktestReq(BaseModel):
     monthly: float = Field(0, ge=0, le=1e7)
     inflation: float = Field(0, ge=-0.05, le=0.5)
     rolls: bool = True
+    own_only: bool = False  # no substitutes for the years before the first price
 
 
 class Payment(BaseModel):
@@ -428,6 +429,7 @@ class MCReq(BaseModel):
     inflation: float = 0.0
     start: Optional[str] = None
     rebalance: str = "Y"
+    own_only: bool = False
 
 
 def _clean(obj):
@@ -745,6 +747,7 @@ class FrontierReq(BaseModel):
     start: Optional[dt.date] = None
     n: int = Field(300, ge=0, le=1000)
     shrink: bool = True
+    own_only: bool = False
 
 
 @api.post("/api/frontier")
@@ -762,7 +765,7 @@ def run_frontier(r: FrontierReq):
     ports = [p.model_dump() for p in r.portfolios] if r.portfolios else None
     try:
         with _heavy:
-            return _clean(frontier.frontier(comps, ports, r.min_w, r.max_w, r.limits, r.rf, r.start and r.start.isoformat(), r.n, r.shrink))
+            return _clean(frontier.frontier(comps, ports, r.min_w, r.max_w, r.limits, r.rf, r.start and r.start.isoformat(), r.n, r.shrink, own_only=r.own_only))
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -879,12 +882,12 @@ def run_backtest(r: BacktestReq):
     guest.check_size([p["components"] for p in ports])
     with _heavy:
         return _clean(analytics.backtest(ports, r.start, r.end, r.rebalance, r.rf, band=r.band, band_rel=r.band_rel,
-                                     initial=r.initial, monthly=r.monthly, inflation=r.inflation, rolls=r.rolls))
+                                     initial=r.initial, monthly=r.monthly, inflation=r.inflation, rolls=r.rolls, own_only=r.own_only))
 
 
 @api.get("/api/correlation")
-def get_correlation(start: Optional[str] = None):
-    return _clean(analytics.correlation(analytics.current_components(), start))
+def get_correlation(start: Optional[str] = None, own_only: bool = False):
+    return _clean(analytics.correlation(analytics.current_components(), start, own_only))
 
 
 @api.post("/api/montecarlo")
@@ -899,7 +902,7 @@ def run_mc(r: MCReq):
         n = max(200, min(n, int((600_000 if db.guest() else 1_500_000) / max(r.years * 12, 1))))
     with _heavy:
         return _clean(analytics.montecarlo(comps, r.years, initial, r.monthly, n, r.method,
-                                           r.exp_return, r.exp_vol, r.inflation, start=r.start, rebalance=r.rebalance))
+                                           r.exp_return, r.exp_vol, r.inflation, start=r.start, rebalance=r.rebalance, own_only=r.own_only))
 
 
 @api.post("/api/refresh")

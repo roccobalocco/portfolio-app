@@ -158,6 +158,17 @@ def test_one_missing_history_stops_that_portfolio_only(monkeypatch):
     assert "«Quadro»" in analytics.correlation(mine()["components"])["error"]
 
 
+def test_only_the_own_prices_when_the_person_asks(monkeypatch):
+    monkeypatch.setattr(prices, "closes", lambda syms, adjusted=True: series().reindex(columns=syms))
+    part = lambda *chain: {"chain": list(chain), "weight": 1, "label": chain[0]}
+    mine = lambda *chain: [{"name": "Attuale", "components": [part(*chain)]}, {"name": "B", "is_benchmark": True, "components": [part("NEW", "GOOD")]}]
+    run = lambda own, *chain: analytics.backtest(mine(*chain), own_only=own)
+    assert run(False, "NEW", "GOOD")["start"] < "2001" and run(True, "NEW", "GOOD")["start"] == "2015-01-01"
+    r = run(True, "NEW", "+GOOD", "FAR")
+    assert r["proxies"] == r["refused"] == [] and r["own_only"] and len(r["results"]) == 2  # the benchmark keeps its long history
+    assert "«+GOOD» non ha uno storico dei prezzi. In «Anni senza dati»" in run(True, "+GOOD")["error"]
+
+
 def test_the_least_similar_comes_first(monkeypatch):
     monkeypatch.setattr(prices, "closes", lambda syms, adjusted=True: series().assign(MID=noisy(BASE, .6)).reindex(columns=syms))
     parts = [{"chain": c, "weight": 1, "label": c[0]} for c in (["NEW", "GOOD"], ["NEW", "MID"], ["+FAR"])]
