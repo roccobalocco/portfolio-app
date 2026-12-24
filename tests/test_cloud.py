@@ -502,9 +502,10 @@ def quotes(monkeypatch):
 
 def test_a_ticket_is_created_once_and_says_nothing_about_who_asked(env, quotes):
     cl, docs = env
-    assert report(cl, " us0378331005 ").json() == {"isin": ISIN, "status": "open", "symbol": None}
+    assert report(cl, " us0378331005 ").json() == {"isin": ISIN, "status": "open", "symbol": None, "new": True}
     first = json.dumps(docs["tickets"])
-    assert report(cl, who="u2").json()["status"] == "open" and json.dumps(docs["tickets"]) == first
+    for who in ("u1", "u2"):  # asked again by the same person and by another: same answer, same single ticket
+        assert report(cl, who=who).json() == {"isin": ISIN, "status": "open", "symbol": None, "new": False} and json.dumps(docs["tickets"]) == first
     fields = docs["tickets"][ISIN]["fields"]
     assert set(fields) == {"status", "tries", "created"} and len(fields["created"]["stringValue"]) == 10  # a day, not a time
     cl.post("/api/admin/tickets/retry", headers=h("boss"))
@@ -544,7 +545,8 @@ def test_two_users_create_the_same_ticket_together(env, monkeypatch):
             "status": {"stringValue": "open"}, "tries": {"integerValue": "0"}, "created": {"stringValue": "2026-01-01"}}})
         return None
     monkeypatch.setattr(cloud, "get_ticket", late)
-    assert report(cl).json()["status"] == "open" and docs["tickets"][ISIN]["fields"]["created"]["stringValue"] == "2026-01-01"
+    r = report(cl).json()
+    assert (r["status"], r["new"]) == ("open", False) and docs["tickets"][ISIN]["fields"]["created"]["stringValue"] == "2026-01-01"
 
 
 def retry(cl):
@@ -560,7 +562,7 @@ def test_retry_solves_a_ticket_and_the_user_gets_the_symbol(env, quotes):
     assert set(out[ISIN]) == {"isin", "status", "tries", "created", "last_try", "symbol"}
     assert (out[ISIN]["status"], out[ISIN]["symbol"], out[ISIN]["tries"]) == ("done", "ABC.MI", 1)
     assert out[ISIN2]["symbol"] == "BIT:" + ISIN2 and quotes.searched == [ISIN]
-    assert report(cl).json() == {"isin": ISIN, "status": "done", "symbol": "ABC.MI"}
+    assert report(cl).json() == {"isin": ISIN, "status": "done", "symbol": "ABC.MI", "new": False}
 
 
 def test_third_failure_goes_to_the_admin(env, quotes, slow):

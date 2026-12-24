@@ -276,7 +276,7 @@ def _online(request: Request):
 @app.post("/api/tickets")
 def report_ticket(t: Ticket, caller=Depends(_online)):
     ticket = cloud.open_ticket(caller.token, caller.email, cloud.clean_isin(t.isin))
-    return {k: ticket[k] for k in ("isin", "status", "symbol")}
+    return {k: ticket[k] for k in ("isin", "status", "symbol", "new")}
 
 
 @admin.get("/tickets")
