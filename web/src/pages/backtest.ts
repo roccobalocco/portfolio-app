@@ -8,7 +8,7 @@ import {S} from '../lib/state';
 import {mark} from '../lib/terms';
 import {C, CUR, CUR_EQ, DASH, colorFor, soft, swatch, variant} from '../lib/theme';
 import {strategyPortfolio} from '../lib/portfolios';
-import {limited, substitutes} from '../lib/substitutes';
+import {limited, substitutes, ownOnly, initPast} from '../lib/substitutes';
 import * as UI from '../ui';
 import {renderCorr} from './correlation';
 import {renderRolling} from './rolling';
@@ -34,12 +34,12 @@ async function run() {
     const cust = input('b-custom').value.trim().toUpperCase();
     if (cust) ports.push({name: cust, components: [{chain: [cust], weight: 1}], is_benchmark: true});
     const r = await api<Backtest | Failed>('/api/backtest', {method: 'POST', body: {portfolios: ports, start: input('b-start').value || null, end: input('b-end').value || null, rebalance: select('b-reb').value, rf: (+input('b-rf').value || 0) / 100,
-      band: (+input('b-band').value || 0) / 100, band_rel: (+input('b-bandr').value || 0) / 100, initial: +input('b-init').value || 10000, monthly: +input('b-month').value || 0, inflation: (+input('b-infl').value || 0) / 100}});
+      band: (+input('b-band').value || 0) / 100, band_rel: (+input('b-bandr').value || 0) / 100, initial: +input('b-init').value || 10000, monthly: +input('b-month').value || 0, inflation: (+input('b-infl').value || 0) / 100, own_only: ownOnly()}});
     if (r.error !== undefined) throw new Error(r.error);
     const money = {initial: +input('b-init').value || 10000, monthly: +input('b-month').value || 0, inflation: +input('b-infl').value || 0};
     v.querySelector<HTMLElement>('.cards')!.hidden = false;
     renderBacktest(lastBT = {...r, warnings: [...warn, ...r.warnings], money});
-    api<Correlation>('/api/correlation' + (input('b-start').value ? '?start=' + input('b-start').value : '')).then(renderCorr).catch(() => {});
+    api<Correlation>(`/api/correlation?own_only=${ownOnly()}${input('b-start').value && '&start=' + input('b-start').value}`).then(renderCorr).catch(() => {});
   } catch (e) { v.querySelector<HTMLElement>('.cards')!.hidden = true; /* the old numbers would look like the answer */ $('b-warn').innerHTML = `<div class="warn err">${esc(message(e))}</div>` } finally { busy(v, false) }
 }
 function histNote(r: Report) {
@@ -112,7 +112,7 @@ export function init() {
   UI.list('rows-metrics', 'analisi', 'Metriche', Object.entries(METRICS).map(([k, m]) => [k, m[0], !['irr', 'invested', 'dd_peak', 'dd_trough', 'calmar', 'upi', 'info_ratio'].includes(k)]), () => lastBT && renderBacktest(lastBT),
     {presets: {Essenziale: ['cagr', 'final', 'vol', 'max_dd', 'underwater', 'worst_year'], Tutte: Object.keys(METRICS)}});
   const bands = () => document.querySelectorAll<HTMLElement>('.band').forEach(x => x.hidden = select('b-reb').value !== 'B'); $('b-reb').addEventListener('change', bands); bands();
-  $('b-go').onclick = run;
+  $('b-go').onclick = run; initPast(run);
   $('b-log').onchange = () => lastBT && renderBacktest(lastBT);
   $('b-benchs').onchange = $('b-strats').onchange = pickBench;
 }

@@ -9,7 +9,7 @@ import {S} from '../lib/state';
 import {mark} from '../lib/terms';
 import type {FrontierPoint, FrontierPortfolio, FrontierResult, LabRow} from '../lib/types';
 import {C, colorFor, CUR as NOW, CUR_EQ as NOW_EQ, FILL, series, soft} from '../lib/theme';
-import {substitutes} from '../lib/substitutes';
+import {substitutes, ownOnly} from '../lib/substitutes';
 import {loadComponents, riskFree, strategyPortfolio} from '../lib/portfolios';
 const SHAPES: [symbol: string, text: string][] = [['circle', '●'], ['diamond', '◆'], ['square', '■'], ['triangle-up', '▲'], ['star', '★'], ['triangle-down', '▼'], ['pentagon', '⬟'], ['hexagon', '⬢']];
 const BOND = 'Obbligazionario';
@@ -48,7 +48,7 @@ async function request(): Promise<Choices> {
   if (new Set(components.map(c => c.group || c.label)).size < 2)
     throw new Error(`Servono almeno due ${byRegion ? 'regioni' : 'titoli'} da combinare.${out.size ? ' Prova a includere le obbligazioni.' : byRegion ? ' Prova a calcolare per singolo titolo.' : ''}`);
   const min = Number(input('fr-min').value), max = Number(input('fr-max').value), n = Number(input('fr-n').value);
-  return {body: {components, portfolios, min_w: min / 100, max_w: max / 100, start: input('fr-start').value || null, n, rf: riskFree()},
+  return {body: {components, portfolios, min_w: min / 100, max_w: max / 100, start: input('fr-start').value || null, n, rf: riskFree(), own_only: ownOnly()},
     warn, current, choices: `${byRegion ? 'per regione' : 'per singolo titolo'}, ${out.size ? 'senza obbligazioni, ' : ''}pesi tra ${num(min, 0)}% e ${num(max, 0)}%, ${num(n, 0)} simulazioni`};
 }
 async function run(e: Event) {

@@ -107,6 +107,7 @@ async function boot() {
   S.bench = await bench;
   if (!location.hash) history.replaceState(null, '', '#' + UI.p.start);
   window.addEventListener('hashchange', route);
+  $('nav').addEventListener('click', e => { if ((e.target as Element).closest('a.on')) scrollTo({top: 0, behavior: 'smooth'}) }); // the open page again: back to its top
   await dashboard.loadPortfolio(first);
   busy(all, false); route();
   const minutes = online() ? 15 : 1; // online every refresh uses up the daily limit, and the company list is the heaviest answer

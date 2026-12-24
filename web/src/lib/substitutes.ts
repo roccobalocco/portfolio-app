@@ -1,11 +1,19 @@
 // The instruments used in place of yours for the years before their first price, and how similar they are
 import {esc, fmtDate, pct} from './format';
+import {p, save} from './prefs';
 import type {History, N} from './types';
+/** The person's choice for the years before the first price of an instrument: true = no substitutes. One for the whole app. */
+export const ownOnly = () => p.ctl.past === 'own';
+export function initPast(change: () => void) {
+  const all = document.querySelectorAll<HTMLSelectElement>('[data-past]');
+  all.forEach(x => { x.value = ownOnly() ? 'own' : ''; x.onchange = () => { if (x.value) p.ctl.past = x.value; else delete p.ctl.past; save(); all.forEach(y => { y.value = x.value }); if (x.closest('#v-analisi')) change() } });
+}
 /** The bands chosen by the user: 95% good, 85% medium, below it the result changes; the server refuses less than 75%. */
 const band = (x: N) => x == null ? ['alert', '⚠ similarità non misurabile'] : x >= .95 ? ['good', '✓ buono'] : x >= .85 ? ['', '≈ medio'] : ['alert', '⚠ cambia il risultato'];
 const share = (x: N) => x == null ? '' : `${pct(x, 0, false)} `;
 export function substitutes(h: History, open = false) {
   const {proxies, refused} = h, bad = proxies.filter(x => x.similarity == null || x.similarity < .85), known = proxies.filter(x => x.similarity != null), worst = proxies[0];
+  if (h.own_only) return '<p class="note" style="margin:6px 0 10px">Calcolato solo con i dati dei tuoi titoli, senza sostituti. Se il periodo è corto può saltare le grandi crisi, e i risultati sembrano migliori.</p>';
   if (!worst && !refused.length) return '';
   const names = [...new Set(bad.map(x => x.asset))].map(esc).join(', ');
   return (bad.length ? `<div class="warn"><b>⚠ Risultato poco affidabile.</b> Per ${names} una parte dello storico viene da uno strumento ${bad.some(x => x.similarity == null) ? 'scelto da te, che non si può confrontare con il titolo, o ' : ''}che si muove in modo diverso: i numeri cambiano, e non poco.</div>` : '') +

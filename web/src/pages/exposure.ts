@@ -66,7 +66,7 @@ async function renderExposure() {
   if (byCountry) {
     const m = rows.filter(x => x.key !== 'ND' && x.key !== 'XX');
     plot('x-map', [{type: 'choropleth', locationmode: 'ISO-3', locations: m.map(x => x.key), z: m.map(x => x.v / total), text: m.map(x => `${x.name}<br>${pct(x.v / total, 2, false)} · ${eur(x.v)}`),
-      hovertemplate: '%{text}<extra></extra>', colorscale: [[0, C.dmid], [1, series(0)]], zmin: 0, marker: {line: {color: C.panel, width: 0.5}}, colorbar: {tickformat: '.0%', thickness: 10, len: 0.7, outlinewidth: 0}}],
+      hovertemplate: '%{text}<extra></extra>', colorscale: [[0, C.dmid], [1, series(0)]], zmin: 0, showscale: !narrow(), /* on a phone the scale takes the room of the map; the list below has the numbers */ marker: {line: {color: C.panel, width: 0.5}}, colorbar: {tickformat: '.0%', thickness: 10, len: 0.7, outlinewidth: 0}}],
       {margin: {l: 0, r: 0, t: 0, b: 0}, hovermode: 'closest', geo: {projection: {type: 'natural earth'}, bgcolor: 'rgba(0,0,0,0)', showframe: false, showcoastlines: false, showcountries: true, countrycolor: C.line, showland: true, landcolor: C.dmid, lataxis: {range: [-56, 80]}}});
   }
 }

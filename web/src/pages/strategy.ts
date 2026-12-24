@@ -38,7 +38,7 @@ export function renderStrategy() {
   $('st-table').innerHTML = `<thead><tr><th>Regione</th><th class="num hide-sm">Valore €</th><th class="num">Attuale</th><th class="num">Desiderato %</th><th class="num hide-sm">Scarto</th><th class="num">Correzione</th></tr></thead><tbody>` + rows.map(([k, x]) => {
     const on = k in TARGETS && base > 0, cur = on ? x.v / base : null, d = cur == null ? null : TARGETS[k]! / 100 - cur, e = d == null ? null : d * base;
     return `<tr><td class="name"><b>${esc(k)}</b><small>${esc(x.items.map(p => (p.symbol || p.name).replace('BIT:', '')).join(' + '))}</small></td><td class="num hide-sm">${amt(x.v)}</td><td class="num">${pct(cur, narrow() ? 1 : 2, false)}</td>
-      <td class="num"><input type="number" min="0" max="100" step="any" data-target="${esc(k)}" aria-label="Peso desiderato ${esc(k)}" value="${esc(TARGETS[k] ?? '')}" style="width:90px;text-align:right"></td>
+      <td class="num"><input type="number" inputmode="decimal" min="0" max="100" step="any" data-target="${esc(k)}" aria-label="Peso desiderato ${esc(k)}" value="${esc(TARGETS[k] ?? '')}" style="width:90px;text-align:right"></td>
       <td class="num hide-sm">${d == null ? '–' : pct(d)}</td><td class="num">${e != null ? `<b class="${sgn(e)}">${eurS(e, 0)}</b><br><small class="muted">${x.items.filter(p => p.last).map(p => `${e > 0 ? '+' : ''}${UI.p.hide ? MASK : num(e / p.last, 1)} ${esc(p.symbol || p.name)}`).join('<br>o ')}</small>` : '<small class="muted">fuori strategia</small>'}</td></tr>`;
   }).join('') + '</tbody>';
   const inputs = [...$('st-table').querySelectorAll<HTMLInputElement>('[data-target]')];

@@ -6,7 +6,7 @@ import {forms} from '../lib/forms';
 import {chart, instead, yearColumns} from '../lib/panes';
 import type {Trace} from '../lib/plot';
 import {loadComponents, riskFree} from '../lib/portfolios';
-import {limited, substitutes} from '../lib/substitutes';
+import {limited, substitutes, ownOnly} from '../lib/substitutes';
 import {LAB_KEY, S} from '../lib/state';
 import {mark} from '../lib/terms';
 import {C, colorFor, series, soft} from '../lib/theme';
@@ -37,7 +37,7 @@ const total = () => lab.reduce((a, b) => a + (b.w || 0), 0);
 function render() {
   $('lab-table').innerHTML = `<thead><tr><th>Titolo</th><th class="num">Attuale</th><th class="num">Nuovo %</th><th></th></tr></thead><tbody>` +
     lab.map((r, i) => `<tr><td class="name"><b title="${esc(r.label)}">${esc(r.label)}</b><small>${esc(r.chain.map(x => x.replace('+', '')).join(' → ') || 'senza storico')}</small></td><td class="num">${r.cur == null ? '–' : num(r.cur, 1)}</td>
-      <td class="num"><input type="number" step="0.5" min="0" data-i="${i}" value="${r.w}" style="width:90px" aria-label="Peso ${esc(r.label)}"></td>
+      <td class="num"><input type="number" inputmode="decimal" step="0.5" min="0" data-i="${i}" value="${r.w}" style="width:90px" aria-label="Peso ${esc(r.label)}"></td>
       <td><button class="ghost danger" data-del="${i}" title="Rimuovi" aria-label="Rimuovi">✕</button></td></tr>`).join('') + '</tbody>';
   renderSum();
   $('lab-table').querySelectorAll('input').forEach(x => x.oninput = () => { lab[Number(x.dataset.i)]!.w = Number(x.value); save(); renderSum() });
@@ -51,7 +51,7 @@ async function runLab() {
   try {
     const r = await api<Backtest | Failed>('/api/backtest', {method: 'POST', body: {portfolios: [
       {name: 'Attuale', components: S.comps.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))},
-      {name: 'Laboratorio', components: components()}], rebalance: 'Y', rf: riskFree(), rolls: false}});
+      {name: 'Laboratorio', components: components()}], rebalance: 'Y', rf: riskFree(), rolls: false, own_only: ownOnly()}});
     if (r.error !== undefined) throw new Error(r.error);
     forms('lab-plot', ['linee', 'colonne', 'area'], f => f === 'colonne' ? yearColumns('lab-plot', 'Il rendimento di ogni anno solare: a sinistra i pesi attuali, a destra, a righe, il laboratorio.', r.results, (_, i) => i) : f === 'area' ? drawGap(r) :
       chart('lab-plot', '', r.results.map(s => ({x: r.dates, y: s.index.map(v => (v ?? 0) * 10000), name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), width: 2}, hovertemplate: '%{y:,.0f} €'})), {margin: {l: 56, r: 16, t: 8, b: 30}}));
@@ -73,7 +73,7 @@ async function runMC() {
   try {
     const r = await api<MonteCarlo | Failed>('/api/montecarlo', {method: 'POST', body: {
       years: Number(input('mc-years').value) || 10, monthly: Number(input('mc-month').value) || 0, method: select('mc-method').value,
-      initial: optional('mc-init'), inflation: (Number(input('mc-infl').value) || 0) / 100, n: 5000, exp_return: optional('mc-ret', 100), exp_vol: optional('mc-vol', 100),
+      initial: optional('mc-init'), inflation: (Number(input('mc-infl').value) || 0) / 100, n: 5000, exp_return: optional('mc-ret', 100), exp_vol: optional('mc-vol', 100), own_only: ownOnly(),
       ...(select('mc-alloc').value === 'lab' && {components: components()})}});
     if (r.error !== undefined) throw new Error(r.error);
     drawMC(r);

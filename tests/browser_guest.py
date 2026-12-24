@@ -517,6 +517,31 @@ def check_chart_forms_overview(b):
         pg.context.close()
 
 
+def check_phone_and_own_history(b):
+    pg = open_page(b, 390)
+    enter(pg)
+    pg.click("#ob-demo")
+    pg.wait_for_selector("#ribbon .rib")
+    pg.evaluate("location.hash = 'movimenti'")
+    pg.wait_for_selector("#tx-table tbody tr")
+    row = pg.locator("#tx-table tbody tr").first.bounding_box()
+    for x in pg.locator("#tx-table tbody tr").first.locator("button").all():  # inside the screen, not behind a scroll
+        assert x.bounding_box()["x"] + x.bounding_box()["width"] <= row["x"] + row["width"] + 1
+    assert row["height"] < 110 and pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    pg.click("#a-new")
+    assert pg.is_visible("#af-save") and pg.locator("#af-save").bounding_box()["y"] < pg.viewport_size["height"]
+    pg.keyboard.press("Escape")
+    pg.evaluate("location.hash = 'analisi'")
+    pg.wait_for_selector("#v-analisi:not(.wait)")
+    pg.select_option("#v-analisi [data-past]", "own")
+    pg.wait_for_selector("#b-warn >> text=senza sostituti")
+    assert pg.input_value("#v-simulazioni [data-past]") == "own"
+    pg.reload()
+    pg.wait_for_selector("#v-analisi", state="visible")
+    assert pg.input_value("#v-analisi [data-past]") == "own"
+    pg.context.close()
+
+
 def check_waiting_shows_the_logo(b):
     control("reset=1")  # the checks before this one used up the visits of a minute
     logo = "s => { const c = getComputedStyle(document.querySelector(s), '::after'); return c.content !== 'none' && c.backgroundImage }"
@@ -557,7 +582,7 @@ def check_chart_forms_analysis(b):
     forms = {"analisi": {"b-growth": "linee barre", "t-plot": "linee barre", "b-dd": "linee area", "b-years": "colonne tabella punti", "r-plot": "linee colonne", "r-grid": "mappa area", "b-corr": "mappa tabella"},
              "simulazioni": {"lab-plot": "linee colonne area", "mc-fan": "area tabella", "mc-hist": "colonne linee", "fr-w": "tabella barre area"}}
     # a Plotly that only remembers what it was asked to draw; the real one needs the network
-    fake = """window.Plotly = {react(el, data, layout) { el.last = {data, layout}; el.on = () => {}; el.innerHTML = '<svg></svg>'; el._fullLayout = {_size: {w: 300, h: 300}, width: el.clientWidth, height: el.clientHeight} },
+    fake = """window.Plotly = {register() {}, react(el, data, layout) { el.last = {data, layout}; el.on = () => {}; el.innerHTML = '<svg></svg>'; el._fullLayout = {_size: {w: 300, h: 300}, width: el.clientWidth, height: el.clientHeight} },
       relayout() {}, purge(el) { delete el._fullLayout }, Plots: {resize() {}}}"""
     seen = """id => { const c = document.getElementById(id).closest('.card'), all = [...c.querySelectorAll('.plot, [data-instead], #fr-w')].filter(e => !e.hidden && e.innerHTML);
       return {n: all.length, text: c.textContent, plot: all.filter(e => e.matches('.plot')).map(e => ({traces: e.last.data.length, hover: e.last.data.map(d => d.hovertemplate || '').join(), x: e.last.layout.xaxis?.showticklabels, y: e.last.layout.yaxis?.showticklabels}))[0] || null} }"""

@@ -2,7 +2,7 @@ import {$} from './dom';
 import {MASK} from './format';
 import {p} from './prefs';
 import {C} from './theme';
-interface Plotly { react(el: HTMLElement, data: object[], layout: object, config: object): Promise<unknown>; relayout(el: HTMLElement, change: object): Promise<unknown>; purge(el: HTMLElement): void; Plots: {resize(el: Element): void} }
+interface Plotly { register(module: object): void; react(el: HTMLElement, data: object[], layout: object, config: object): Promise<unknown>; relayout(el: HTMLElement, change: object): Promise<unknown>; purge(el: HTMLElement): void; Plots: {resize(el: Element): void} }
 /** An element once Plotly has drawn in it. */
 export interface Drawn extends HTMLElement { _fullLayout?: {_size: {w: number; h: number}}; on(event: 'plotly_click', fn: (e: {points: {pointIndex: number; data: {meta?: string}}[]}) => void): void }
 // Two official bundles, downloaded with the first chart that needs them: the geographic one is only for the map
@@ -10,11 +10,14 @@ const BUNDLES = {
   cartesian: 'sha384-gKF7EaMDoWW1zLWkouldmVWF5jqEKrAswAciW73iNzqlomabVVPO60XkJvL5q/Ie',
   geo: 'sha384-DmJKZWkm1LpUBdTdXGaLyycadGEvbnP2mDJsDNioDQw1uAWC6HVD/8rjaZqeF6X2',
 };
+const days = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'], months = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const short = (list: string[]) => list.map(x => x.slice(0, 3));
+const ITALIAN = {moduleType: 'locale', name: 'it', dictionary: {}, format: {days, shortDays: short(days), months, shortMonths: short(months), date: '%d/%m/%Y', year: '%Y', month: '%b %Y', dayMonth: '%-d %b', dayMonthYear: '%-d %b %Y'}};
 const ready: {[k in keyof typeof BUNDLES]?: Promise<Plotly> | undefined} = {};
 const charts = (kind: keyof typeof BUNDLES) => ready[kind] ??= new Promise<Plotly>((ok, no) => {
   const s = document.createElement('script');
   s.src = `https://cdn.plot.ly/plotly-${kind}-2.35.2.min.js`; s.integrity = BUNDLES[kind]; s.crossOrigin = 'anonymous';
-  s.onload = () => ok((window as unknown as {Plotly: Plotly}).Plotly); // both use this name: keep the one just loaded
+  s.onload = () => { const P = (window as unknown as {Plotly: Plotly}).Plotly; P.register(ITALIAN); ok(P) }; // both use this name: keep the one just loaded
   s.onerror = () => { delete ready[kind]; no() }; document.head.append(s);
 });
 const owner = new WeakMap<Element, Plotly>(); // the bundle that drew each element
@@ -35,7 +38,7 @@ const baseLayout = (extra: Layout = {}) => ({
   legend: {orientation: 'h', y: -0.15, font: {size: 12}} as Record<string, unknown>,
   separators: ',.', ...extra,
 });
-const PCFG = {displaylogo: false, responsive: true, modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d']};
+const PCFG = {locale: 'it', displaylogo: false, responsive: true, modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d']};
 // on touch screens a drag must scroll the page, not zoom the chart: values appear with a tap
 const TOUCH = matchMedia('(pointer: coarse)').matches;
 export const narrow = () => innerWidth < 640;
@@ -43,7 +46,7 @@ const MONEY: Record<string, 'xaxis' | 'yaxis'> = {'p-value': 'yaxis', 'p-years-p
 export async function plot(id: string, data: Trace[], layout: Layout = {}) {
   const l = baseLayout(layout) as ReturnType<typeof baseLayout> & {dragmode?: unknown}, ax = MONEY[id];
   if (TOUCH) { l.dragmode = false; l.xaxis = {...l.xaxis, fixedrange: true}; l.yaxis = {...l.yaxis, fixedrange: true} }
-  if (narrow()) { l.margin = {...l.margin, l: Math.min(l.margin.l, 110), r: 4}; l.legend = {...l.legend, y: -0.3}; l.xaxis = {nticks: 8, ...l.xaxis} }
+  if (narrow()) { l.margin = {...l.margin, l: Math.min(l.margin.l, 110), r: 4}; l.legend = {...l.legend, y: -0.3}; const x = data[0]?.x, dates = Array.isArray(x) && /^\d{4}-\d/.test(String(x[0])); l.xaxis = {nticks: dates ? 5 : 8, ...(dates && {tickangle: 0}), ...l.xaxis} }
   if (p.hide && ax) { l[ax] = {...l[ax], showticklabels: false}; data = data.map(d => ({...d, ...(d.hovertemplate && {hovertemplate: MASK})})) }
   const el = $<Drawn>(id);
   let P; try { P = await charts(data[0]?.type === 'choropleth' ? 'geo' : 'cartesian') } catch { el.innerHTML = '<p class="err">Grafico non scaricato: controlla la connessione e riapri la pagina.</p>'; return }

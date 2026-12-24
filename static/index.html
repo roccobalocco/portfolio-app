@@ -7,18 +7,18 @@
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/dist/style-PMOPTKLV.css">
+<link rel="stylesheet" href="/static/dist/style-T6B4Y2WV.css">
 <script src="/static/dist/head-SJY45GMQ.js"></script>
-<link rel="modulepreload" href="/static/dist/chunk-IGKAXWBR.js">
+<link rel="modulepreload" href="/static/dist/chunk-NP64P34H.js">
 <link rel="modulepreload" href="/static/dist/chunk-UCJ22BSS.js">
 <link rel="modulepreload" href="/static/dist/chunk-S3FLPWHE.js">
 <link rel="modulepreload" href="/static/dist/chunk-MAASKJLV.js">
-<link rel="modulepreload" href="/static/dist/chunk-7LAY6BRP.js">
+<link rel="modulepreload" href="/static/dist/chunk-ESK7KEXX.js">
 <link rel="modulepreload" href="/static/dist/chunk-OGPWD3LS.js">
 <link rel="modulepreload" href="/static/dist/chunk-777CWLN5.js">
 <link rel="modulepreload" href="/static/dist/chunk-BYPXDZW5.js">
 <link rel="modulepreload" href="/static/dist/chunk-U2KM3SMP.js">
-<script type="module" src="/static/dist/main-UR22TOQF.js"></script>
+<script type="module" src="/static/dist/main-E2VQ7X6L.js"></script>
 </head>
 <body class="signed-out">
 <div id="login" class="login" hidden>
@@ -203,15 +203,16 @@
         <option value="B">a soglia (solo se i pesi si spostano)</option>
       </select>
     </label>
-    <label class="band" hidden>Soglia, punti %<input type="number" id="b-band" value="5" min="0" step="0.5" data-keep></label>
-    <label class="band" hidden>Soglia, % del peso<input type="number" id="b-bandr" value="25" min="0" step="5" data-keep></label>
+    <label class="band" hidden>Soglia, punti %<input type="number" id="b-band" value="5" min="0" step="0.5" data-keep inputmode="decimal"></label>
+    <label class="band" hidden>Soglia, % del peso<input type="number" id="b-bandr" value="25" min="0" step="5" data-keep inputmode="decimal"></label>
+    <label>Anni senza dati<select data-past><option value="">riempi con titoli simili</option><option value="own">usa solo i dati dei miei titoli</option></select></label>
     <label>Benchmark personalizzato<input id="b-custom" list="bench-list" placeholder="es. VWCE.DE" data-keep></label>
     <button id="b-go" class="primary">Calcola</button>
   </div>
   <details class="opts"><summary>Capitale, versamenti, inflazione e tasso</summary>
     <div class="controls">
-      <label>Capitale iniziale €<input type="number" id="b-init" value="10000" min="1" step="any" data-keep></label>
-      <label>Versamento mensile €<input type="number" id="b-month" value="0" min="0" step="any" data-keep></label>
+      <label>Capitale iniziale €<input type="number" id="b-init" value="10000" min="1" step="any" data-keep inputmode="decimal"></label>
+      <label>Versamento mensile €<input type="number" id="b-month" value="0" min="0" step="any" data-keep inputmode="decimal"></label>
       <label>Inflazione annua %<input type="number" id="b-infl" value="0" step="0.1" data-keep></label>
       <label>Tasso privo di rischio %<input type="number" id="b-rf" value="2" step="0.25" data-keep></label>
     </div>
@@ -267,6 +268,7 @@
 
 <!-- ============================================================ SIMULAZIONI -->
 <section class="view" id="v-simulazioni">
+  <div class="controls"><label>Anni senza dati<select data-past><option value="">riempi con titoli simili</option><option value="own">usa solo i dati dei miei titoli</option></select></label><p class="note" style="margin:0;align-self:center">Vale per tutti i calcoli di questa pagina e di Analisi.</p></div>
   <h2>Laboratorio: cambia l'allocazione e confronta</h2>
   <div class="grid g2">
     <div class="card">
@@ -274,7 +276,7 @@
       <div class="scroll"><table id="lab-table"></table></div>
       <div class="controls" style="margin-top:10px">
         <label>Aggiungi simbolo Yahoo<input id="lab-sym" placeholder="es. VWCE.DE"></label>
-        <label>Peso %<input type="number" id="lab-w" value="10" step="1"></label>
+        <label>Peso %<input type="number" id="lab-w" value="10" step="1" inputmode="decimal"></label>
         <button id="lab-add">Aggiungi</button>
       </div>
       <div class="controls">
@@ -293,9 +295,9 @@
 
   <h2 style="margin-top:28px">Monte Carlo: come potrebbe andare <span class="tag exp" title="Simulazione basata sul passato: mostra una gamma di casi possibili, non una previsione">Sperimentale</span></h2>
   <div class="controls">
-    <label>Capitale iniziale €<input type="number" id="mc-init" step="100"></label>
-    <label>Versamento mensile €<input type="number" id="mc-month" data-keep value="0" step="50"></label>
-    <label>Anni<input type="number" id="mc-years" data-keep value="10" min="1" max="40"></label>
+    <label>Capitale iniziale €<input type="number" id="mc-init" step="100" inputmode="decimal"></label>
+    <label>Versamento mensile €<input type="number" id="mc-month" data-keep value="0" step="50" inputmode="decimal"></label>
+    <label>Anni<input type="number" id="mc-years" data-keep value="10" min="1" max="40" inputmode="numeric"></label>
     <label><a class="term" href="#" role="button" aria-haspopup="dialog" data-g="boot">Metodo</a>
       <select id="mc-method" data-keep>
         <option value="bootstrap">bootstrap dei mesi storici</option>
@@ -303,7 +305,7 @@
       </select>
     </label>
     <label>Rendimento atteso % annuo (solo parametrico)<input type="number" id="mc-ret" data-keep step="0.5" placeholder="storico"></label>
-    <label>Volatilità % annua (solo parametrico)<input type="number" id="mc-vol" data-keep step="0.5" placeholder="storica"></label>
+    <label>Volatilità % annua (solo parametrico)<input type="number" id="mc-vol" data-keep step="0.5" placeholder="storica" inputmode="decimal"></label>
     <label>Inflazione %<input type="number" id="mc-infl" data-keep value="0" step="0.5"></label>
     <label>Allocazione
       <select id="mc-alloc"><option value="current">attuale</option><option value="lab">laboratorio</option></select>
@@ -321,8 +323,8 @@
   <p>Per ogni livello di rischio, quale combinazione dei tuoi titoli avrebbe reso di più. È una fotografia del passato, non una previsione né un consiglio.</p>
   <form class="controls" id="fr-form">
     <label>Combina<select id="fr-by" data-keep><option value="region">per regione</option><option value="asset">per singolo titolo</option></select></label>
-    <label>Peso minimo di ognuno %<input type="number" id="fr-min" data-keep value="0" min="0" max="100" step="any" required></label>
-    <label>Peso massimo di ognuno %<input type="number" id="fr-max" data-keep value="100" min="0" max="100" step="any" required></label>
+    <label>Peso minimo di ognuno %<input type="number" id="fr-min" data-keep value="0" min="0" max="100" step="any" required inputmode="decimal"></label>
+    <label>Peso massimo di ognuno %<input type="number" id="fr-max" data-keep value="100" min="0" max="100" step="any" required inputmode="decimal"></label>
     <label>Storico dal<input type="date" id="fr-start" data-keep></label>
     <label>Simulazioni<select id="fr-n" data-keep><option value="100">100 (veloce)</option><option value="300" selected>300</option><option value="1000">1.000 (lento)</option></select></label>
     <label class="tick"><input type="checkbox" id="fr-bonds" data-keep> Includi le obbligazioni</label>
@@ -363,7 +365,7 @@
   <div class="card" style="margin-bottom:16px">
     <label class="drop" id="imp-drop">
       <input type="file" id="imp-files" multiple accept=".xls,.xlsx,.csv,.tsv,.txt,.pdf">
-      <b>Trascina qui i file o clicca per sceglierli</b>
+      <b>Scegli i file, o trascinali qui</b>
       <span id="imp-names">Excel, CSV o PDF: ordini eseguiti ("Monitor") e "Portafoglio di sintesi". Puoi caricarne più di uno. Se le colonne hanno altri nomi, le abbini tu.</span>
     </label>
     <div class="controls" style="margin:12px 0 0">
@@ -386,7 +388,7 @@
     <label class="btn" style="display:inline-flex;align-items:center;color:var(--ink);font-size:15px">Ripristina backup<input type="file" id="restore" accept=".json" style="display:none"></label>
   </div>
   <div id="a-report"></div>
-  <div class="card" style="margin-bottom:16px"><div class="scroll"><table id="a-table"></table></div></div>
+  <div class="card" style="margin-bottom:16px"><div class="scroll"><table id="a-table" class="rows"></table></div></div>
 
   <h2>Movimenti</h2>
   <div class="card" style="margin-bottom:16px">
@@ -395,16 +397,16 @@
       <label>Titolo<select id="tx-asset" required></select></label>
       <label>Data<input type="date" id="tx-date" required></label>
       <label>Tipo<select id="tx-kind"><option value="BUY">Acquisto</option><option value="SELL">Vendita</option><option value="DIV">Dividendo / cedola</option></select></label>
-      <label>Quantità<input type="number" id="tx-qty" step="any"></label>
-      <label id="tx-price-l">Prezzo €<input type="number" id="tx-price" step="any" required></label>
-      <label>Commissioni €<input type="number" id="tx-fees" step="any" value="0"></label>
+      <label>Quantità<input type="number" id="tx-qty" step="any" inputmode="decimal"></label>
+      <label id="tx-price-l">Prezzo €<input type="number" id="tx-price" step="any" required inputmode="decimal"></label>
+      <label>Commissioni €<input type="number" id="tx-fees" step="any" value="0" inputmode="decimal"></label>
       <label>Nota<input id="tx-note"></label>
       <button class="primary" id="tx-save">Aggiungi</button>
       <button type="button" id="tx-cancel" style="display:none">Annulla modifica</button>
     </form>
     <p class="note">Per le obbligazioni il prezzo è in % del nominale (es. 98,50) e la quantità è il nominale (es. 10000). Per dividendi e cedole scrivi nel campo "Importo" il totale incassato in €. Se hai comprato in un'altra valuta, scrivi il prezzo in euro al cambio di quel giorno.</p>
   </div>
-  <div class="card" style="margin-bottom:16px"><div class="scroll"><table id="tx-table"></table></div></div>
+  <div class="card" style="margin-bottom:16px"><div class="scroll"><table id="tx-table" class="rows"></table></div></div>
 
 </section>
 <p class="foot"><button class="ghost" data-gloss aria-haspopup="dialog">Glossario dei termini</button></p>
@@ -427,16 +429,16 @@
       <label>Proxy storico extra (virgola, facoltativo)<input id="af-proxy" placeholder="automatico se vuoto"></label>
       <label>Fonte prezzo<select id="af-source"><option value="yahoo">Automatica (Yahoo / Borsa Italiana)</option><option value="manual">Manuale</option><option value="fixed">Fisso (obbligazione tenuta a scadenza)</option></select></label>
       <label>Moltiplicatore prezzo<select id="af-mult"><option value="1">1 (azioni / ETF)</option><option value="0.01">0,01 (obbligazioni in %)</option></select></label>
-      <label>Prezzo manuale o fisso (€, obbligazioni in %)<input type="number" id="af-mprice" step="any"></label>
-      <label>Rateo maturato €<input type="number" id="af-accrued" step="any"></label>
+      <label>Prezzo manuale o fisso (€, obbligazioni in %)<input type="number" id="af-mprice" step="any" inputmode="decimal"></label>
+      <label>Rateo maturato €<input type="number" id="af-accrued" step="any" inputmode="decimal"></label>
       <label>Classe<select id="af-class"><option>Azionario</option><option>Obbligazionario</option><option>Monetario</option><option>Materie prime</option><option>Immobiliare</option><option>Liquidità</option><option>Altro</option></select></label>
       <label>Area<select id="af-area"><option>Sviluppati</option><option>Emergenti</option><option>Obbligazioni</option><option>Globale</option><option>Altro</option></select></label>
       <label>Regione<input id="af-region" placeholder="Europa"></label>
       <label>Strumento<input id="af-instr" placeholder="ETF"></label>
       <label>Valuta della quotazione<input id="af-cur" value="EUR"></label>
       <label>Replica (ETF)<select id="af-repl"><option value="">automatica</option><option value="physical">fisica</option><option value="synthetic">sintetica</option></select></label>
-      <label>Costo annuo TER %<input type="number" id="af-ter" min="0" max="10" step="any" placeholder="es. 0,20"></label>
-      <label>Imposta % (vuoto = automatica)<input type="number" id="af-tax" min="0" max="100" step="any" placeholder="26, titoli di Stato 12,5"></label>
+      <label>Costo annuo TER %<input type="number" id="af-ter" min="0" max="10" step="any" placeholder="es. 0,20" inputmode="decimal"></label>
+      <label>Imposta % (vuoto = automatica)<input type="number" id="af-tax" min="0" max="100" step="any" placeholder="26, titoli di Stato 12,5" inputmode="decimal"></label>
       <label>Cedola annua %<input id="af-coupon" placeholder="2 fino al 15/06/2029; 3"></label>
       <label>Cedole all'anno<select id="af-freq"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></label>
       <label>Note<input id="af-notes"></label>

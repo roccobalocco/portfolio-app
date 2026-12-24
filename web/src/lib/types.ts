@@ -61,7 +61,7 @@ export interface BacktestResult {
 }
 export interface Proxy { asset: string; proxy: string; from: string; to: string; similarity: N }
 /** Substitutes used (the least similar first) and refused, and the instrument whose prices start last. */
-export interface History { proxies: Proxy[]; refused: Pick<Proxy, 'asset' | 'proxy' | 'similarity'>[]; limit: {date: string; label: string} }
+export interface History { proxies: Proxy[]; refused: Pick<Proxy, 'asset' | 'proxy' | 'similarity'>[]; limit: {date: string; label: string}; own_only: boolean }
 /** The lines share `dates`; every rolling line starts at the beginning of `rolling_dates`. */
 export interface Backtest extends History { error?: undefined; dates: string[]; rolling_dates: string[]; start: string; end: string; results: BacktestResult[]; warnings: string[]; repairs: Record<string, number> }
 /** What the analysis page keeps: the answer plus the amounts it was asked with. */
@@ -74,7 +74,7 @@ export interface FrontierPortfolio extends FrontierPoint { name: string; weights
 type Weighted = FrontierPoint & {weights: Record<string, number>; range?: Record<string, [number, number]>};
 export interface FrontierResult {
   frontier: Weighted[]; resampled: Weighted[]; band: {vol: number; lo: number; hi: number}[]; portfolios: FrontierPortfolio[]; assets: (FrontierPoint & {label: string})[];
-  references: Record<'min_variance' | 'max_sharpe' | 'equal_weight', Weighted | null>; history: {from: string; to: string; months: number}; method: {rf: number}; proxies: Proxy[]; refused: History['refused']; limit: string; warnings: string[];
+  references: Record<'min_variance' | 'max_sharpe' | 'equal_weight', Weighted | null>; history: {from: string; to: string; months: number}; method: {rf: number}; proxies: Proxy[]; refused: History['refused']; own_only: boolean; limit: string; warnings: string[];
 }
 type P = '5' | '10' | '25' | '50' | '75' | '90' | '95';
 export interface MonteCarlo extends History {

@@ -380,3 +380,28 @@ ul.subs { margin: 8px 0; padding: 0; list-style: none; font-size: 13px } .subs l
 #guest-bar { background: var(--panel) } #guest-bar > span:last-child { display: flex; flex: none }
 #dlg-guest > button { min-height: 44px } #dlg-guest .note + button { margin-top: 10px } #gu-close { min-height: 44px }
 @media (max-width: 760px) { #guest-bar { flex-wrap: wrap; padding: 6px 12px 2px } }
+
+/* ---- phone and touch: thumbs, not mouse pointers */
+@media (pointer: coarse) {
+  button, .btn, input:not([type=checkbox], [type=radio]), select, .tick, button.ghost { min-height: 44px } button.ghost { min-width: 44px } .th { min-height: 40px }
+  input[type=checkbox] { width: 22px; height: 22px } summary { padding-top: 12px !important; padding-bottom: 12px !important }
+  .checks { gap: 6px } .checks label { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px } .checks label:has(:checked) { border-color: var(--muted); background: var(--panel) }
+  :is(dt, th, label) .term { position: relative } :is(dt, th, label) .term::after { content: ""; position: absolute; inset: -12px -6px }
+}
+@media (max-width: 760px) {
+  #nav { grid-template-columns: repeat(5, minmax(0, 1fr)) } textarea { font-size: 16px } table small { font-size: 12px }
+  .checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) } .checks label { line-height: 1.25 } .checks label > :not(:last-child), .checks input { flex: none }
+  .controls > label:has([data-past]) { flex-basis: 100% !important }
+  /* long dialogs: two columns, and Save always at hand */
+  dialog .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end } dialog .fields > label:has(#af-name, #af-proxy, #af-source, #af-notes) { grid-column: 1 / -1 } #af-cands:empty { display: none }
+  dialog form > .actions { position: sticky; bottom: 0; z-index: 2; margin: 0 -20px -20px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line) }
+}
+@media (max-width: 640px) {
+  #x-map { height: 190px } #st-table :is(th, td) { padding: 7px 4px }
+  /* holdings and movements read as a bank statement: name and date above, what happened and the buttons below */
+  .rows, .rows tbody { display: block } .rows thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .rows tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; padding: 10px 0 2px; border-bottom: 1px solid var(--line) } .rows td { padding: 0; border: 0; order: 3 } .rows td.hide-sm { display: none }
+  .rows td.name { order: 1; flex: 1 1 calc(100% - 100px); min-width: 0; max-width: none; font-size: 14px } .rows td:last-child { margin-left: auto }
+  .rows td.num:not(:empty) + td.num::before { content: "a " }
+  #tx-table td:first-child { order: 2; color: var(--muted) } #a-table td:last-child { order: 2 } #a-table td.small { order: 4; flex: 1 0 100%; padding-bottom: 8px } #a-table td.small br { display: none } #a-table td.small .muted::before { content: "\a0· " }
+}
