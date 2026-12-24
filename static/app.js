@@ -37,6 +37,7 @@ async function call(path, opt = {}) {
   const r = await fetch(path, {...opt, headers, body});
   readQuota(r.headers);
   if (!r.ok) {
+    if (r.headers.has('X-Demo') && await Onboarding.unlock(path, opt.method)) return call(path, opt); // the sample was in the way
     let m = r.statusText; try { m = (await r.json()).detail || m } catch {}
     if (r.status === 401 && onExpired) onExpired(m);
     if (r.status === 429 && !isControl(path) && path !== '/api/tickets') callsStop = Date.now() + Math.min(+r.headers.get('Retry-After') || 60, 60) * 1000;
@@ -156,7 +157,7 @@ let PF = null, sortKey = 'value', sortDir = -1;
 async function loadPortfolio(force = false) {
   try {
     PF = force ? await api('/api/refresh', {method: 'POST'}) : await api('/api/portfolio');
-    renderDashboard();
+    renderDashboard(); Onboarding.update(PF);
     $('updated').textContent = 'Aggiornato ' + new Date().toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'});
   } catch (e) { $('updated').textContent = 'Errore: ' + e.message; return e }
 }
@@ -783,6 +784,10 @@ async function afterChange() {
   loaded.andamento = loaded.analisi = loaded.esposizione = false; COMPONENTS = []; LAB = null; try { localStorage.removeItem(LAB_KEY) } catch {}
   loaded.simulazioni = false;
 }
+async function reloadAll() { // the whole content changed: sample portfolio loaded or removed
+  STRATS = (await api('/api/settings')).strategies; useStrategy(0);
+  await afterChange(); initBenchChecks(); route();
+}
 let editingAsset = null;
 async function openAsset(a) {
   editingAsset = a || null;
@@ -855,6 +860,7 @@ async function boot() {
   $('imp-opening').value = cfg.opening_date || ''; STRATS = cfg.strategies || []; useStrategy(0);
   const TITLES = {dashboard: 'Riepilogo', esposizione: 'Esposizione', andamento: 'Andamento', analisi: 'Analisi', simulazioni: 'Simulazioni', movimenti: 'Movimenti', admin: 'Admin'};
   addPages(cfg.pages || [], TITLES);
+  Onboarding.init({api, toast, refresh: reloadAll}, cfg);
   UI.foldNotes(document); UI.initCards(); UI.initCaps(); Glossary.mark(document.body);
   UI.list('cols-pos', 'dashboard', 'Colonne delle posizioni', Object.entries(POS_COLS).map(([k, c]) => [k, c[0], narrow() ? ['name', 'value', 'pnl_pct'].includes(k) : !['tax', 'net', 'ter', 'ter_cost', 'region', 'isin'].includes(k)]), () => PF && renderPosTable(),
     {locked: ['name'], presets: {Essenziale: ['name', 'value', 'pnl_pct'], Completo: ['name', 'value', 'pnl_pct', 'pnl', 'day_change_pct', 'weight', 'qty', 'avg_price', 'last', 'cost', 'accrued'], 'Tasse e costi': ['name', 'value', 'pnl', 'tax', 'net', 'ter', 'ter_cost']}});
@@ -1043,6 +1049,7 @@ async function boot() {
     try { await api('/api/restore', {method: 'POST', body: await f.text()}); toast('Backup ripristinato'); setTimeout(() => location.reload(), 900) } catch (err) { toast('Errore: ' + err.message) }
     e.target.value = '';
   };
+  Onboarding.welcome();
 }
 
 // ====================================================================== login (only when the server runs in cloud mode)
