@@ -19,3 +19,8 @@ services:
         sync: false
       - key: DATA_KEY
         sync: false
+      # titolare del trattamento, mostrato nell'informativa: se manca uno dei due l'uso senza account è spento
+      - key: PRIVACY_NAME
+        sync: false
+      - key: PRIVACY_EMAIL
+        sync: false
