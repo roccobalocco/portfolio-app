@@ -42,14 +42,14 @@ a { color: var(--s1) }
 
 header { position: sticky; top: 0; z-index: 10; background: var(--bg); border-bottom: 1px solid var(--line) }
 .bar { max-width: 1320px; margin: 0 auto; padding: 10px 16px; display: flex; gap: 16px; align-items: center }
-.brand { font-weight: 800; font-size: 18px; margin-right: 8px }
+.brand { flex: none; font-weight: 800; font-size: 18px; margin-right: 8px }
 #nav { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none }
-#nav a, #nav .more { text-decoration: none; color: var(--muted); padding: 8px 12px; border-radius: 8px; font-weight: 600; white-space: nowrap }
+#nav a, #nav .more { flex: none; text-decoration: none; color: var(--muted); padding: 8px 12px; border-radius: 8px; font-weight: 600; white-space: nowrap }
 #nav a.on, #nav .more.on { color: var(--ink); background: var(--panel) }
 #nav svg, #nav .more { display: none }
 #nav svg path, .icon svg path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
 a:focus-visible, summary:focus-visible { outline: 2px solid var(--s1); outline-offset: -2px }
-.status { margin-left: auto; display: flex; gap: 4px; align-items: center; font-size: 13px; color: var(--muted); white-space: nowrap }
+.status { flex: none; margin-left: auto; display: flex; gap: 4px; align-items: center; font-size: 13px; color: var(--muted); white-space: nowrap }
 .icon { width: 40px; min-height: 40px; padding: 9px !important } .icon svg { width: 20px; height: 20px; display: block; margin: auto }
 .icon[aria-pressed=true] { background: var(--ink); color: var(--bg) }
 
@@ -210,3 +210,65 @@ button:disabled { opacity: .4; cursor: default }
 
 .th { border: 0; background: none; padding: 4px 0; min-height: 28px; font-size: 12px; color: inherit; white-space: nowrap }
 .th:hover { color: var(--ink) }
+
+.due { list-style: none; padding: 0; margin: 0 0 12px }
+.due li { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.due li > div { flex: 1 1 100% } .due small { display: block; color: var(--muted) }
+.due label { flex: 1 1 110px } .due input { width: 100% } .due span { display: flex; gap: 6px }
+
+tr.mark td, .pin tr.mark td:first-child { background: color-mix(in srgb, var(--slab) 30%, var(--panel)); font-weight: 600 }
+.nowrap { white-space: nowrap }
+
+.tag.exp { display: inline-block; background: none; border: 1px dashed var(--muted); color: var(--muted); font-weight: 600; line-height: 1.4; letter-spacing: 0; white-space: nowrap; vertical-align: middle }
+button.on .tag.exp { color: inherit; border-color: currentColor }
+/* title row of the cards that close or carry a tag */
+.top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px }
+.top > div { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px }
+.top h3 { margin: 0 } .top button { flex: none }
+.shut > .top { margin: 0 } .shut > :not(.top) { display: none !important }
+#x-pairs td.small { overflow-wrap: anywhere }
+.fold > summary { padding: 10px 0; font-weight: 600; width: fit-content } .fold > p { margin: 0 0 8px }
+/* long lists: first rows only on small screens (rows are marked in ui.js) */
+.capb { display: none; margin-top: 10px }
+@media (max-width: 899px) {
+  .cap + .capb { display: block }
+  .cap:not(.all) > table > tbody > tr:nth-child(n+9), :is(.hbars, .adm).cap:not(.all) > .r:nth-child(n+9), .cap:not(.all) ~ #x-more { display: none }
+}
+
+/* daily limit, admin page, requests to the admin */
+#quota:not(:empty) { display: flex; align-items: center; justify-content: center; gap: 8px 16px; padding: 8px 16px; font-size: 14px; background: var(--slab); color: var(--slab-ink) }
+#quota a { color: inherit } #quota button { flex: none }
+.locked #nav, .locked .status > :not(#logout), .locked .view:not(#v-admin) { display: none }
+.badge { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 10px; background: var(--neg); color: var(--bg); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center }
+#nav .more { position: relative } #nav .more .badge { position: absolute; top: 0; left: calc(50% + 4px); margin: 0 }
+#v-admin .card { margin-bottom: 16px } #ad-email { width: min(320px, 100%) }
+#ad-manual-card.todo { border: 2px solid var(--neg) }
+.tag.alert { background: var(--neg); color: var(--bg); font-weight: 700 }
+.adm { list-style: none; margin: 0; padding: 0 }
+.adm > li, div.adm { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; padding: 10px 0 } .adm > li + li { border-top: 1px solid var(--line) }
+.adm > li > div, div.adm > div { flex: 1 1 280px; overflow-wrap: anywhere } .adm small { display: block; color: var(--muted) }
+.adm form, .adm li > span:not(:empty) { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding: 0 } .adm > li.full { box-shadow: inset 4px 0 var(--neg); padding-left: 12px }
+.report p { margin: 6px 0 }
+@media (max-width: 760px) { .adm form label { flex: 1 1 110px } .adm form input { width: 100% } }
+.twin { display: block }
+
+/* efficient frontier */
+#fr-list { list-style: none; margin: 0; padding: 0; font-size: 14px } #fr-list li { display: flex; gap: 10px; padding: 8px 0 } #fr-list li + li { border-top: 1px solid var(--line) } #fr-list li > span { flex: none; width: 16px; text-align: center }
+#fr-out .fr-range { flex: 1 1 300px } #fr-msg { margin-bottom: 12px } input[type=range] { width: 100%; padding: 0; border: 0; background: none; accent-color: var(--ink) }
+#fr-notes ul { margin: 6px 0; padding-left: 18px } #fr-weights th.num { white-space: normal; min-width: 84px }
+@media (max-width: 760px) { #fr-plot { height: 460px } }
+
+/* help after the charts (help.js) */
+.help > summary { padding: 10px 0; font-weight: 600; width: fit-content } .help > p { margin: 0 0 8px; max-width: 75ch }
+.slab .help { color: inherit } .slab .help > summary:focus-visible { outline-color: var(--slab-ink) }
+#x-map[hidden] + .help, .card:has(> #x-ops:not([hidden])) > .help { display: none }
+.facts + .help { margin: -8px 4px 16px }
+
+/* technical terms (glossary.js) */
+.term { color: inherit; cursor: help; text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: 3px }
+.term:hover { text-decoration-style: solid } .term:focus-visible { outline-offset: 2px; border-radius: 2px }
+.q { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-left: 2px; border-radius: 50%; font-size: 12px; font-weight: 700; color: var(--muted); text-decoration: none } .q:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent) }
+.head > h3 { margin-right: auto } .head > .q { margin-left: -8px }
+.foot { margin: 32px 0 0; text-align: center }
+#gl-text p { margin: 8px 0 } #gl-list p { margin: 6px 0; max-width: 75ch } #gl-find { width: 100% } #dlg-gloss { height: 88dvh }
+@media (min-width: 761px) { .tip { position: fixed; margin: 0; width: 380px; padding: 16px; border: 1px solid var(--line) } .tip::backdrop { background: none } }

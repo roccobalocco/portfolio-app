@@ -10,12 +10,23 @@ const num = (x, d = 2) => x == null ? '–' : nf(d).format(x);
 const pct = (x, d = 2, sign = true) => x == null ? '–' : (sign && x > 0 ? '+' : '') + nf(d).format(x * 100) + '%';
 const sgn = x => x == null ? '' : x > 0 ? 'pos' : x < 0 ? 'neg' : '';
 const eurS = (x, d = UI.p.dec) => x == null ? '–' : (x > 0 ? '+' : '') + eur(x, d);
-const facts = (id, list) => { $(id).innerHTML = list.map(([l, v, c, s]) => `<div><dt>${esc(l)}</dt><dd class="${c || ''}">${esc(v)}${s ? `<small>${esc(s)}</small>` : ''}</dd></div>`).join('') };
+const facts = (id, list) => { $(id).innerHTML = list.map(([l, v, c, s]) => `<div><dt>${esc(l)}</dt><dd class="${c || ''}">${esc(v)}${s ? `<small>${esc(s)}</small>` : ''}</dd></div>`).join(''); Glossary.mark($(id)) };
 const localISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const fmtDate = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '–';
 
-let getToken = null; // set by the Firebase login; null in local mode
+let getToken = null, onExpired = null; // set by the Firebase login; null in local mode
+// free hosting plans have a daily quota: a stuck page or a held key must not use it up
+const callsMax = () => getToken ? 50 : 90;
+let calls = [], callsStop = 0;
+function limitCalls() {
+  const now = Date.now(); calls = calls.filter(t => now - t < 60000);
+  const s = Math.ceil((now < callsStop ? callsStop - now : calls.length >= callsMax() ? calls[0] + 60000 - now : 0) / 1000);
+  if (s > 0) throw Object.assign(new Error(`troppe richieste, riprova tra ${s === 1 ? '1 secondo' : s + ' secondi'}`), {status: 429});
+  calls.push(now);
+}
+const isControl = path => path === '/api/me' || path.startsWith('/api/admin/'); // the server counts these apart: they must work when the rest is used up
 async function call(path, opt = {}) {
+  if (!isControl(path)) limitCalls();
   const headers = {};
   let body = opt.body;
   if (body && !(body instanceof FormData)) {
@@ -24,9 +35,12 @@ async function call(path, opt = {}) {
   }
   if (getToken) headers.Authorization = 'Bearer ' + await getToken();
   const r = await fetch(path, {...opt, headers, body});
+  readQuota(r.headers);
   if (!r.ok) {
     let m = r.statusText; try { m = (await r.json()).detail || m } catch {}
-    throw new Error(Array.isArray(m) ? 'controlla i campi inseriti' : m);
+    if (r.status === 401 && onExpired) onExpired(m);
+    if (r.status === 429 && !isControl(path) && path !== '/api/tickets') callsStop = Date.now() + Math.min(+r.headers.get('Retry-After') || 60, 60) * 1000;
+    throw Object.assign(new Error(Array.isArray(m) ? 'controlla i campi inseriti' : m), {status: r.status});
   }
   return r;
 }
@@ -39,11 +53,40 @@ async function download(path, name) {
 function toast(msg) { const t = $('toast'); (document.querySelector('dialog[open]') || document.body).append(t); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600) }
 function busy(el, on) { el && el.classList.toggle('loading', on) }
 
+// ---- account and daily limit (online only)
+let ME = {email: null, role: 'user', quota: null};
+const atLimit = () => !!ME.quota && ME.quota.used >= ME.quota.limit;
+function readQuota(h) { // every answer carries the updated count
+  if (!h.has('X-Quota-Used') || !h.has('X-Quota-Limit')) return;
+  ME.quota = {used: +h.get('X-Quota-Used'), limit: +h.get('X-Quota-Limit')}; drawQuota();
+}
+function drawQuota() {
+  const el = $('quota'), {used, limit} = ME.quota, old = el.dataset.state || '';
+  let warned; try { warned = sessionStorage.getItem('quota-80') } catch {}
+  const state = atLimit() ? 'over' : used >= limit * 0.8 && (old === 'near' || !warned) ? 'near' : '';
+  if (state === old) return;
+  el.dataset.state = state;
+  el.innerHTML = state === 'over' ? `<span><b>Hai finito le richieste di oggi (${num(limit, 0)}).</b> ${ME.role === 'admin' ? 'Puoi azzerare il tuo conteggio dalla pagina <a href="#admin">Admin</a>.' : 'Chiedi all\'amministratore di sbloccarti: fino ad allora i dati non si aggiornano.'}</span><button>Riprova</button>`
+    : state ? `<span>Hai usato ${num(used, 0)} richieste su ${num(limit, 0)} oggi.</span><button>Ho capito</button>` : '';
+  const b = el.querySelector('button');
+  if (state === 'over') b.onclick = async () => {
+    b.disabled = true;
+    try { await api('/api/me'); if (atLimit()) toast('Il limite è ancora raggiunto') } catch (e) { toast('Errore: ' + e.message) } finally { b.disabled = false }
+  };
+  if (state === 'near') { try { sessionStorage.setItem('quota-80', 1) } catch {} b.onclick = () => { el.dataset.state = el.innerHTML = '' } }
+  if (old === 'over') { // unlocked: go on from where it stopped
+    callsStop = 0;
+    if (!started) return location.reload();
+    Object.keys(loaded).forEach(k => loaded[k] = false); loadPortfolio().then(route);
+  }
+}
+
 // resolved theme colours (CSS light-dark() → rgb) for Plotly
 function cssColor(v) {
   const p = document.createElement('span'); p.style.color = `var(${v})`; p.style.display = 'none';
   document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c;
 }
+const soft = c => { const p = document.createElement('canvas').getContext('2d'); p.fillStyle = c; p.fillRect(0, 0, 1, 1); return `rgba(${[...p.getImageData(0, 0, 1, 1).data].slice(0, 3)},.15)` }; // any CSS colour, transparent
 let C = {};
 function readColors() {
   C = {ink: cssColor('--ink'), muted: cssColor('--muted'), line: cssColor('--line'), panel: cssColor('--panel'),
@@ -78,11 +121,20 @@ const PCFG = {displaylogo: false, responsive: true, modeBarButtonsToRemove: ['la
 // on touch screens a drag must scroll the page, not zoom the chart: values appear with a tap
 const TOUCH = matchMedia('(pointer: coarse)').matches, narrow = () => innerWidth < 640;
 const MONEY = {'p-value': 'yaxis', 'mc-fan': 'yaxis', 'mc-hist': 'xaxis'}; // charts with the user's own amounts
-function plot(id, data, layout) {
+// 1.3 MB: downloaded with the first chart, never on the pages without one
+let plotly;
+const charts = () => plotly ??= new Promise((ok, no) => {
+  const s = document.createElement('script');
+  s.src = 'https://cdn.plot.ly/plotly-2.35.2.min.js'; s.integrity = 'sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7'; s.crossOrigin = 'anonymous';
+  s.onload = ok; s.onerror = () => { plotly = null; no() }; document.head.append(s);
+});
+async function plot(id, data, layout) {
   const l = baseLayout(layout), ax = MONEY[id];
   if (TOUCH) { l.dragmode = false; ['xaxis', 'yaxis'].forEach(a => l[a] = {...l[a], fixedrange: true}) }
   if (narrow()) { l.margin = {...l.margin, l: Math.min(l.margin.l, 110), r: 4}; l.legend = {...l.legend, y: -0.3}; l.xaxis = {nticks: 8, ...l.xaxis} }
   if (UI.p.hide && ax) { l[ax] = {...l[ax], showticklabels: false}; data = data.map(d => ({...d, hovertemplate: d.hovertemplate && MASK})) }
+  try { await charts() } catch { $(id).innerHTML = '<p class="err">Grafico non scaricato: controlla la connessione e riapri la pagina.</p>'; return }
+  if (!$(id)._fullLayout) $(id).textContent = '';
   Plotly.react($(id), data, l, {...PCFG, displayModeBar: TOUCH ? false : 'hover'});
 }
 
@@ -94,9 +146,10 @@ function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : UI.p.start;
   VIEWS.forEach(x => $('v-' + x).classList.toggle('on', x === v));
   document.querySelectorAll('#nav a').forEach(a => { const on = a.hash === '#' + v; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current') });
-  $('more').classList.toggle('on', ['simulazioni', 'movimenti'].includes(v)); $('dlg-more').close(); view = v;
-  if (!loaded[v]) { loaded[v] = true; ({dashboard: loadIncome, esposizione: loadExposure, andamento: loadPerf, analisi: loadBacktest, simulazioni: initSim, movimenti: loadMov}[v] || (() => {}))() }
-  setTimeout(() => document.querySelectorAll('#v-' + v + ' .js-plotly-plot').forEach(p => Plotly.Plots.resize(p)), 30);
+  const tab = document.querySelector('#nav a.on'); if (tab) $('nav').scrollLeft = tab.offsetLeft - $('nav').offsetLeft - 40; // the bar scrolls on tablets
+  $('more').classList.toggle('on', !!document.querySelector('#nav a.extra.on')); $('dlg-more').close(); view = v;
+  if (!loaded[v]) { loaded[v] = true; Promise.resolve(({dashboard: loadIncome, esposizione: loadExposure, andamento: loadPerf, analisi: loadBacktest, simulazioni: initSim, movimenti: loadMov}[v] || (() => drawPage(v)))()).catch(e => { loaded[v] = false; toast('Errore: ' + e.message) }) }
+  setTimeout(() => UI.fit($('v-' + v)), 30);
 }
 
 // ====================================================================== dashboard
@@ -106,7 +159,7 @@ async function loadPortfolio(force = false) {
     PF = force ? await api('/api/refresh', {method: 'POST'}) : await api('/api/portfolio');
     renderDashboard();
     $('updated').textContent = 'Aggiornato ' + new Date().toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'});
-  } catch (e) { $('updated').textContent = 'Errore: ' + e.message }
+  } catch (e) { $('updated').textContent = 'Errore: ' + e.message; return e }
 }
 function renderDashboard() {
   const t = PF.totals;
@@ -119,7 +172,7 @@ function renderDashboard() {
     ter: ['Costo annuo degli ETF', eur(t.ter_cost), '', t.ter_missing ? `TER da inserire in ${t.ter_missing} titoli` : 'già dentro i prezzi'],
     stamp: ['Bollo annuo stimato', eur(t.stamp), '', '0,2% del valore'],
     accrued: ['Rateo maturato', eur(t.accrued), '', 'escluso dal valore'], gross: ['Valore con rateo', eur(t.value + t.accrued)],
-    realized: ['Plusvalenze realizzate', eurS(t.realized), sgn(t.realized)], income: ['Dividendi e cedole incassati', eur(t.income)],
+    realized: ['Plusvalenze realizzate', eurS(t.realized), sgn(t.realized)], income: ['Dividendi e cedole incassati', eur(t.income), '', DUE.items.length ? `${DUE.items.length} da confermare` : ''],
     n: ['Posizioni aperte', t.n_positions]};
   facts('kpis', UI.keys('kpis').map(x => k[x]));
   renderRibbon();
@@ -155,14 +208,37 @@ function renderRibbon() {
   $('ribbon').querySelectorAll('button').forEach(b => { b.onclick = () => { ribSel = b.dataset.r; renderRibbon() }; if (b.dataset.r === focus) b.focus() });
 }
 // ---- expected income
+let DUE = {items: [], skipped: 0};
+async function loadDue() { // payments that should have arrived: recorded only after the user's confirmation
+  try { DUE = await api('/api/income/due') } catch (e) { $('inc-due').innerHTML = `<p class="err">${esc(e.message)}</p>`; return }
+  const n = DUE.items.length; if (PF) renderDashboard();
+  const again = DUE.skipped ? `<button type="button" class="ghost" id="due-again">Riproponi gli scartati (${DUE.skipped})</button>` : '';
+  $('inc-due').innerHTML = !n ? again : UI.p.hide ? `<h4>Da confermare: ${n}</h4><p class="note">Mostra gli importi per confermarli.</p>` : `<h4>Da confermare: ${n}</h4>
+    <p class="note">Importi netti stimati: correggili con l'estratto conto. Si registra solo l'incasso, nessun acquisto. Per i dividendi la data è quella di stacco, l'accredito arriva dopo.</p>
+    <ul class="due">${DUE.items.map((x, i) => `<li><div><b>${esc(x.name)}</b><small>${esc(x.kind)}, lordo ${eur(x.gross, 2)}</small></div>
+      <label>Data<input type="date" value="${x.date}" max="${localISO(new Date())}" data-dd="${i}"></label><label>Netto €<input type="number" step="0.01" min="0.01" value="${x.net}" data-dn="${i}"></label>
+      <span><button type="button" data-dok="${i}" aria-label="Conferma ${esc(x.name)}, ${fmtDate(x.date)}">Conferma</button><button type="button" class="ghost" data-dno="${i}" aria-label="Scarta ${esc(x.name)}, ${fmtDate(x.date)}">Scarta</button></span></li>`).join('')}</ul>
+    ${n > 1 ? `<button type="button" class="primary" id="due-all">Conferma tutti (${n})</button>` : ''} ${again}`; Glossary.mark($('inc-due'));
+  const box = $('inc-due'), val = i => ({asset_id: DUE.items[i].asset_id, key: DUE.items[i].key, date: box.querySelector(`[data-dd="${i}"]`).value, net: +box.querySelector(`[data-dn="${i}"]`).value});
+  const send = async (path, body, msg, method = 'POST') => {
+    if ([].concat(body || []).some(x => 'net' in x && (!x.date || !(x.net > 0)))) return toast('Controlla data e importo: devono essere compilati');
+    busy(box, true);
+    try { await api('/api/income/' + path, {method, body}); toast(msg); if (path === 'confirm') await afterChange(); await loadDue() } catch (e) { toast('Errore: ' + e.message) } finally { busy(box, false) }
+  };
+  box.querySelectorAll('[data-dok]').forEach(b => b.onclick = () => send('confirm', [val(b.dataset.dok)], 'Incasso registrato'));
+  box.querySelectorAll('[data-dno]').forEach(b => b.onclick = () => confirmBtn(b, () => { const x = DUE.items[b.dataset.dno]; send('skip', {asset_id: x.asset_id, key: x.key}, 'Incasso scartato') }));
+  if ($('due-all')) $('due-all').onclick = e => confirmBtn(e.target, () => send('confirm', DUE.items.map((x, i) => val(i)), 'Incassi registrati'));
+  if ($('due-again')) $('due-again').onclick = () => send('skip', undefined, 'Incassi riproposti', 'DELETE');
+}
 async function loadIncome() {
+  loadDue();
   try {
     const r = await api('/api/income?months=' + $('inc-months').value);
     $('inc-out').innerHTML = (r.events.length ? `<p>Netto previsto <b>${eur(r.net)}</b> <span class="muted">(lordo ${eur(r.gross)}, rimborsi esclusi)</span></p>
       <div class="scroll" style="max-height:360px"><table><thead><tr><th>Data</th><th>Titolo</th><th class="num">Lordo €</th><th class="num">Netto €</th></tr></thead><tbody>${r.events.map(e =>
         `<tr><td>${fmtDate(e.date)}</td><td class="name"><b>${esc(e.name)}</b><small>${esc(e.kind)}</small></td><td class="num">${amt(e.gross, 2)}</td><td class="num"><b>${amt(e.net, 2)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nessun incasso previsto nel periodo.</p>') +
       (r.missing.length ? `<div class="warn">Manca la cedola di ${r.missing.map(m => esc(m.name)).join(', ')}: scrivila in Movimenti, "Modifica" sul titolo.</div>` : '') +
-      '<p class="note">Le cedole dei BTP vengono dalle condizioni del titolo. I dividendi degli ETF sono una stima: ripetono quelli degli ultimi 12 mesi.</p>';
+      '<p class="note">Le cedole dei BTP vengono dalle condizioni del titolo. I dividendi degli ETF sono una stima: ripetono quelli degli ultimi 12 mesi.</p>'; Glossary.mark($('inc-out'));
   } catch (e) { $('inc-out').innerHTML = `<p class="err">${esc(e.message)}</p>` }
 }
 // ---- new money without selling
@@ -196,7 +272,7 @@ function renderStrategy() {
   $('st-table').innerHTML = `<thead><tr><th>Regione</th><th class="num hide-sm">Valore €</th><th class="num">Attuale</th><th class="num">Desiderato %</th><th class="num hide-sm">Scarto</th><th class="num">Correzione</th></tr></thead><tbody>` + rows.map(([k, x]) => {
     const on = k in TARGETS && base > 0, cur = on ? x.v / base : null, d = on ? TARGETS[k] / 100 - cur : null, e = on ? d * base : null;
     return `<tr><td class="name"><b>${esc(k)}</b><small>${esc(x.items.map(p => (p.symbol || p.name).replace('BIT:', '')).join(' + '))}</small></td><td class="num hide-sm">${amt(x.v)}</td><td class="num">${pct(cur, narrow() ? 1 : 2, false)}</td>
-      <td class="num"><input type="number" min="0" max="100" step="any" data-target="${esc(k)}" aria-label="Peso desiderato ${esc(k)}" value="${TARGETS[k] ?? ''}" style="width:90px;text-align:right"></td>
+      <td class="num"><input type="number" min="0" max="100" step="any" data-target="${esc(k)}" aria-label="Peso desiderato ${esc(k)}" value="${esc(TARGETS[k] ?? '')}" style="width:90px;text-align:right"></td>
       <td class="num hide-sm">${d == null ? '–' : pct(d)}</td><td class="num">${on ? `<b class="${sgn(e)}">${eurS(e, 0)}</b><br><small class="muted">${x.items.filter(p => p.last).map(p => `${e > 0 ? '+' : ''}${UI.p.hide ? MASK : num(e / p.last, 1)} ${esc(p.symbol || p.name)}`).join('<br>o ')}</small>` : '<small class="muted">fuori strategia</small>'}</td></tr>`;
   }).join('') + '</tbody>';
   const inputs = [...$('st-table').querySelectorAll('[data-target]')];
@@ -235,7 +311,7 @@ function renderPosTable() {
   const td = (k, r, html) => `<td class="${left[k] ?? 'num'} ${POS_COLS[k][3] ? sgn(r[k]) : ''}">${html}</td>`;
   $('pos-table').innerHTML = `<thead><tr>${cols.map(k => `<th class="${k in left ? '' : 'num'}" aria-sort="${sortKey === k ? sortDir > 0 ? 'ascending' : 'descending' : 'none'}"><button class="th" data-k="${k}">${POS_COLS[k][0]}${sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`).join('')}</tr></thead>
     <tbody>${rows.map(r => `<tr>${cols.map(k => td(k, r, POS_COLS[k][1](r, max))).join('')}</tr>`).join('')}</tbody>
-    <tfoot><tr>${cols.map(k => td(k, PF.totals, POS_COLS[k][2]?.(PF.totals) ?? '')).join('')}</tr></tfoot>`;
+    <tfoot><tr>${cols.map(k => td(k, PF.totals, POS_COLS[k][2]?.(PF.totals) ?? '')).join('')}</tr></tfoot>`; Glossary.mark($('pos-table'));
   $('pos-table').querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
     const k = b.dataset.k; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = k in left ? 1 : -1 }
     UI.p.ctl.sort = [sortKey, sortDir]; UI.save(); renderPosTable(); $('pos-table').querySelector(`[data-k="${k}"]`).focus();
@@ -243,12 +319,13 @@ function renderPosTable() {
 }
 
 // ====================================================================== exposure (look-through)
-const DIMS = [['country', 'Paese'], ['region', 'Regione'], ['area', 'Area'], ['sector', 'Settore'], ['company', 'Società']];
+const DIMS = [['country', 'Paese'], ['region', 'Regione'], ['area', 'Area'], ['sector', 'Settore'], ['company', 'Società'], ['ops', 'Dove vendono']];
+const EXP_OPS = '<span class="tag exp" title="Stima: solo una parte delle società pubblica le vendite per paese">Sperimentale</span>';
 const METHOD = {real: 'Reale', upload: 'Reale (caricato)', index: 'Indice', estimate: 'Stima da indice', direct: 'Titolo diretto', missing: 'Non disponibile'};
 let EX = null, dim = 'country', exLimit = 200, exCos = {key: '', rows: []};
-async function loadExposure() {
+async function loadExposure(keepCompanies = false) {
   const v = $('v-esposizione'); if (!EX) busy(v, true);
-  try { EX = await api('/api/exposure'); exCos.key = ''; await renderExposure(); renderSources(); api('/api/exposure/overlap').then(renderOverlap).catch(() => {}) }
+  try { EX = await api('/api/exposure'); if (!keepCompanies) exCos.key = ''; await renderExposure(); renderSources(); api('/api/exposure/overlap').then(renderOverlap).catch(e => { $('x-pairs-note').textContent = 'Errore: ' + e.message }) }
   catch (e) { $('x-warn').innerHTML = `<div class="warn err">${esc(e.message)}</div>` } finally { busy(v, false) }
 }
 const exFund = () => $('x-fund').value;
@@ -258,29 +335,35 @@ async function renderExposure() {
   $('x-fund').innerHTML = '<option value="">Tutto il portafoglio</option>' + EX.assets.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
   $('x-fund').value = EX.assets.some(a => String(a.id) === keep) ? keep : '';
   $('x-bond-l').style.visibility = exFund() ? 'hidden' : '';
-  $('x-dim').innerHTML = DIMS.map(([k, l]) => `<button data-d="${k}" aria-pressed="${k === dim}" class="${k === dim ? 'on' : ''}">${l}</button>`).join('');
-  $('x-dim').querySelectorAll('button').forEach(b => b.onclick = () => { dim = b.dataset.d; exLimit = 200; renderExposure() });
+  $('x-dim').innerHTML = DIMS.map(([k, l]) => `<button data-d="${k}" aria-pressed="${k === dim}" class="${k === dim ? 'on' : ''}">${l}${k === 'ops' ? ' ' + EXP_OPS : ''}</button>`).join('');
+  $('x-dim').querySelectorAll('button').forEach(b => b.onclick = () => { dim = b.dataset.d; exLimit = 200; $('x-table').parentElement.classList.remove('all'); renderExposure() });
   const list = exAssets(), total = list.reduce((s, a) => s + a.value, 0);
   const miss = list.filter(a => a.method === 'missing');
   $('x-warn').innerHTML = miss.length ? `<div class="warn">Composizione non disponibile per: ${miss.map(a => esc(a.name)).join(', ')}. Conta come "Non classificato": carica il file dell'emittente qui sotto.</div>` : '';
-  $('x-map').hidden = dim !== 'country'; $('x-map-note').hidden = dim === 'country'; $('x-find-l').hidden = dim !== 'company';
+  const ops = dim === 'ops', byCountry = ops || dim === 'country';
+  $('x-map').hidden = !byCountry; $('x-map-note').hidden = byCountry; $('x-ops').hidden = !ops; $('x-find-l').hidden = dim !== 'company';
   if (dim === 'company') return renderCompanies(total);
-  $('x-more').hidden = true;
-  const g = {};
-  list.forEach(a => Object.entries(dim === 'sector' ? a.sectors : a.countries).forEach(([k, w]) => {
-    const c = EX.countries[k];
-    const key = dim === 'sector' ? (a.bond ? 'Obbligazioni' : k) : dim === 'country' ? k : c[dim];
-    const x = g[key] = g[key] || {name: dim === 'country' ? c.name : key, sub: dim === 'country' && c.region !== c.name ? c.region : '', v: 0, by: {}};
+  $('x-more').hidden = true; delete $('x-table').dataset.total;
+  const g = {}, seat = {};
+  if (ops) {
+    list.forEach(a => Object.entries(a.countries).forEach(([k, w]) => seat[k] = (seat[k] || 0) + w * a.value));
+    const co = list.filter(a => !a.bond && a.reported != null), v = co.reduce((s, a) => s + a.value, 0);
+    $('x-ops-rep').textContent = v ? `Il ${pct(co.reduce((s, a) => s + a.value * a.reported, 0) / v, 0, false)} viene dai bilanci delle società, il resto è stimato (obbligazioni escluse da questa percentuale).` : '';
+  }
+  list.forEach(a => Object.entries(dim === 'sector' ? a.sectors : ops ? a.operations || {ND: 1} : a.countries).forEach(([k, w]) => {
+    const c = EX.countries[k] || {name: k, region: k};
+    const key = dim === 'sector' ? (a.bond ? 'Obbligazioni' : k) : byCountry ? k : c[dim];
+    const x = g[key] = g[key] || {name: byCountry ? c.name : key, sub: byCountry && c.region !== c.name ? c.region : '', v: 0, by: {}};
     x.v += w * a.value; const s = a.symbol || a.name; x.by[s] = (x.by[s] || 0) + w * a.value;
   }));
   const rows = Object.entries(g).map(([key, x]) => ({key, ...x})).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
-  const max = rows[0]?.v || 1, label = DIMS.find(d => d[0] === dim)[1];
+  const max = rows[0]?.v || 1, bar = ops ? 'hide-sm' : '', label = DIMS.find(d => d[0] === dim)[1];
   $('x-title').textContent = `${label}: ${rows.length} voci, ${eur(total)}`;
-  $('x-table').innerHTML = `<thead><tr><th>${label}</th><th style="width:35%"><span class="hide-sm">Peso</span></th><th class="num">%</th><th class="num">€</th><th class="hide-sm">Viene soprattutto da</th></tr></thead><tbody>` + rows.map(x =>
-    `<tr><td class="name"><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</td><td><div class="wbar" style="width:${(x.v / max * 100).toFixed(2)}%;height:12px"></div></td>
-      <td class="num"><b>${pct(x.v / total, 2, false)}</b></td><td class="num">${amt(x.v)}</td>
+  $('x-table').innerHTML = `<thead><tr><th>${ops ? 'Paese' : label}</th><th class="${bar}" style="width:35%"><span class="hide-sm">Peso</span></th><th class="num">%</th>${ops ? '<th class="num" title="Quota per sede legale">Sede</th>' : ''}<th class="num">€</th><th class="hide-sm">Viene soprattutto da</th></tr></thead><tbody>` + rows.map(x =>
+    `<tr><td class="name"><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</td><td class="${bar}"><div class="wbar" style="width:${(x.v / max * 100).toFixed(2)}%;height:12px"></div></td>
+      <td class="num"><b>${pct(x.v / total, 2, false)}</b></td>${ops ? `<td class="num muted">${pct((seat[x.key] || 0) / total, 2, false)}</td>` : ''}<td class="num">${amt(x.v)}</td>
       <td class="small muted hide-sm">${Object.entries(x.by).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s, v]) => `${esc(s.replace('BIT:', ''))} ${pct(v / x.v, 0, false)}`).join(' · ')}</td></tr>`).join('') + '</tbody>';
-  if (dim === 'country') {
+  if (byCountry) {
     const m = rows.filter(x => x.key !== 'ND');
     plot('x-map', [{type: 'choropleth', locationmode: 'ISO-3', locations: m.map(x => x.key), z: m.map(x => x.v / total), text: m.map(x => `${x.name}<br>${pct(x.v / total, 2, false)} · ${eur(x.v)}`),
       hovertemplate: '%{text}<extra></extra>', colorscale: [[0, C.dmid], [1, C.s[0]]], zmin: 0, marker: {line: {color: C.panel, width: 0.5}}, colorbar: {tickformat: '.0%', thickness: 10, len: 0.7, outlinewidth: 0}}],
@@ -299,11 +382,20 @@ async function renderCompanies(total) {
   const rows = exCos.rows.map((r, i) => [i + 1, r]).filter(([, r]) => !f || (r[0] + ' ' + name(r) + ' ' + r[3] + ' ' + r[1]).toLowerCase().includes(f));
   const s = rows.reduce((a, [, r]) => a + r[4], 0);
   $('x-title').textContent = `${nf(0).format(rows.length)} società${f ? ` trovate, ${pct(s / total, 2, false)} del totale` : `, ${eur(total)}`}`;
+  $('x-table').dataset.total = rows.length;
   $('x-table').innerHTML = `<thead><tr><th class="num">#</th><th>Società</th><th>Paese</th><th class="hide-sm">Settore</th><th class="num">%</th><th class="num">€</th><th class="hide-sm">In</th></tr></thead><tbody>` + rows.slice(0, exLimit).map(([i, r]) =>
     `<tr><td class="num muted">${i}</td><td class="name"><b>${esc(r[0])}</b><small>${esc(r[1])}</small></td><td>${esc(name(r))}</td><td class="hide-sm">${esc(r[3])}</td><td class="num"><b>${pct(r[4] / total, 3, false)}</b></td><td class="num">${amt(r[4])}</td><td class="small muted hide-sm">${esc(r[5].map(x => x.replace('BIT:', '')).join(', '))}</td></tr>`).join('') + '</tbody>';
   $('x-more').hidden = rows.length <= exLimit;
 }
+function renderPairs(o) {
+  const pairs = o.pairs || [], same = o.same || [], twins = i => (same.find(g => g[0] === i) || []).slice(1), one = i => `<b title="${esc(o.names[i])}">${esc(o.names[i])}</b><small>${esc(o.labels[i].replace('BIT:', ''))}</small>`, fund = i => one(i) + twins(i).map(j => `<small class="twin">con il doppione ${esc(o.labels[j].replace('BIT:', ''))}</small>`).join('');
+  $('x-pairs').innerHTML = pairs.length ? `<thead><tr><th>I due ETF</th><th class="num">In comune</th><th title="Le più pesanti">Società comuni</th></tr></thead><tbody>${pairs.map(p =>
+    `<tr><td class="name">${fund(p.a)}${fund(p.b)}</td><td class="num"><b>${pct(p.share, 0, false)}</b><br><small class="muted">${p.share >= 0.8 ? 'quasi uguali' : p.share >= 0.4 ? 'molto simili' : 'in parte'}</small></td><td class="small">${esc(p.top.join(', '))}</td></tr>`).join('')}</tbody>` : '';
+  $('x-same').innerHTML = same.map(g => `<p><b>${g.map(i => esc(o.labels[i].replace('BIT:', ''))).join(' e ')}</b> seguono lo stesso indice: qui contano come un solo ETF.</p>`).join('');
+  $('x-pairs-note').textContent = pairs.length ? 'Due ETF quasi uguali comprano le stesse società: tenerli entrambi aggiunge poca diversificazione. Va bene se è una scelta, per esempio per le commissioni.' : 'Nessuna coppia di ETF ha in comune almeno il 5%.';
+}
 function renderOverlap(o) {
+  renderPairs(o);
   if (o.labels.length < 2) { $('x-over').textContent = 'Servono almeno due ETF con la composizione disponibile.'; return }
   plot('x-over', [{type: 'heatmap', x: o.labels, y: o.labels, z: o.matrix.map((r, i) => r.map((v, j) => i === j ? null : v)), customdata: o.names.map(a => o.names.map(b => `${a}<br>${b}`)), zmin: 0, zmax: 1, xgap: 2, ygap: 2, hoverongaps: false,
     colorscale: [[0, C.dmid], [1, C.s[0]]], showscale: false, text: o.matrix.map((r, i) => r.map((v, j) => i === j ? '' : num(v * 100, 0))), texttemplate: '%{text}', textfont: {size: 11}, hovertemplate: '%{customdata}: %{z:.0%}<extra></extra>'}],
@@ -385,6 +477,7 @@ function renderPerf(r) {
     Object.keys(byY).sort().reverse().map(y => `<tr><th>${y}</th>${mn.map((_, i) => { const m = byY[y][i + 1]; return heatCell(m?.return, m ? `${m.month}: ${eurS(m.gain)}` : '') }).join('')}${heatCell(yr[y]?.return, '', true)}</tr>`).join('') + '</tbody>';
   $('p-years').innerHTML = `<thead><tr><th>Anno</th><th class="num">Valore a fine anno</th><th class="num">Versato netto</th><th class="num">Guadagno €</th><th class="num">TWR</th></tr></thead><tbody>` +
     r.yearly.slice().reverse().map(y => `<tr><td>${y.year}</td><td class="num">${eur(y.value)}</td><td class="num">${eurS(y.flows)}</td><td class="num ${sgn(y.gain)}">${eurS(y.gain)}</td><td class="num ${sgn(y.return)}">${pct(y.return)}</td></tr>`).join('') + '</tbody>';
+  Glossary.mark($('v-andamento'));
 }
 // diverging cell: red ← grey → blue, intensity capped at ±8% per month
 function mix(a, b, t) {
@@ -411,7 +504,7 @@ function initBenchChecks() {
 const pickBench = e => { UI.p.ctl['b:' + e.target.value] = e.target.checked; UI.save(); loadBacktest() };
 // regions -> today's assets of that region, each with its share of the region
 function strategyPortfolio(s, warn) {
-  const region = {}; PF.positions.forEach(p => region[p.id] = p.region || 'n/d');
+  const region = {}; PF?.positions.forEach(p => region[p.id] = p.region || 'n/d');
   const comps = [];
   Object.entries(s.targets).filter(([, w]) => w > 0).forEach(([k, w]) => {
     const mine = COMPONENTS.filter(c => region[c.asset_id] === k), tot = mine.reduce((a, c) => a + c.weight, 0);
@@ -481,24 +574,38 @@ function renderBacktest(r) {
   const sc = r.results[0].scenarios;
   $('b-scen').innerHTML = `<thead><tr><th>Scenario</th>${r.results.map(s => `<th class="num">${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
     sc.map((x, i) => `<tr><td><b>${esc(x.name)}</b><br><small class="muted">${fmtDate(x.from)} – ${fmtDate(x.to)}</small></td>${r.results.map(s => { const v = s.scenarios[i].return; return `<td class="num ${sgn(v)}">${v == null ? 'n.d.' : pct(v, 1)}</td>` }).join('')}</tr>`).join('') + '</tbody>';
+  Glossary.mark($('v-analisi'));
 }
 const years = h => h === '1' ? '1 anno' : h + ' anni';
 function renderRolling(r) {
   const hs = Object.keys(r.results[0].rolling).sort((a, b) => a - b), old = $('r-h').value || UI.p.ctl['r-h'], oldP = $('r-p').value;
   $('r-h').innerHTML = hs.map(h => `<option value="${h}">${years(h)}</option>`).join(''); $('r-h').value = hs.includes(old) ? old : hs.includes('10') ? '10' : hs.at(-1);
+  $('t-h').innerHTML = $('r-h').innerHTML; $('t-h').value = $('r-h').value; // same duration in both cards
+  const band = $('t-band').value; $('t-band').innerHTML = r.results.map(s => `<option>${esc(s.name)}</option>`).join('') + '<option value="">nessuno</option>';
+  if (r.results.some(s => s.name === band)) $('t-band').value = band;
+  $('t-h').onchange = () => { $('r-h').value = $('t-h').value; $('r-h').onchange() }; $('t-line').onchange = $('t-band').onchange = () => drawTypical(r);
   $('r-p').innerHTML = r.results.map(s => `<option>${esc(s.name)}</option>`).join(''); $('r-p').value = r.results.some(s => s.name === oldP) ? oldP : r.results[0].name;
-  $('r-h').onchange = $('r-p').onchange = () => { UI.p.ctl['r-h'] = $('r-h').value; UI.save(); drawRolling(r) }; drawRolling(r);
+  $('r-h').onchange = $('r-p').onchange = () => { UI.p.ctl['r-h'] = $('r-h').value; UI.save(); $('t-h').value = $('r-h').value; drawRolling(r); drawTypical(r) }; drawRolling(r); drawTypical(r);
+}
+function drawTypical(r) { // growth over all the starts, by years since the start
+  const h = $('t-h').value, rows = r.results.filter(s => s.rolling[h]), k = $('t-line').value;
+  if (!rows.length) { $('t-title').textContent = 'Crescita rolling: storico troppo corto'; window.Plotly?.purge('t-plot'); return }
+  const own = r.money.initial !== 10000 || r.money.monthly, lost = UI.p.hide && own, fmt = lost ? MASK : '%{y:,.0f} €', b = rows.find(s => s.name === $('t-band').value);
+  const x = rows[0].rolling[h].growth.mean.map((_, i) => i / 12), side = (q, name, more) => ({x, y: b.rolling[h].growth[q], name, type: 'scatter', mode: 'lines', line: {width: 0, color: colorFor(b.name)}, showlegend: false, hovertemplate: fmt, ...more});
+  $('t-title').textContent = `Crescita ${k === 'mean' ? 'media' : 'tipica'} di ${eur(r.money.initial, 0)}${r.money.monthly ? ` più ${eur(r.money.monthly, 0)} al mese` : ''} in ${years(h)}: ${nf(0).format(rows[0].rolling[h].n)} partenze${r.money.inflation ? ', in euro del primo giorno' : ''}`;
+  plot('t-plot', [...(b ? [side('p10', '10% peggiori sotto'), side('p90', '10% migliori sopra', {fill: 'tonexty', fillcolor: soft(colorFor(b.name))})] : []),
+    ...rows.map(s => ({x, y: s.rolling[h].growth[k], name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), dash: DASH[variant(s.name)], width: s.name === CUR ? 2.5 : 2}, hovertemplate: fmt}))],
+    {xaxis: {title: {text: "anni dall'ingresso", font: {size: 12, color: C.muted}}, gridcolor: C.line, linecolor: C.line, hoverformat: '.1f'}, yaxis: {type: $('b-log').checked ? 'log' : 'linear', gridcolor: C.line, tickformat: ',.0f', showticklabels: !lost}, legend: {orientation: 'h', y: -0.2, font: {size: 12}}});
 }
 function drawRolling(r) {
   const h = $('r-h').value, rows = r.results.filter(s => s.rolling[h]);
   if (!rows.length) { $('r-title').textContent = 'Storico troppo corto per le finestre mobili'; return }
-  $('r-title').textContent = `Rendimento medio annuo tenendo l'investimento ${years(h)}: ${rows[0].rolling[h].n} partenze`;
-  const end = d => localISO(new Date(+d.slice(0, 4) - h, +d.slice(5, 7) - 1, 1));
-  plot('r-plot', rows.map(s => ({x: s.rolling[h].dates.map(end), y: s.rolling[h].cagr, name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), dash: DASH[variant(s.name)], width: s.name === CUR ? 2.5 : 2}, hovertemplate: '%{y:+.1%}'})),
-    {xaxis: {title: {text: 'mese di partenza', font: {size: 12, color: C.muted}}, gridcolor: C.line, linecolor: C.line}, yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}, legend: {orientation: 'h', y: -0.25, font: {size: 12}}});
+  $('r-title').textContent = `Rendimento medio annuo tenendo l'investimento ${years(h)}: ${nf(0).format(rows[0].rolling[h].n)} partenze`;
+  plot('r-plot', rows.map(s => ({x: s.rolling[h].dates, y: s.rolling[h].cagr, name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), dash: DASH[variant(s.name)], width: s.name === CUR ? 2.5 : 2}, hovertemplate: '%{y:+.1%}'})),
+    {xaxis: {title: {text: 'giorno di partenza', font: {size: 12, color: C.muted}}, gridcolor: C.line, linecolor: C.line}, yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}, legend: {orientation: 'h', y: -0.25, font: {size: 12}}});
   const vs = r.results.find(s => s.vs)?.vs, p = v => `<td class="num ${sgn(v)}">${pct(v, 1)}</td>`;
   $('r-table').innerHTML = `<thead><tr><th>Portafoglio</th><th class="num">Peggiore</th><th>partendo da</th><th class="num">10% peggiori sotto</th><th class="num">Mediana</th><th class="num">10% migliori sopra</th><th class="num">Migliore</th><th class="num">Partenze in perdita</th><th class="num">Prelievo annuo sicuro</th><th class="num">Prelievo mediano</th><th class="num">${vs ? 'Batte ' + esc(vs) : ''}</th></tr></thead><tbody>` +
-    rows.map(s => { const x = s.rolling[h]; return `<tr><td style="white-space:nowrap">${swatch(s.name)}${esc(s.name)}</td>${p(x.min)}<td>${x.worst_start.slice(5, 7)}/${x.worst_start.slice(0, 4)}</td>${p(x.p10)}${p(x.median)}${p(x.p90)}${p(x.max)}<td class="num">${pct(x.loss, 0, false)}</td><td class="num">${pct(x.swr_min, 1, false)}</td><td class="num">${pct(x.swr_median, 1, false)}</td><td class="num">${x.beats == null ? '' : pct(x.beats, 0, false) + ' delle volte'}</td></tr>` }).join('') + '</tbody>';
+    rows.map(s => { const x = s.rolling[h]; return `<tr><td style="white-space:nowrap">${swatch(s.name)}${esc(s.name)}</td>${p(x.min)}<td>${x.worst_start.slice(5, 7)}/${x.worst_start.slice(0, 4)}</td>${p(x.p10)}${p(x.median)}${p(x.p90)}${p(x.max)}<td class="num">${pct(x.loss, 0, false)}</td><td class="num">${pct(x.swr_min, 1, false)}</td><td class="num">${pct(x.swr_median, 1, false)}</td><td class="num">${x.beats == null ? '' : pct(x.beats, 0, false) + ' delle volte'}</td></tr>` }).join('') + '</tbody>'; Glossary.mark($('r-table').closest('.card'));
   // start year x end year, from the calendar-year returns
   const s = r.results.find(x => x.name === $('r-p').value), Y = s.yearly.filter(y => String(y.year) !== r.start.slice(0, 4) || r.start.slice(5) < '01-10');
   const z = Y.map((_, e) => Y.map((_, b) => b > e ? null : Math.pow(Y.slice(b, e + 1).reduce((a, y) => a * (1 + y.return), 1), 1 / (e - b + 1)) - 1));
@@ -514,13 +621,13 @@ function renderCorr(c) {
   // two funds on the same index get the issuer back: equal names would merge into one row
   const short = c.labels.map((l, i) => c.labels.some((x, j) => j !== i && cut(x) === cut(l)) ? `${l.split(' ')[0]} ${cut(l)}` : cut(l));
   const risk = c.labels.map((l, i) => ({l, w: c.weight[i], r: c.risk[i]})).sort((a, b) => b.r - a.r);
-  $('b-risk').innerHTML = `<thead><tr><th>Titolo</th><th class="num">Peso</th><th class="num">Quota di rischio</th></tr></thead><tbody>${risk.map(x => `<tr><td class="name"><b>${esc(x.l)}</b></td><td class="num">${pct(x.w, 1, false)}</td><td class="num"><b>${pct(x.r, 1, false)}</b></td></tr>`).join('')}</tbody>`;
+  $('b-risk').innerHTML = `<thead><tr><th>Titolo</th><th class="num">Peso</th><th class="num">Quota di rischio</th></tr></thead><tbody>${risk.map(x => `<tr><td class="name"><b>${esc(x.l)}</b></td><td class="num">${pct(x.w, 1, false)}</td><td class="num"><b>${pct(x.r, 1, false)}</b></td></tr>`).join('')}</tbody>`; Glossary.mark($('b-risk'));
   plot('b-corr', [{z: c.matrix, x: short, y: short, type: 'heatmap', zmin: -1, zmax: 1,
     colorscale: [[0, C.dneg], [0.5, C.dmid], [1, C.dpos]], xgap: 2, ygap: 2,
     text: c.matrix.map(r => r.map(v => v == null || narrow() ? '' : num(v))), texttemplate: '%{text}', textfont: {size: 11},
     hovertemplate: '%{y} · %{x}: %{z:.2f}<extra></extra>', colorbar: {thickness: 10, outlinewidth: 0}}],
     {margin: {l: 170, r: 16, t: 8, b: 130}, hovermode: 'closest', xaxis: {tickangle: -35, gridcolor: 'rgba(0,0,0,0)'}, yaxis: {autorange: 'reversed', gridcolor: 'rgba(0,0,0,0)'}});
-  $('b-corr-note').textContent = `${c.months} mesi, da ${c.from} a ${c.to}. Vicino a 1 = si muovono insieme (poca diversificazione); vicino a 0 o negativo = diversificano.`;
+  $('b-corr-note').textContent = `${c.months} mesi, da ${c.from} a ${c.to}.`;
 }
 
 // ====================================================================== simulazioni
@@ -532,7 +639,7 @@ async function initSim() {
   if (!LAB) resetLab();
   renderLab();
   if (PF) $('mc-init').value = Math.round(PF.totals.value);
-  runLab(); runMC();
+  runLab(); runMC(); Frontier.draw();
 }
 function resetLab() { LAB = COMPONENTS.map(c => ({label: c.label, chain: c.chain, w: +(c.weight * 100).toFixed(2), cur: +(c.weight * 100).toFixed(2)})); saveLab() }
 function saveLab() { try { localStorage.setItem(LAB_KEY, JSON.stringify(LAB)) } catch {} }
@@ -553,13 +660,13 @@ async function runLab() {
   try {
     const r = await api('/api/backtest', {method: 'POST', body: {portfolios: [
       {name: 'Attuale', components: COMPONENTS.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))},
-      {name: 'Laboratorio', components: labComponents()}], rebalance: 'Y'}});
+      {name: 'Laboratorio', components: labComponents()}], rebalance: 'Y', rf: (+$('b-rf').value || 0) / 100}});
     if (r.error) throw new Error(r.error);
     plot('lab-plot', r.results.map(s => ({x: s.dates, y: s.index.map(v => v * 10000), name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), width: 2}, hovertemplate: '%{y:,.0f} €'})), {margin: {l: 56, r: 16, t: 8, b: 30}});
     const M = [['CAGR', 'cagr', pct], ['Volatilità', 'vol', v => pct(v, 1, false)], ['Sharpe', 'sharpe', v => num(v)], ['Max drawdown', 'max_dd', pct], ['Anno peggiore', 'worst_year', pct]];
     $('lab-metrics').innerHTML = `<thead><tr><th></th>${r.results.map(s => `<th class="num"><span class="sw" style="background:${colorFor(s.name)}"></span>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
       M.map(([l, k, f]) => `<tr><td>${l}</td>${r.results.map(s => `<td class="num">${esc(s.metrics[k] == null ? '–' : f(s.metrics[k]))}</td>`).join('')}</tr>`).join('') +
-      `<tr><td colspan="${r.results.length + 1}" class="small muted">Dal ${fmtDate(r.start)}, ribilanciamento annuale${r.warnings?.length ? ' · ' + esc(r.warnings.join('; ')) : ''}${r.proxies?.length ? ' · storico allungato con proxy per ' + new Set(r.proxies.map(x => x.asset)).size + ' titoli' : ''}</td></tr></tbody>`;
+      `<tr><td colspan="${r.results.length + 1}" class="small muted">Dal ${fmtDate(r.start)}, ribilanciamento annuale${r.warnings?.length ? ' · ' + esc(r.warnings.join('; ')) : ''}${r.proxies?.length ? ' · storico allungato con proxy per ' + new Set(r.proxies.map(x => x.asset)).size + ' titoli' : ''}</td></tr></tbody>`; Glossary.mark($('lab-metrics'));
   } catch (e) { $('lab-metrics').innerHTML = `<tr><td class="err">${esc(e.message)}</td></tr>` } finally { busy(card, false) }
 }
 async function runMC() {
@@ -595,7 +702,7 @@ async function runMC() {
       ['Probabilità di raddoppiare', pct(r.prob_double, 1, false), ''], ['Drawdown tipico lungo il percorso', pct(r.worst_path_dd, 1), 'neg'],
     ]);
     $('mc-note').textContent = `${num(r.n, 0)} simulazioni su ${r.months} mesi. Metodo: ${r.method === 'bootstrap' ? 'blocchi di 6 mesi estratti a caso dallo storico' : 'rendimenti lognormali'} (${r.history_months} mesi di storico dal ${fmtDate(r.history_from)}: CAGR ${pct(r.hist_cagr)}, volatilità ${pct(r.hist_vol, 1, false)}).` +
-      (r.inflation ? ` Valori in euro di oggi, al netto di un'inflazione del ${num(r.inflation * 100, 1)}%.` : '') + ' Il passato non garantisce i rendimenti futuri.';
+      (r.inflation ? ` Valori in euro di oggi, al netto di un'inflazione del ${num(r.inflation * 100, 1)}%.` : '') + ' Il passato non garantisce i rendimenti futuri.'; Glossary.mark($('mc-note').parentElement);
   } catch (e) { $('mc-note').innerHTML = `<span class="err">${esc(e.message)}</span>` } finally { busy(v, false) }
 }
 
@@ -610,18 +717,55 @@ async function loadMov() {
       <td class="num">${amt(pos[a.id]?.qty ?? 0, 0)}</td><td class="num">${num(pos[a.id]?.last, 3)}</td>
       <td><button class="ghost" data-edit="${a.id}">Modifica</button></td></tr>`).join('') + '</tbody>';
   $('a-table').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openAsset(ASSETS.find(a => a.id === +b.dataset.edit)));
+  $('a-report').innerHTML = reportBox(ASSETS.filter(a => unquoted(a)), false); bindReport($('a-report'), useSymbol);
   $('tx-asset').innerHTML = ASSETS.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
   const kind = {BUY: 'Acquisto', SELL: 'Vendita', DIV: 'Dividendo/cedola'};
   $('tx-table').innerHTML = `<thead><tr><th>Data</th><th>Titolo</th><th>Tipo</th><th class="num">Quantità</th><th class="num">Prezzo / importo</th><th class="num hide-sm">Commissioni</th><th class="hide-sm">Nota</th><th></th></tr></thead><tbody>` +
     TXS.map(t => `<tr><td>${fmtDate(t.date)}</td><td class="name"><b>${esc(t.asset_name)}</b></td><td>${kind[t.kind] || esc(t.kind)}</td>
       <td class="num">${t.kind === 'DIV' ? '' : amt(t.quantity, t.quantity % 1 ? 3 : 0)}</td><td class="num">${t.kind === 'DIV' ? amt(t.price, 2) : num(t.price, 4)}</td><td class="num hide-sm">${num(t.fees)}</td>
-      <td class="hide-sm small">${t.source ? '<span class="tag">calcolato</span> ' : ''}${esc(t.note)}</td><td style="white-space:nowrap"><button class="ghost" data-tx="${t.id}">Modifica</button><button class="ghost danger" data-txd="${t.id}" aria-label="Elimina">✕</button></td></tr>`).join('') + '</tbody>';
+      <td class="hide-sm small">${t.source ? '<span class="tag">calcolato</span> ' : ''}${esc(t.note)}</td><td style="white-space:nowrap"><button class="ghost" data-tx="${t.id}">Modifica</button><button class="ghost danger" data-txd="${t.id}" aria-label="Elimina">✕</button></td></tr>`).join('') + '</tbody>'; Glossary.mark($('v-movimenti'));
   $('tx-table').querySelectorAll('[data-tx]').forEach(b => b.onclick = () => editTx(TXS.find(t => t.id === +b.dataset.tx)));
   $('tx-table').querySelectorAll('[data-txd]').forEach(b => b.onclick = () => confirmBtn(b, async () => { await api('/api/transactions/' + b.dataset.txd, {method: 'DELETE'}); toast('Movimento eliminato'); afterChange() }));
 }
+// ---- instruments without an automatic price: the user can ask the admin to add them, sending the ISIN and nothing else
+const ISIN = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
+function unquoted(a) {
+  if (!getToken || !ISIN.test(a.isin || '') || a.price_source === 'fixed') return false;
+  const p = PF?.positions.find(x => x.id === a.id);
+  return !a.symbol || (a.price_source === 'yahoo' && !!p && p.symbol === a.symbol && !p.quote_time);
+}
+const reportBox = (list, open) => !list.length ? '' : `<details class="warn report" ${open ? 'open' : ''}><summary>Senza prezzo automatico: ${list.length === 1 ? '1 titolo' : list.length + ' titoli'}</summary>
+  <p>Puoi chiedere all'admin di aggiungerli. La segnalazione è anonima: parte solo l'ISIN, senza nome, quantità o importi.</p>
+  <ul class="adm">${list.map(a => `<li><div><b>${esc(a.name)}</b><small>${esc(a.isin)}</small></div>${reportBtn(a.isin)}</li>`).join('')}</ul></details>`;
+const reportBtn = isin => `<button type="button" data-report="${esc(isin)}" aria-label="Segnala all'admin ${esc(isin)}">Segnala all'admin</button><span class="small" role="status"></span>`;
+function bindReport(root, use) {
+  root.querySelectorAll('[data-report]').forEach(b => b.onclick = async () => {
+    const isin = b.dataset.report, out = b.nextElementSibling; b.disabled = true;
+    try {
+      const t = await api('/api/tickets', {method: 'POST', body: {isin}});
+      if (t.status === 'done' && t.symbol) {
+        out.textContent = 'L\'admin ha già trovato il simbolo.'; b.textContent = 'Usa ' + t.symbol; b.removeAttribute('aria-label'); b.disabled = false;
+        b.onclick = async () => { b.disabled = true; try { await use(isin, t.symbol) } catch (e) { toast('Errore: ' + e.message); b.disabled = false } };
+      } else out.textContent = t.status === 'done' ? 'Già gestita: per questo titolo non c\'è un simbolo, usa il prezzo manuale.' : 'Segnalato. Riprova tra qualche giorno: se il simbolo è stato trovato potrai usarlo.';
+    } catch (e) { out.textContent = 'Errore: ' + e.message; b.disabled = false }
+  });
+}
+async function useSymbol(isin, symbol) {
+  const a = (await api('/api/assets')).find(x => x.isin === isin); if (!a) throw new Error('titolo non trovato');
+  await api('/api/assets/' + a.id, {method: 'PUT', body: {...a, symbol, price_source: 'yahoo', ...(symbol.startsWith('BIT:') ? {price_mult: 0.01} : {})}}); // Borsa Italiana codes are bonds, priced in %
+  toast('Simbolo salvato: ' + symbol); $('imp-out').querySelectorAll('[data-report]').forEach(b => b.dataset.report === isin && b.closest('li').remove());
+  afterChange();
+}
+function drawAssetReport() { // in the dialog the symbol only fills the fields: the user still presses "Salva"
+  const isin = $('af-isin').value.trim().toUpperCase(), a = {...editingAsset, isin, symbol: $('af-symbol').value.trim().toUpperCase(), price_source: $('af-source').value}, box = $('af-report');
+  box.hidden = !unquoted(a); if (box.hidden || box.dataset.isin === isin) return;
+  box.dataset.isin = isin;
+  box.innerHTML = `<div class="adm"><div class="small">Titolo senza prezzo automatico? Chiedi all'admin di aggiungerlo. La segnalazione è anonima: parte solo l'ISIN, senza nome, quantità o importi.</div>${reportBtn(isin)}</div>`;
+  bindReport(box, (_, symbol) => { $('af-symbol').value = symbol; $('af-source').value = 'yahoo'; if (symbol.startsWith('BIT:')) $('af-mult').value = '0.01'; drawAssetReport(); $('af-save').focus(); toast('Simbolo inserito: ora premi Salva') });
+}
 // two-step confirm on the button itself (confirm() is not used)
 function confirmBtn(b, fn) {
-  if (b.dataset.armed) { fn(); return }
+  if (b.dataset.armed) { Promise.resolve(fn()).catch(e => toast('Errore: ' + e.message)); return }
   const old = b.textContent; b.dataset.armed = 1; b.textContent = 'Conferma?';
   setTimeout(() => { delete b.dataset.armed; b.textContent = old }, 3000);
 }
@@ -650,20 +794,54 @@ async function openAsset(a) {
   $('af-mult').value = String(d.price_mult ?? 1);
   $('af-search').value = a?.isin || ''; $('af-cands').innerHTML = '';
   $('af-del').style.display = a ? '' : 'none';
-  $('af-mprices').innerHTML = '';
+  $('af-mprices').innerHTML = ''; delete $('af-report').dataset.isin; drawAssetReport();
   if (a && (a.price_source === 'manual' || (a.price_mult ?? 1) !== 1)) {
     const mp = await api(`/api/assets/${a.id}/prices`);
     $('af-mprices').innerHTML = `<h3 style="margin-top:6px">Prezzi manuali registrati</h3>
-      <div class="controls"><label>Data<input type="date" id="mp-date" value="${localISO()}"></label><label>Prezzo<input type="number" step="any" id="mp-price"></label><label>Rateo €<input type="number" step="any" id="mp-acc" value="${a.accrued ?? ''}"></label><button type="button" id="mp-add">Registra prezzo</button></div>
+      <div class="controls"><label>Data<input type="date" id="mp-date" value="${localISO()}"></label><label>Prezzo<input type="number" step="any" id="mp-price"></label><label>Rateo €<input type="number" step="any" id="mp-acc" value="${esc(a.accrued ?? '')}"></label><button type="button" id="mp-add">Registra prezzo</button></div>
       <div class="scroll" style="max-height:180px"><table><tbody>${mp.slice().reverse().map(p => `<tr><td>${fmtDate(p.date)}</td><td class="num">${num(p.price, 3)}</td><td><button type="button" class="ghost danger" data-mpd="${esc(p.date)}">✕</button></td></tr>`).join('')}</tbody></table></div>`;
     $('mp-add').onclick = async () => {
       if (!$('mp-price').value) return;
-      await api(`/api/assets/${a.id}/price`, {method: 'POST', body: {date: $('mp-date').value, price: +$('mp-price').value, accrued: $('mp-acc').value === '' ? null : +$('mp-acc').value}});
+      try { await api(`/api/assets/${a.id}/price`, {method: 'POST', body: {date: $('mp-date').value, price: +$('mp-price').value, accrued: $('mp-acc').value === '' ? null : +$('mp-acc').value}}) } catch (e) { toast('Errore: ' + e.message); return }
       toast('Prezzo registrato'); $('dlg-asset').close(); afterChange();
     };
     $('af-mprices').querySelectorAll('[data-mpd]').forEach(b => b.onclick = () => confirmBtn(b, async () => { await api(`/api/assets/${a.id}/prices/${b.dataset.mpd}`, {method: 'DELETE'}); $('dlg-asset').close(); afterChange() }));
   }
   $('dlg-asset').showModal();
+}
+
+// ====================================================================== personal pages: content kept with the user's data
+const PAGES = {};
+const cell = v => v && typeof v === 'object' ? `<span class="nowrap">${eur(v.eur, 0)}</span>` : esc(v ?? '');
+function addPages(list, titles) {
+  list.filter(p => /^[a-z]+$/.test(p.id) && !VIEWS.includes(p.id)).forEach(p => {
+    PAGES[p.id] = p; VIEWS.push(p.id); titles[p.id] = p.title;
+    const link = cls => { const a = document.createElement('a'); a.href = '#' + p.id; a.className = cls; a.textContent = p.title; return a };
+    $('more').before(link('extra')); $('more-custom').before(link(''));
+    document.querySelector('[data-pref="start"]')?.append(new Option(p.title, p.id));
+    $('v-movimenti').insertAdjacentHTML('afterend', `<section class="view" id="v-${p.id}"><h2>${esc(p.heading || p.title)}</h2><div class="cards">${p.cards.map((c, i) =>
+      `<article class="card" data-card="${esc(c.id)}" data-title="${esc(c.title)}" ${c.wide ? 'data-wide' : ''} ${c.more ? 'data-extra' : ''} ${c.exp ? 'data-exp="Stima o dato poco sicuro"' : ''}><h3>${esc(c.title)}</h3><div id="pg-${p.id}-${i}"></div></article>`).join('')}</div></section>`);
+  });
+}
+function drawPage(id) {
+  PAGES[id]?.cards.forEach((c, i) => {
+    const box = $(`pg-${id}-${i}`), key = `${id}-${c.id}`, old = UI.p.ctl[key];
+    box.innerHTML = (c.text || []).map(t => `<p>${esc(t)}</p>`).join('') + (c.list ? `<ul>${c.list.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '') +
+      (c.charts ? `<div class="controls"><label>${esc(c.pick)}<select>${c.charts.map((x, n) => `<option value="${n}" ${n === (old ?? c.first ?? 0) ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></label></div><div class="plot tall" id="pp-${key}"></div>` : '') +
+      (c.table ? `<div class="scroll"><table class="${c.table.pin ? 'pin' : ''}"><thead><tr>${c.table.head.map((h, n) => `<th class="${n && !c.table.left?.includes(n) ? 'num' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${c.table.rows.map((r, k) =>
+        `<tr class="${k === c.table.mark ? 'mark' : ''}">${r.map((v, n) => `<td class="${n && !c.table.left?.includes(n) ? 'num' : ''}">${cell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '') +
+      Help.html(c.help, c.title) + (c.note ? `<p class="note">${esc(c.note)}</p>` : '') + (c.links || []).filter(l => l.url.startsWith('https://')).map(l => `<p class="note"><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a></p>`).join('');
+    UI.foldNotes(box); Glossary.mark(box);
+    if (!c.charts) return;
+    const sel = box.querySelector('select'), draw = () => {
+      const x = c.charts[+sel.value] || c.charts[0], xs = x.y0 != null ? x.lines[0].y.map((_, n) => x.y0 + n) : undefined, base = {x: xs, type: 'scatter', mode: 'lines', hovertemplate: x.hover};
+      const side = (y, name, more) => ({...base, y, name, line: {width: 0, color: C.s[x.band.color]}, showlegend: false, ...more});
+      plot('pp-' + key, [...(x.band ? [side(x.band.lo, x.band.names[0]), side(x.band.hi, x.band.names[1], {fill: 'tonexty', fillcolor: soft(C.s[x.band.color])})] : []),
+        ...x.lines.map(l => ({...base, y: l.y, name: l.name, line: {color: C.s[l.color], dash: l.dash || 'solid', width: l.wide ? 3 : 2}}))],
+        {xaxis: {title: {text: x.xtitle, font: {size: 12, color: C.muted}}, gridcolor: C.line, linecolor: C.line}, yaxis: {type: x.log ? 'log' : 'linear', gridcolor: C.line, tickformat: x.tick}, legend: {orientation: 'h', y: -0.2, font: {size: 12}}});
+    };
+    sel.onchange = () => { UI.p.ctl[key] = +sel.value; UI.save(); draw() }; draw();
+  });
 }
 
 // ====================================================================== wiring
@@ -673,7 +851,11 @@ async function boot() {
   if (started) return; started = true;
   readColors();
   if (UI.p.ctl.sort) [sortKey, sortDir] = UI.p.ctl.sort;
-  UI.initCards();
+  const cfg = await api('/api/settings').catch(e => { if (getToken || e.status === 429) throw e; return {} }); // without them the saved strategies would look empty and could be overwritten
+  $('imp-opening').value = cfg.opening_date || ''; STRATS = cfg.strategies || []; useStrategy(0);
+  const TITLES = {dashboard: 'Riepilogo', esposizione: 'Esposizione', andamento: 'Andamento', analisi: 'Analisi', simulazioni: 'Simulazioni', movimenti: 'Movimenti', admin: 'Admin'};
+  addPages(cfg.pages || [], TITLES);
+  UI.foldNotes(document); UI.initCards(); UI.initCaps(); Glossary.mark(document.body);
   UI.list('cols-pos', 'dashboard', 'Colonne delle posizioni', Object.entries(POS_COLS).map(([k, c]) => [k, c[0], narrow() ? ['name', 'value', 'pnl_pct'].includes(k) : !['tax', 'net', 'ter', 'ter_cost', 'region', 'isin'].includes(k)]), () => PF && renderPosTable(),
     {locked: ['name'], presets: {Essenziale: ['name', 'value', 'pnl_pct'], Completo: ['name', 'value', 'pnl_pct', 'pnl', 'day_change_pct', 'weight', 'qty', 'avg_price', 'last', 'cost', 'accrued'], 'Tasse e costi': ['name', 'value', 'pnl', 'tax', 'net', 'ter', 'ter_cost']}});
   UI.list('kpis', 'dashboard', 'Indicatori', [['cost', 'Valore di carico'], ['net', 'Netto se vendi oggi'], ['tax', 'Imposte stimate'], ['ter', 'Costo annuo degli ETF'], ['income', 'Dividendi e cedole incassati'], ['accrued', 'Rateo maturato', false], ['gross', 'Valore con rateo', false], ['realized', 'Plusvalenze realizzate', false], ['stamp', 'Bollo annuo stimato', false], ['n', 'Posizioni aperte', false]], () => PF && renderDashboard());
@@ -684,7 +866,6 @@ async function boot() {
   // colours, decimals or hidden amounts changed: draw again what is on screen, the other pages when they open
   const redraw = () => { readColors(); $('hide').setAttribute('aria-pressed', UI.p.hide); if (!PF) return; renderDashboard(); initBenchChecks(); Object.keys(loaded).forEach(k => loaded[k] = false); if (EX) renderExposure(); route() };
   UI.initDialog(redraw); $('hide').setAttribute('aria-pressed', UI.p.hide);
-  const TITLES = {dashboard: 'Riepilogo', esposizione: 'Esposizione', andamento: 'Andamento', analisi: 'Analisi', simulazioni: 'Simulazioni', movimenti: 'Movimenti'};
   $('custom').onclick = () => UI.openDialog(view, TITLES[view]);
   $('more').onclick = () => $('dlg-more').showModal();
   $('more-custom').onclick = () => { $('dlg-more').close(); $('custom').onclick() };
@@ -697,15 +878,19 @@ async function boot() {
   BENCH = await api('/api/benchmarks').catch(() => []);
   initBenchChecks(); initPerfControls();
   $('tx-date').value = localISO(); $('imp-date').value = localISO();
-  const cfg = await api('/api/settings').catch(() => ({})); $('imp-opening').value = cfg.opening_date || ''; STRATS = cfg.strategies || []; useStrategy(0);
   if (!location.hash) history.replaceState(null, '', '#' + UI.p.start);
   window.addEventListener('hashchange', route);
   await loadPortfolio();
   initBenchChecks();
   route();
-  setInterval(() => { if (UI.p.auto && !document.hidden) { loadPortfolio(); if (location.hash === '#esposizione') loadExposure() } }, 60000);
+  const minutes = getToken ? 15 : 1; // online every refresh uses up the daily limit, and the company list is the heaviest answer
+  if (getToken) document.querySelector('[data-pref=auto]').nextSibling.textContent = ' Aggiorna i prezzi ogni 15 minuti';
+  setInterval(() => { if (UI.p.auto && !document.hidden && !atLimit()) { loadPortfolio(); if (location.hash === '#esposizione') loadExposure(!!getToken) } }, minutes * 60000);
 
-  $('refresh').onclick = async () => { $('updated').textContent = 'Aggiornamento…'; await loadPortfolio(true); toast('Prezzi aggiornati') };
+  $('refresh').onclick = async () => {
+    $('refresh').disabled = true; $('updated').textContent = 'Aggiornamento…';
+    const e = await loadPortfolio(true); $('refresh').disabled = false; toast(e ? 'Errore: ' + e.message : 'Prezzi aggiornati');
+  };
   $('b-go').onclick = loadBacktest;
   $('x-fund').onchange = $('x-bonds').onchange = () => { exLimit = 200; renderExposure() };
   $('x-find').oninput = () => { exLimit = 200; renderExposure() };
@@ -720,6 +905,10 @@ async function boot() {
     LAB.push({label: s, chain: [s], w: +$('lab-w').value || 0, cur: null}); $('lab-sym').value = ''; saveLab(); renderLab();
   };
   $('mc-go').onclick = runMC;
+  Frontier.init({api, esc, num, pct, fmtDate, busy, plot, soft, colorFor, strategyPortfolio, colors: () => C, rf: () => (+$('b-rf').value || 0) / 100, data: async () => {
+    if (!COMPONENTS.length) COMPONENTS = await api('/api/components');
+    return {comps: COMPONENTS, strats: STRATS, lab: LAB || [], region: id => PF?.positions.find(p => p.id === id)?.region || 'n/d'};
+  }});
   $('tx-kind').onchange = kindChanged;
   $('tx-cancel').onclick = resetTx;
   $('tx-form').onsubmit = async e => {
@@ -734,6 +923,7 @@ async function boot() {
   };
   $('a-new').onclick = () => openAsset(null);
   $('af-close').onclick = () => $('dlg-asset').close();
+  ['af-isin', 'af-symbol', 'af-source'].forEach(id => $(id).addEventListener('input', drawAssetReport));
   $('af-source').onchange = () => { if ($('af-source').value === 'manual' && !$('af-proxy').value) $('af-proxy').value = 'IITB.MI' };
   $('af-resolve').onclick = async () => {
     const q = $('af-search').value.trim(); if (!q) return;
@@ -741,8 +931,9 @@ async function boot() {
     try {
       const c = await api('/api/resolve?q=' + encodeURIComponent(q) + ($('af-mprice').value ? '&price=' + $('af-mprice').value : ''));
       if (/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(q.toUpperCase()) && !$('af-isin').value) $('af-isin').value = q.toUpperCase();
+      drawAssetReport();
       $('af-cands').innerHTML = c.length ? c.map(x => `<button type="button" data-s="${esc(x.symbol)}" data-c="${esc(x.currency)}" data-b="${x.bond ? 1 : ''}" title="${esc(x.desc || '')}">${esc(x.desc ? x.desc : x.symbol)} · ${num(x.last, 3)} ${esc(x.currency)}</button>`).join('') : '<span class="muted small">Nessun risultato: inserisci il simbolo a mano o usa il prezzo manuale.</span>';
-      $('af-cands').querySelectorAll('button').forEach(b => b.onclick = () => { $('af-symbol').value = b.dataset.s; $('af-cur').value = b.dataset.c; $('af-source').value = 'yahoo';
+      $('af-cands').querySelectorAll('button').forEach(b => b.onclick = () => { $('af-symbol').value = b.dataset.s; $('af-cur').value = b.dataset.c; $('af-source').value = 'yahoo'; drawAssetReport();
         if (b.dataset.b) { $('af-mult').value = '0.01'; $('af-class').value = 'Obbligazionario'; $('af-area').value = 'Obbligazioni'; $('af-instr').value = $('af-instr').value || 'Obbligazione' } });
     } catch (e) { $('af-cands').innerHTML = `<span class="err small">${esc(e.message)}</span>` }
   };
@@ -834,7 +1025,8 @@ async function boot() {
     if (r.derived.length) h += `<h3 style="margin-top:14px">Saldi calcolati dall'estratto</h3><div class="scroll"><table><thead><tr><th>Data</th><th>Titolo</th><th>Riga</th><th class="num">Quantità</th><th class="num">Prezzo medio</th><th class="num">Quantità finale</th></tr></thead><tbody>` +
       r.derived.map(d => `<tr><td>${fmtDate(d.date)}</td><td class="name"><b>${esc(d.name)}</b></td><td class="small">${d.source === 'opening' ? 'saldo iniziale' : d.kind === 'BUY' ? 'rettifica +' : 'rettifica −'}</td><td class="num">${num(d.qty, d.qty % 1 ? 3 : 0)}</td><td class="num">${num(d.price, 4)}</td><td class="num">${num(d.final_qty, d.final_qty % 1 ? 3 : 0)}</td></tr>`).join('') + '</tbody></table></div>';
     if (r.actions.length) h += `<ul class="small">${r.actions.map(a => `<li><b>${esc(a.name)}</b>: ${esc(a.action)}${a.symbol ? ' (' + esc(a.symbol) + ')' : ''}</li>`).join('')}</ul>`;
-    $('imp-out').innerHTML = h; bindColumns();
+    if (!r.preview) h += reportBox(r.actions.filter(a => a.symbol === 'prezzo manuale' && unquoted({isin: a.isin})), true);
+    $('imp-out').innerHTML = h; bindColumns(); bindReport($('imp-out'), useSymbol);
     $('imp-out').querySelectorAll('[data-map]').forEach(x => x.onchange = () => doImport(true));
     $('imp-go').disabled = !r.preview || !(n('new') || r.positions) || tables.some(t => t.error);
   }
@@ -850,7 +1042,7 @@ async function boot() {
   document.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => download(b.dataset.dl, b.dataset.name).catch(e => toast('Errore: ' + e.message)));
   $('restore').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    try { await api('/api/restore', {method: 'POST', body: await f.text()}); toast('Backup ripristinato'); afterChange() } catch (err) { toast('Errore: ' + err.message) }
+    try { await api('/api/restore', {method: 'POST', body: await f.text()}); toast('Backup ripristinato'); setTimeout(() => location.reload(), 900) } catch (err) { toast('Errore: ' + err.message) }
     e.target.value = '';
   };
 }
@@ -858,22 +1050,49 @@ async function boot() {
 // ====================================================================== login (only when the server runs in cloud mode)
 const FB = 'https://www.gstatic.com/firebasejs/12.8.0/';
 async function start() {
-  const cfg = (await (await fetch('/api/config')).json()).firebase;
+  const r = await fetch('/api/config');
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `il server non risponde (${r.status})`); // never mistake a failure for the local mode
+  const cfg = (await r.json()).firebase;
   if (!cfg) return boot();
   const [{initializeApp}, A] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js')]);
   const auth = A.getAuth(initializeApp(cfg));
   auth.languageCode = 'it';
   const err = m => { $('login-err').textContent = m };
-  $('login-go').onclick = () => { err(''); A.signInWithPopup(auth, new A.GoogleAuthProvider()).catch(e => {
-    if (!['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) err('Accesso non riuscito: ' + (e.code || e.message)) }) };
-  $('logout').onclick = async () => { try { localStorage.removeItem(LAB_KEY) } catch {} await A.signOut(auth); location.reload() };
+  const WHY = {'auth/popup-blocked': 'il browser ha bloccato la finestra di Google. Consenti i popup per questo sito e riprova.',
+    'auth/unauthorized-domain': 'questo indirizzo non è tra i domini autorizzati di Firebase.', 'auth/operation-not-allowed': 'il login con Google non è attivo in Firebase.',
+    'auth/network-request-failed': 'connessione assente.', 'auth/user-disabled': 'account disattivato.',
+    'auth/operation-not-supported-in-this-environment': 'apri la pagina in Safari o Chrome, non dentro un\'altra app.'};
+  // popup, not redirect: browsers that block third-party storage break the redirect when the app is not on the Firebase domain
+  const google = new A.GoogleAuthProvider(); google.setCustomParameters({prompt: 'select_account'});
+  $('login-go').onclick = () => { err(''); A.signInWithPopup(auth, google).catch(e => {
+    if (!['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) err('Accesso non riuscito: ' + (WHY[e.code] || e.code || e.message)) }) };
+  // leaving always reloads the page: no amounts stay behind the login
+  const forget = () => { try { localStorage.removeItem(LAB_KEY) } catch {} UI.p.ctl = {}; UI.save() }; // amounts, tickers and strategy names: the next person on this computer must not find them
+  const leave = async m => { forget(); try { if (m) sessionStorage.setItem('login-msg', m) } catch {} await A.signOut(auth); location.reload() };
+  try { err(sessionStorage.getItem('login-msg') || ''); sessionStorage.removeItem('login-msg') } catch {}
+  $('logout').onclick = () => leave();
+  let inside = false;
+  const enter = async () => {
+    ME = await api('/api/me'); inside = true; // the server decides who may enter
+    if (ME.role === 'admin') { VIEWS.push('admin'); Admin.init({api, esc, toast, confirmBtn, me: ME}) }
+    if (atLimit()) { $('quota').dataset.state = ''; drawQuota() } // the text depends on the role, known only now
+    if (!atLimit()) { await boot(); if (ME.role === 'admin') Admin.start(); return }
+    // no calls left: only the notice and, for an admin, the page to unlock
+    document.body.classList.remove('signed-out'); document.body.classList.add('locked');
+    if (ME.role === 'admin') { $('v-admin').classList.add('on'); Admin.start() }
+  };
   A.onAuthStateChanged(auth, async u => {
     getToken = u ? () => u.getIdToken() : null;
     $('logout').hidden = !u; $('login').hidden = !!u;
-    if (!u) return;
-    try { await api('/api/settings'); await boot() } // the server decides who may enter
-    catch (e) { $('login').hidden = false; await A.signOut(auth); err(e.message) }
+    if (!u) { onExpired = null; if (inside) { forget(); location.reload() } return } // signed out here or in another tab
+    onExpired = m => { onExpired = null; leave(m) };
+    try { await enter() }
+    catch (e) {
+      if (e.status === 401) return;
+      if (e.status === 403) return leave(e.message);
+      document.body.classList.add('signed-out'); $('login').hidden = false; err(e.message); $('login-go').textContent = 'Riprova'; $('login-go').onclick = () => location.reload(); // e.g. server waking up: stay signed in
+    }
   });
 }
-start().catch(e => { $('login').hidden = false; $('login-go').hidden = true; $('login-err').textContent = 'Avvio non riuscito: ' + e.message });
+start().catch(e => { document.body.classList.add('signed-out'); $('login').hidden = false; $('login-go').textContent = 'Riprova'; $('login-go').onclick = () => location.reload(); $('login-err').textContent = 'Avvio non riuscito: ' + e.message });
 }

@@ -38,6 +38,7 @@
       <button id="logout" class="ghost" hidden>Esci</button>
     </div>
   </div>
+  <div id="quota" role="status"></div>
 </header>
 
 <main>
@@ -67,8 +68,10 @@
     </form>
     <div id="inv-out" aria-live="polite"><p class="note">Scrivi quanto vuoi versare: l'app propone quante quote intere comprare per avvicinarti ai pesi desiderati, senza vendere nulla.</p></div>
   </article>
-  <article class="card" data-card="income" data-title="Prossimi incassi">
-    <h3>Prossimi incassi</h3>
+  <article class="card" data-card="income" data-title="Incassi">
+    <h3>Incassi</h3>
+    <div id="inc-due" aria-live="polite"></div>
+    <h4>Prossimi</h4>
     <div class="controls"><label>Periodo<select id="inc-months" data-keep><option value="12">12 mesi</option><option value="24">2 anni</option><option value="60">5 anni</option><option value="120">10 anni</option></select></label></div>
     <div id="inc-out"></div>
   </article>
@@ -85,8 +88,8 @@
     <p class="note">I pesi sono per regione: due ETF della stessa regione contano insieme. Lascia vuoto ciò che è fuori dalla strategia (es. i BTP): non entra nel calcolo. La correzione è quanto comprare (+) o vendere (−) per arrivare al peso desiderato con il capitale attuale; con due ETF la quantità è quella da fare su uno solo dei due. Ogni desiderata, copie comprese, si può confrontare in "Analisi".</p>
   </article>
   <article class="card" data-card="area" data-title="Per area"><h3>Per area</h3><div class="hbars" id="al-area"></div></article>
-  <article class="card" data-card="region" data-title="Per regione"><h3>Per regione</h3><div class="hbars" id="al-region"></div></article>
-  <article class="card" data-card="class" data-title="Per classe e strumento"><h3>Per classe e strumento</h3><div class="hbars" id="al-class"></div><div class="hbars" id="al-instr" style="margin-top:10px"></div></article>
+  <article class="card" data-card="region" data-title="Per regione" data-extra><h3>Per regione</h3><div class="hbars" id="al-region"></div></article>
+  <article class="card" data-card="class" data-title="Per classe e strumento" data-extra><h3>Per classe e strumento</h3><div class="hbars" id="al-class"></div><div class="hbars" id="al-instr" style="margin-top:10px"></div></article>
   </div>
 </section>
 
@@ -101,18 +104,29 @@
   </div>
   <div id="x-warn"></div>
   <div class="cards">
-  <article class="card" data-card="map" data-title="Mappa" data-wide id="x-map-card"><h3>Mappa</h3><div class="plot" id="x-map"></div><p class="note" id="x-map-note" hidden>La mappa si vede quando raggruppi per paese.</p></article>
+  <article class="card" data-card="map" data-title="Mappa" data-wide id="x-map-card"><h3>Mappa</h3><div class="plot" id="x-map"></div><p class="note" id="x-map-note" hidden>La mappa si vede quando raggruppi per paese o per dove vendono.</p></article>
   <article class="card" data-card="list" data-title="Elenco" data-wide>
     <h3 id="x-title"></h3>
     <div class="scroll"><table id="x-table"></table></div>
     <button id="x-more" style="margin-top:10px" hidden>Mostra altre 200</button>
+    <div id="x-ops" hidden>
+      <p class="note"><span id="x-ops-rep"></span></p>
+      <details class="note fold"><summary>Come è calcolato</summary>
+        <p>Dove il bilancio non basta, le vendite sono stimate dal settore della società e dalla dimensione delle economie. Le aree indicate in modo generico, come "Europa", sono divise tra i paesi in base al PIL. La colonna "Sede" è la quota per sede legale, per confronto.</p>
+        <p>Fonti: <a href="https://doi.org/10.5281/zenodo.24744818" target="_blank" rel="noopener">MetricsHour, SEC EDGAR Geographic Revenue</a> (licenza MIT) e <a href="https://data.worldbank.org" target="_blank" rel="noopener">Banca Mondiale</a> (CC BY 4.0).</p>
+      </details>
+    </div>
   </article>
-  <article class="card" data-card="overlap" data-title="Sovrapposizione tra ETF" data-wide>
+  <article class="card" data-card="overlap" data-title="Sovrapposizione tra ETF" data-exp="Le composizioni di alcuni ETF sono stimate dall'indice che replicano" data-wide>
     <h3>Sovrapposizione tra ETF</h3>
     <div class="plot" id="x-over"></div>
-    <p class="note">Quanta parte di due ETF è investita nelle stesse società, con lo stesso peso. 0% = nessuna in comune, 100% = identici. Dove la composizione è stimata dall'indice, anche questo dato è una stima.</p>
   </article>
-  <article class="card" data-card="sources" data-title="Da dove vengono i dati" data-wide>
+  <article class="card" data-card="pairs" data-title="ETF più sovrapposti" data-wide data-extra data-exp="Le composizioni di alcuni ETF sono stimate dall'indice che replicano">
+    <h3>ETF più sovrapposti</h3>
+    <div id="x-same"></div><div class="scroll"><table id="x-pairs"></table></div>
+    <p class="note" id="x-pairs-note"></p>
+  </article>
+  <article class="card" data-card="sources" data-title="Da dove vengono i dati" data-extra data-wide>
     <h3>Da dove vengono i dati</h3>
     <div class="scroll"><table id="x-src"></table></div>
     <p class="note"><b>Reale</b>: tutti i titoli in portafoglio, dal file giornaliero dell'emittente. <b>Indice</b>: per gli ETF sintetici, la composizione dell'indice che pagano, non il collaterale. <b>Stima da indice</b>: ETF fisico di cui non c'è il file; si usa l'indice replicato. Per avere quella reale scarica dal sito dell'emittente il file delle partecipazioni (iShares: scheda del fondo, "Partecipazioni", CSV) e caricalo qui.</p>
@@ -128,7 +142,7 @@
     <div class="chips" id="p-chips"></div>
     <label>Dal<input type="date" id="p-start"></label>
     <label>Al<input type="date" id="p-end"></label>
-    <label>Confronta con
+    <label><a class="term" href="#" role="button" aria-haspopup="dialog" data-g="bench">Confronta con</a>
       <input id="p-bench" list="bench-list" placeholder="nessuno, es. VWCE.DE" data-keep>
     </label>
     <button id="p-go" class="primary">Calcola</button>
@@ -139,11 +153,10 @@
     <article class="card" data-card="value" data-title="Valore e capitale investito"><h3>Valore e capitale investito (€)</h3><div class="plot" id="p-value"></div></article>
     <article class="card" data-card="ret" data-title="Rendimento nel tempo"><h3>Rendimento ponderato nel tempo (TWR)</h3><div class="plot" id="p-ret"></div></article>
     <article class="card" data-card="dd" data-title="Discesa dal massimo"><h3>Discesa dal massimo</h3><div class="plot short" id="p-dd"></div></article>
-    <article class="card" data-card="assets" data-title="Contributo di ogni titolo" data-wide><h3>Contributo di ogni titolo nel periodo</h3><div class="scroll"><table id="p-assets" class="pin"></table></div></article>
-    <article class="card" data-card="months" data-title="Riepilogo mensile" data-wide><h3>Riepilogo mensile (TWR %)</h3><div class="scroll"><table class="heat" id="p-heat"></table></div></article>
-    <article class="card" data-card="years" data-title="Riepilogo annuale"><h3>Riepilogo annuale</h3><div class="scroll"><table id="p-years"></table></div></article>
+    <article class="card" data-card="assets" data-title="Contributo di ogni titolo" data-extra data-wide><h3>Contributo di ogni titolo nel periodo</h3><div class="scroll"><table id="p-assets" class="pin"></table></div></article>
+    <article class="card" data-card="months" data-title="Riepilogo mensile" data-extra data-wide><h3>Riepilogo mensile (TWR %)</h3><div class="scroll"><table class="heat" id="p-heat"></table></div></article>
+    <article class="card" data-card="years" data-title="Riepilogo annuale" data-extra><h3>Riepilogo annuale</h3><div class="scroll"><table id="p-years"></table></div></article>
   </div>
-  <p class="note">Ricostruito dai movimenti con i prezzi storici di chiusura. Il TWR esclude l'effetto di versamenti e prelievi, così puoi confrontarlo con un benchmark; l'IRR invece dipende da quando hai versato. Il contributo divide il guadagno di ogni titolo per il capitale medio del periodo. Il saldo iniziale entra al valore di mercato del primo giorno: rendimento e guadagno partono da lì, mentre il capitale versato nel grafico usa i prezzi di carico.</p>
 </section>
 
 <!-- ============================================================ ANALISI -->
@@ -184,6 +197,13 @@
     <div class="head"><h3 id="b-growth-title">Crescita del capitale</h3><label class="tick"><input type="checkbox" id="b-log" data-keep> scala logaritmica</label></div>
     <div class="plot tall" id="b-growth"></div>
   </article>
+  <article class="card" data-card="typical" data-title="Crescita rolling" data-wide>
+    <h3 id="t-title">Crescita rolling</h3>
+    <div class="controls"><label>Durata dell'investimento<select id="t-h"></select></label>
+      <label>Linea<select id="t-line" data-keep><option value="mean">media delle partenze</option><option value="median">mediana (caso tipico)</option></select></label>
+      <label>Fascia di<select id="t-band"></select></label></div>
+    <div class="plot tall" id="t-plot"></div>
+  </article>
   <article class="card" data-card="metrics" data-title="Metriche di rischio e rendimento" data-wide>
     <h3>Metriche di rischio e rendimento</h3>
     <div class="scroll"><table id="b-metrics" class="pin"></table></div>
@@ -191,26 +211,22 @@
   </article>
   <article class="card" data-card="dd" data-title="Drawdown"><h3>Drawdown (perdita dal massimo precedente)</h3><div class="plot" id="b-dd"></div></article>
   <article class="card" data-card="years" data-title="Rendimenti per anno"><h3>Rendimenti per anno solare</h3><div class="plot" id="b-years"></div></article>
-  <article class="card" data-card="rolling" data-title="Partenze diverse e prelievo sostenibile" data-wide>
+  <article class="card" data-card="rolling" data-title="Partenze diverse e prelievo sostenibile" data-extra data-exp="Le partenze si sovrappongono e lo storico più vecchio è ricostruito: sono indicazioni, non previsioni" data-wide>
     <h3 id="r-title"></h3>
     <div class="controls"><label>Durata dell'investimento<select id="r-h"></select></label></div>
     <div class="plot" id="r-plot"></div>
     <div class="scroll"><table id="r-table" class="pin"></table></div>
-    <p class="note">Una finestra parte ogni mese dello storico, quindi il risultato non dipende dal giorno di partenza scelto. Le finestre si sovrappongono: 200 partenze non sono 200 prove indipendenti, soprattutto sulle durate lunghe.</p>
-    <p class="note">Prelievo sostenibile: quanto del capitale iniziale avresti potuto spendere ogni anno, adeguato all'inflazione impostata, arrivando a zero alla fine della durata. "Sicuro" vale per la partenza peggiore. Tasse escluse.</p>
   </article>
-  <article class="card" data-card="grid" data-title="Anno di entrata e di uscita" data-wide>
+  <article class="card" data-card="grid" data-title="Anno di entrata e di uscita" data-extra data-wide>
     <h3 id="r-grid-title"></h3>
     <div class="controls"><label>Portafoglio<select id="r-p"></select></label></div>
     <div class="plot tall" id="r-grid"></div>
-    <p class="note">Ogni casella è il rendimento medio annuo entrando all'inizio dell'anno in basso e uscendo alla fine dell'anno a sinistra.</p>
   </article>
-  <article class="card" data-card="scen" data-title="Scenari storici di stress" data-wide><h3>Scenari storici di stress</h3><div class="scroll"><table id="b-scen" class="pin"></table></div></article>
-  <article class="card" data-card="risk" data-title="Da dove viene il rischio" data-wide>
+  <article class="card" data-card="scen" data-title="Scenari storici di stress" data-extra data-wide><h3>Scenari storici di stress</h3><div class="scroll"><table id="b-scen" class="pin"></table></div></article>
+  <article class="card" data-card="risk" data-title="Da dove viene il rischio" data-extra data-wide>
     <h3>Da dove viene il rischio</h3><div class="scroll"><table id="b-risk"></table></div>
-    <p class="note">Quota delle oscillazioni del portafoglio attuale dovuta a ogni titolo. Se supera il peso, quel titolo rende il portafoglio più mosso di quanto dica il suo valore.</p>
   </article>
-  <article class="card" data-card="corr" data-title="Correlazione tra i titoli" data-wide>
+  <article class="card" data-card="corr" data-title="Correlazione tra i titoli" data-extra data-wide>
     <h3>Correlazione tra i titoli (rendimenti mensili)</h3>
     <div class="plot tall" id="b-corr"></div>
     <p class="note" id="b-corr-note"></p>
@@ -246,19 +262,19 @@
     </div>
   </div>
 
-  <h2 style="margin-top:28px">Monte Carlo: come potrebbe andare</h2>
+  <h2 style="margin-top:28px">Monte Carlo: come potrebbe andare <span class="tag exp" title="Simulazione basata sul passato: mostra una gamma di casi possibili, non una previsione">Sperimentale</span></h2>
   <div class="controls">
     <label>Capitale iniziale €<input type="number" id="mc-init" step="100"></label>
     <label>Versamento mensile €<input type="number" id="mc-month" data-keep value="0" step="50"></label>
     <label>Anni<input type="number" id="mc-years" data-keep value="10" min="1" max="40"></label>
-    <label>Metodo
+    <label><a class="term" href="#" role="button" aria-haspopup="dialog" data-g="boot">Metodo</a>
       <select id="mc-method" data-keep>
         <option value="bootstrap">bootstrap dei mesi storici</option>
         <option value="normal">parametrico (rendimento e volatilità)</option>
       </select>
     </label>
-    <label>Rendimento atteso % annuo<input type="number" id="mc-ret" data-keep step="0.5" placeholder="storico"></label>
-    <label>Volatilità % annua<input type="number" id="mc-vol" data-keep step="0.5" placeholder="storica"></label>
+    <label>Rendimento atteso % annuo (solo parametrico)<input type="number" id="mc-ret" data-keep step="0.5" placeholder="storico"></label>
+    <label>Volatilità % annua (solo parametrico)<input type="number" id="mc-vol" data-keep step="0.5" placeholder="storica"></label>
     <label>Inflazione %<input type="number" id="mc-infl" data-keep value="0" step="0.5"></label>
     <label>Allocazione
       <select id="mc-alloc"><option value="current">attuale</option><option value="lab">laboratorio</option></select>
@@ -271,6 +287,44 @@
     <div class="card"><h3>Distribuzione del valore finale</h3><div class="plot tall" id="mc-hist"></div></div>
   </div>
   <p class="note" id="mc-note"></p>
+
+  <h2 style="margin-top:28px">Frontiera efficiente: rischio e rendimento <span class="tag exp" title="Calcolata sul passato: è una fotografia di ciò che è stato, non una previsione">Sperimentale</span></h2>
+  <p>Per ogni livello di rischio, quale combinazione dei tuoi titoli avrebbe reso di più. È una fotografia del passato, non una previsione né un consiglio.</p>
+  <form class="controls" id="fr-form">
+    <label>Combina<select id="fr-by" data-keep><option value="region">per regione</option><option value="asset">per singolo titolo</option></select></label>
+    <label>Peso minimo di ognuno %<input type="number" id="fr-min" data-keep value="0" min="0" max="100" step="any" required></label>
+    <label>Peso massimo di ognuno %<input type="number" id="fr-max" data-keep value="100" min="0" max="100" step="any" required></label>
+    <label>Storico dal<input type="date" id="fr-start" data-keep></label>
+    <label>Simulazioni<select id="fr-n" data-keep><option value="100">100 (veloce)</option><option value="300" selected>300</option><option value="1000">1.000 (lento)</option></select></label>
+    <label class="tick"><input type="checkbox" id="fr-bonds" data-keep> Includi le obbligazioni</label>
+    <button class="primary" id="fr-go">Calcola</button>
+  </form>
+  <p class="note" id="fr-msg" role="status"></p>
+  <div id="fr-out" hidden>
+    <div class="grid g2">
+      <div class="card"><h3>Rischio e rendimento</h3><div class="plot tall" id="fr-plot"></div></div>
+      <div class="card"><h3>I tuoi portafogli e la frontiera</h3><ul id="fr-list"></ul></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>Pesi di un punto della frontiera ricampionata</h3>
+      <div class="controls">
+        <label class="fr-range">Meno rischio ← punto scelto → più rischio<input type="range" id="fr-point" min="0" max="1" step="1"></label>
+        <label>Confronta anche con<select id="fr-vs"></select></label>
+      </div>
+      <p><b id="fr-at"></b></p>
+      <div class="scroll"><table id="fr-weights" class="pin"></table></div>
+      <p class="note" id="fr-range-note">"8 simulazioni su 10" dice tra quali pesi cambia il risultato usando altri pezzi dello stesso passato: se l'intervallo è largo, quel peso è molto incerto.</p>
+    </div>
+    <details class="note" id="fr-notes"></details>
+  </div>
+  <details class="note" id="fr-help"><summary>Come leggerla e quali limiti ha</summary>
+    <p><b>Cosa mostra:</b> più a destra vuol dire più oscillazioni, più in alto più rendimento. Le linee sono le combinazioni migliori, i simboli i tuoi portafogli.</p>
+    <p><b>Le due linee:</b> quella sottile sceglie i pesi migliori conoscendo già il passato, quindi esagera. Quella spessa fa la media di molte versioni rimescolate dello stesso passato: è la più prudente e quella da guardare.</p>
+    <p><b>È una fotografia del passato:</b> i titoli che hanno reso di più finora possono non farlo più. I rendimenti attesi sono il dato più debole del calcolo: piccoli cambiamenti spostano molto i pesi.</p>
+    <p><b>Il rischio</b> qui è solo la volatilità mensile: non misura le crisi, i cambi di regole o il bisogno di vendere nel momento sbagliato.</p>
+    <p><b>Restano fuori</b> imposte, commissioni e inflazione. Per gli strumenti che non esistevano ancora si usano fondi simili.</p>
+    <p><b>Due ETF della stessa regione</b> spesso sono quasi uguali: per singolo titolo la divisione tra i due è casuale. Per questo si parte dalle regioni.</p>
+  </details>
 </section>
 
 <!-- ============================================================ MOVIMENTI -->
@@ -300,7 +354,8 @@
     <button data-dl="/api/transactions.csv" data-name="movimenti.csv">Movimenti in CSV</button>
     <label class="btn" style="display:inline-flex;align-items:center;color:var(--ink);font-size:15px">Ripristina backup<input type="file" id="restore" accept=".json" style="display:none"></label>
   </div>
-  <div class="card scroll" style="margin-bottom:16px"><table id="a-table"></table></div>
+  <div id="a-report"></div>
+  <div class="card" style="margin-bottom:16px"><div class="scroll"><table id="a-table"></table></div></div>
 
   <h2>Movimenti</h2>
   <div class="card" style="margin-bottom:16px">
@@ -318,9 +373,10 @@
     </form>
     <p class="note">Per le obbligazioni il prezzo è in % del nominale (es. 98,50) e la quantità è il nominale (es. 10000). Per dividendi e cedole scrivi nel campo "Importo" il totale incassato in €.</p>
   </div>
-  <div class="card scroll" style="margin-bottom:16px"><table id="tx-table"></table></div>
+  <div class="card" style="margin-bottom:16px"><div class="scroll"><table id="tx-table"></table></div></div>
 
 </section>
+<p class="foot"><button class="ghost" data-gloss aria-haspopup="dialog">Glossario dei termini</button></p>
 </main>
 
 <dialog id="dlg-asset">
@@ -352,6 +408,7 @@
       <label>Cedole all'anno<select id="af-freq"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></label>
       <label>Note<input id="af-notes"></label>
     </div>
+    <div id="af-report" hidden></div>
     <div id="af-mprices"></div>
     <div class="actions">
       <button type="button" id="af-del" class="danger">Elimina titolo</button>
@@ -361,7 +418,7 @@
   </form>
 </dialog>
 <dialog id="dlg-more" class="sheet" aria-label="Altre pagine">
-  <nav><a href="#simulazioni">Simulazioni</a><a href="#movimenti">Titoli e movimenti</a><button id="more-custom">Personalizza</button></nav>
+  <nav><a href="#simulazioni">Simulazioni</a><a href="#movimenti">Titoli e movimenti</a><button data-gloss>Glossario dei termini</button><button id="more-custom">Personalizza</button></nav>
 </dialog>
 <dialog id="dlg-custom" class="sheet" aria-labelledby="cz-title">
   <div class="head"><h2 id="cz-title">Personalizza</h2><button id="cz-close">Chiudi</button></div>
@@ -380,9 +437,22 @@
   <p class="note">Le scelte valgono solo per questo dispositivo: su telefono e computer puoi avere pagine diverse.</p>
   <p class="sr" id="cz-live" aria-live="polite"></p>
 </dialog>
+<dialog id="dlg-term" class="sheet tip" aria-labelledby="gl-name" aria-describedby="gl-text">
+  <h2 id="gl-name"></h2><div id="gl-text"></div>
+  <div class="actions"><button data-gloss>Tutti i termini</button><button id="gl-ok" autofocus>Chiudi</button></div>
+</dialog>
+<dialog id="dlg-gloss" class="sheet" aria-labelledby="gl-title">
+  <div class="head"><h2 id="gl-title">Glossario dei termini</h2><button id="gl-close">Chiudi</button></div>
+  <label>Cerca<input type="search" id="gl-find" placeholder="es. Sharpe, rateo, costo" autofocus></label>
+  <p class="note" id="gl-count" role="status"></p>
+  <div id="gl-list"></div>
+</dialog>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="https://cdn.plot.ly/plotly-2.35.2.min.js" integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7" crossorigin="anonymous"></script>
+<script src="/static/admin.js"></script>
+<script src="/static/help.js"></script>
+<script src="/static/glossary.js"></script>
+<script src="/static/frontier.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

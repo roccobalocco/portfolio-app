@@ -27,17 +27,64 @@ const UI = (() => {
   // ---- cards
   const box = view => document.querySelector(`#v-${view} .cards`);
   const isWide = (view, c) => P.wide[view + '/' + c.dataset.card] ?? c.hasAttribute('data-wide');
+  const fit = el => el.querySelectorAll('.js-plotly-plot').forEach(p => p.offsetParent && window.Plotly.Plots.resize(p)); // hidden plots cannot be measured
   function layout(view) {
     const b = box(view); if (!b) return;
     const cards = Object.fromEntries([...b.querySelectorAll(':scope > [data-card]')].map(c => [c.dataset.card, c]));
-    state('cards-' + view).forEach(x => { const c = cards[x.key]; c.hidden = !x.on; c.classList.toggle('wide', isWide(view, c)); b.append(c) });
-    b.querySelectorAll('.js-plotly-plot').forEach(p => p.offsetParent && window.Plotly.Plots.resize(p));
+    state('cards-' + view).forEach(x => { const c = cards[x.key]; c.hidden = !x.on; c.classList.toggle('wide', isWide(view, c)); if ('extra' in c.dataset) shut(view, c); b.append(c) });
+    fit(b);
+  }
+  // extra cards start closed; tag and button sit next to the h3 because the pages rewrite its text
+  const moreKey = (view, c) => `more:${view}/${c.dataset.card}`;
+  function shut(view, c) {
+    const open = !!P.ctl[moreKey(view, c)], b = c.querySelector(':scope > .top > button');
+    c.classList.toggle('shut', !open); b.textContent = open ? 'Nascondi' : 'Mostra';
+    b.setAttribute('aria-expanded', open); b.setAttribute('aria-label', `${b.textContent}: ${c.dataset.title}`);
+  }
+  function initTop(view, c) {
+    const top = document.createElement('div'), title = document.createElement('div'), h = c.querySelector(':scope > h3');
+    top.className = 'top'; h.before(top); title.append(h); top.append(title);
+    if (c.dataset.exp) title.insertAdjacentHTML('beforeend', `<span class="tag exp" title="${esc(c.dataset.exp)}">Sperimentale</span>`);
+    if (!('extra' in c.dataset)) return;
+    const b = document.createElement('button'); b.type = 'button'; top.append(b);
+    b.onclick = () => { const k = moreKey(view, c); P.ctl[k] ? delete P.ctl[k] : P.ctl[k] = true; save(); shut(view, c); fit(c) };
   }
   function initCards() {
     document.querySelectorAll('.cards').forEach(b => {
       const view = b.closest('.view').id.slice(2);
+      b.querySelectorAll(':scope > :is([data-extra], [data-exp])').forEach(c => initTop(view, c));
       list('cards-' + view, view, 'Riquadri', [...b.children].map(c => [c.dataset.card, c.dataset.title]), () => layout(view), {cards: true}); layout(view);
     });
+  }
+
+  // ---- long explanations start closed; notes in a row share one block
+  function foldNotes(root) {
+    root.querySelectorAll('p.note:not([id])').forEach(p => {
+      if (p.textContent.trim().length <= 160 || p.closest('details.note')) return;
+      let d = p.previousElementSibling;
+      if (!d?.matches('details.fold')) { d = document.createElement('details'); d.className = 'note fold'; d.innerHTML = '<summary>Dettagli</summary>'; p.before(d) }
+      p.className = ''; d.append(p);
+    });
+  }
+
+  // ---- long lists: this only marks them, the style sheet cuts them on small screens
+  const CAP = 10;
+  function capLists() {
+    document.querySelectorAll('main :is(.scroll, .hbars, .adm)').forEach(el => {
+      const t = el.querySelector('table'), n = t ? t.tBodies[0]?.rows.length || 0 : el.querySelectorAll(':scope > .r').length;
+      const cap = n > CAP && !t?.querySelector('tbody :is(input:not([type=checkbox], [type=file]), select)'); // never hide fields to fill in
+      el.classList.toggle('cap', cap); if (!cap) return;
+      let b = el.nextElementSibling;
+      if (!b?.matches('.capb')) {
+        b = document.createElement('button'); b.type = 'button'; b.className = 'capb'; el.after(b);
+        b.onclick = () => { el.classList.toggle('all'); capLists(); if (!el.classList.contains('all')) b.scrollIntoView({block: 'center'}) };
+      }
+      const all = el.classList.contains('all'), s = all ? 'Mostra meno' : t?.dataset.total > n ? `Mostra i primi ${n}` : `Mostra tutti (${n})`;
+      if (b.textContent !== s) { b.textContent = s; b.setAttribute('aria-expanded', all) } // unchanged text must not wake the observer again
+    });
+  }
+  function initCaps() {
+    new MutationObserver(ms => ms.some(m => !m.target.closest('.plot')) && capLists()).observe(document.querySelector('main'), {childList: true, subtree: true}); capLists();
   }
 
   // ---- controls that keep their value: any element with data-keep
@@ -95,10 +142,11 @@ const UI = (() => {
     $('cz-reset').onclick = () => {
       Object.keys(LISTS).filter(id => LISTS[id].view === view).forEach(id => { delete P.lists[id] });
       Object.keys(P.wide).filter(k => k.startsWith(view + '/')).forEach(k => delete P.wide[k]);
+      Object.keys(P.ctl).filter(k => k.startsWith(`more:${view}/`)).forEach(k => delete P.ctl[k]);
       save(); Object.values(LISTS).filter(l => l.view === view).forEach(l => l.change()); render();
     };
     $('cz-close').onclick = () => $('dlg-custom').close();
   }
   const toggleHide = () => { P.hide = !P.hide; save(); look(); onLook() };
-  return {get p() { return P }, save, list, keys, layout, initCards, initKeep, initDialog, openDialog, toggleHide};
+  return {get p() { return P }, save, list, keys, fit, initCards, foldNotes, initCaps, initKeep, initDialog, openDialog, toggleHide};
 })();
