@@ -368,6 +368,7 @@ class BacktestReq(BaseModel):
     initial: float = Field(10000, gt=0, le=1e9)
     monthly: float = Field(0, ge=0, le=1e7)
     inflation: float = Field(0, ge=-0.05, le=0.5)
+    rolls: bool = True
 
 
 class Payment(BaseModel):
@@ -805,7 +806,7 @@ def run_backtest(r: BacktestReq):
              for p in r.portfolios]
     with _heavy:
         return _clean(analytics.backtest(ports, r.start, r.end, r.rebalance, r.rf, band=r.band, band_rel=r.band_rel,
-                                     initial=r.initial, monthly=r.monthly, inflation=r.inflation))
+                                     initial=r.initial, monthly=r.monthly, inflation=r.inflation, rolls=r.rolls))
 
 
 @api.get("/api/correlation")

@@ -51,15 +51,16 @@ export type DateMetric = 'dd_peak' | 'dd_trough' | 'dd_recovery';
 export interface Failed { error: string }
 /** Every start of a holding time: `growth` has one value a month. */
 export interface Rolling {
-  dates: string[]; cagr: N[]; n: number; min: N; p10: N; median: N; p90: N; max: N; worst_start: string; loss: N; swr_min: N; swr_median: N; beats?: N;
+  cagr: N[]; n: number; min: N; p10: N; median: N; p90: N; max: N; worst_start: string; loss: N; swr_min: N; swr_median: N; beats?: N;
   growth: Record<'mean' | 'p10' | 'median' | 'p90', N[]>;
 }
 export interface BacktestResult {
   name: string; vs: string | null; metrics: Partial<Record<Metric, N> & Record<DateMetric, string | null>>;
-  dates: string[]; index: N[]; wealth: N[]; drawdown: N[]; rolling: Record<string, Rolling>; yearly: {year: number; return: number}[]; scenarios: {name: string; from: string; to: string; return: N}[];
+  index: N[]; wealth: N[]; drawdown: N[]; rolling: Record<string, Rolling>; yearly: {year: number; return: number}[]; scenarios: {name: string; from: string; to: string; return: N}[];
 }
 export interface Proxy { portfolio?: string; asset: string; proxy: string; from: string; to: string }
-export interface Backtest { error?: undefined; start: string; end: string; results: BacktestResult[]; warnings: string[]; proxies: Proxy[]; repairs: Record<string, number>; limit: {date: string; label: string} }
+/** The lines share `dates`; every rolling line starts at the beginning of `rolling_dates`. */
+export interface Backtest { error?: undefined; dates: string[]; rolling_dates: string[]; start: string; end: string; results: BacktestResult[]; warnings: string[]; proxies: Proxy[]; repairs: Record<string, number>; limit: {date: string; label: string} }
 /** What the analysis page keeps: the answer plus the amounts it was asked with. */
 export type Report = Backtest & {money: {initial: number; monthly: number; inflation: number}};
 export interface Correlation { labels: string[]; matrix: N[][]; months: number; weight: number[]; risk: number[]; from: string; to: string }

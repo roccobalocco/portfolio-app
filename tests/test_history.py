@@ -52,7 +52,12 @@ def test_backtest_uses_old_proxy_and_metrics_ignore_thinning(monkeypatch):
     a, b = analytics.backtest(p()), analytics.backtest(p(), raw=True)
     assert a["start"] == "2000-01-03" and [x["proxy"] for x in a["proxies"]] == ["EIMI.MI", "VEIEX"]
     x, y = a["results"][0], b["results"][0]
-    assert x["metrics"] == y["metrics"] and len(x["dates"]) < len(y["dates"]) / 4
+    assert x["metrics"] == y["metrics"] and len(a["dates"]) == len(x["wealth"]) == len(x["index"]) < len(y["dates"]) / 4
+    assert "dates" not in x and a["dates"][0] == y["dates"][0] and a["dates"][-1] == y["dates"][-1]
+    for h, r in y["rolling"].items():  # the page takes the first days of the shared list
+        assert a["rolling_dates"][:len(x["rolling"][h]["cagr"])] == r["dates"] and x["rolling"][h]["median"] == r["median"]
+    short = analytics.backtest(p(), rolls=False)
+    assert short["results"][0]["rolling"] == {} and short["results"][0]["metrics"] == x["metrics"]
     assert x["metrics"]["total"] == pytest.approx(BASE.iloc[-1] / BASE.iloc[0] - 1, abs=1e-5)
 
 

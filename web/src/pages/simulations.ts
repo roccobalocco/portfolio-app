@@ -48,9 +48,9 @@ async function runLab() {
   try {
     const r = await api<Backtest | Failed>('/api/backtest', {method: 'POST', body: {portfolios: [
       {name: 'Attuale', components: S.comps.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))},
-      {name: 'Laboratorio', components: components()}], rebalance: 'Y', rf: riskFree()}});
+      {name: 'Laboratorio', components: components()}], rebalance: 'Y', rf: riskFree(), rolls: false}});
     if (r.error !== undefined) throw new Error(r.error);
-    plot('lab-plot', r.results.map(s => ({x: s.dates, y: s.index.map(v => (v ?? 0) * 10000), name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), width: 2}, hovertemplate: '%{y:,.0f} €'})), {margin: {l: 56, r: 16, t: 8, b: 30}});
+    plot('lab-plot', r.results.map(s => ({x: r.dates, y: s.index.map(v => (v ?? 0) * 10000), name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), width: 2}, hovertemplate: '%{y:,.0f} €'})), {margin: {l: 56, r: 16, t: 8, b: 30}});
     $('lab-metrics').innerHTML = `<thead><tr><th></th>${r.results.map(s => `<th class="num"><span class="sw" style="background:${colorFor(s.name)}"></span>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
       METRICS.map(([l, k, f]) => `<tr><td>${l}</td>${r.results.map(s => `<td class="num">${esc(f(s.metrics[k]))}</td>`).join('')}</tr>`).join('') +
       `<tr><td colspan="${r.results.length + 1}" class="small muted">Dal ${fmtDate(r.start)}, ribilanciamento annuale${r.warnings?.length ? ' · ' + esc(r.warnings.join('; ')) : ''}${r.proxies?.length ? ' · storico allungato con proxy per ' + new Set(r.proxies.map(x => x.asset)).size + ' titoli' : ''}</td></tr></tbody>`; mark($('lab-metrics'));

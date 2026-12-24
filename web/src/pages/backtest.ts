@@ -61,7 +61,7 @@ function renderBacktest(r: Report) {
   $('b-warn').innerHTML = r.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('') + proxyNote(r) + histNote(r);
   const log = input('b-log').checked;
   // a new array each time: Plotly leaves the axes alone when it gets the same one
-  const lines = (key: 'wealth' | 'drawdown', fmt: string) => r.results.map(s => ({x: s.dates, y: [...s[key]], name: s.name, type: 'scatter', mode: 'lines',
+  const lines = (key: 'wealth' | 'drawdown', fmt: string) => r.results.map(s => ({x: r.dates, y: [...s[key]], name: s.name, type: 'scatter', mode: 'lines',
     line: {color: colorFor(s.name), dash: DASH[variant(s.name)], width: s.name === CUR ? 2.5 : 2}, hovertemplate: fmt}));
   const own = r.money.initial !== 10000 || r.money.monthly, lost = UI.p.hide && own;
   $('b-growth-title').textContent = `Crescita di ${eur(r.money.initial, 0)}${r.money.monthly ? ` più ${eur(r.money.monthly, 0)} al mese` : ''}${r.money.inflation ? ', in euro del primo giorno' : ''}`;

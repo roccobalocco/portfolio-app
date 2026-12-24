@@ -32,7 +32,7 @@ function drawRolling(r: Report) {
   const h = select('r-h').value, rows = r.results.filter(s => s.rolling[h]);
   if (!rows.length) { $('r-title').textContent = 'Storico troppo corto per le finestre mobili'; return }
   $('r-title').textContent = `Rendimento medio annuo tenendo l'investimento ${years(h)}: ${nf(0).format(rows[0]!.rolling[h]!.n)} partenze`;
-  plot('r-plot', rows.map(s => ({x: s.rolling[h]!.dates, y: s.rolling[h]!.cagr, name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), dash: DASH[variant(s.name)], width: s.name === CUR ? 2.5 : 2}, hovertemplate: '%{y:+.1%}'})),
+  plot('r-plot', rows.map(s => ({x: r.rolling_dates.slice(0, s.rolling[h]!.cagr.length), y: s.rolling[h]!.cagr, name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), dash: DASH[variant(s.name)], width: s.name === CUR ? 2.5 : 2}, hovertemplate: '%{y:+.1%}'})),
     {xaxis: {title: {text: 'giorno di partenza', font: {size: 12, color: C.muted}}, gridcolor: C.line, linecolor: C.line}, yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}, legend: {orientation: 'h', y: -0.25, font: {size: 12}}});
   const vs = r.results.find(s => s.vs)?.vs, p = (v: number | null) => `<td class="num ${sgn(v)}">${pct(v, 1)}</td>`;
   $('r-table').innerHTML = `<thead><tr><th>Portafoglio</th><th class="num">Peggiore</th><th>partendo da</th><th class="num">10% peggiori sotto</th><th class="num">Mediana</th><th class="num">10% migliori sopra</th><th class="num">Migliore</th><th class="num">Partenze in perdita</th><th class="num">Prelievo annuo sicuro</th><th class="num">Prelievo mediano</th><th class="num">${vs ? 'Batte ' + esc(vs) : ''}</th></tr></thead><tbody>` +

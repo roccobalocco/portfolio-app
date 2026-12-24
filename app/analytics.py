@@ -601,13 +601,14 @@ def month_steps(idx):
     return np.column_stack([np.where(e <= idx[-1], idx.searchsorted(e, side="right") - 1, -1) for e in ends]).astype(np.int32)
 
 
-def rolling(s, bench=None, inflation=0.0, initial=10000.0, monthly=0.0, steps=None):
+def rolling(s, bench=None, inflation=0.0, initial=10000.0, monthly=0.0, steps=None, light=None):
     """Every possible holding period of N years, one starting on each trading day: the start date stops mattering.
-    `growth`: the money after each month, over all those starts (deposits as in `wealth`, in euros of the first day)."""
+    `growth`: the money after each month, over all those starts (deposits as in `wealth`, in euros of the first day).
+    light: decimals of the money for the page, which gets the days once from `backtest`."""
     steps = month_steps(s.index) if steps is None else steps
     v = s.values
     b = bench.reindex(s.index).ffill().values if bench is not None else None
-    out = {}
+    out, cents = {}, 2 if light is None else light
     for h in HORIZONS:
         L = 12 * h
         k = int((steps[:, L] >= 0).sum()) if steps.shape[1] > L else 0
@@ -625,20 +626,22 @@ def rolling(s, bench=None, inflation=0.0, initial=10000.0, monthly=0.0, steps=No
         q = np.quantile(money, [.1, .5, .9], axis=0)
         thin = slice(None, None, 5)  # the line needs one point a week, the numbers use every start
         out[str(h)] = {
-            "dates": _days(s.index[:k][thin]), "cagr": [_f(x) for x in r[thin]], "n": k,
+            **({"dates": _days(s.index[:k][thin])} if light is None else {}), "cagr": [_f(x, 6 if light is None else 4) for x in r[thin]], "n": k,
             "min": _f(lo), "p10": _f(p10), "median": _f(med), "p90": _f(p90), "max": _f(hi),
             "worst_start": s.index[r.argmin()].strftime("%Y-%m-%d"), "loss": _f((r < 0).mean()),
             "swr_min": _f(spend.min()), "swr_median": _f(np.median(spend)),
-            "growth": {"mean": [_f(x, 2) for x in money.mean(axis=0)], **{n: [_f(x, 2) for x in y] for n, y in zip(("p10", "median", "p90"), q)}}}
+            "growth": {"mean": [_f(x, cents) for x in money.mean(axis=0)], **{n: [_f(x, cents) for x in y] for n, y in zip(("p10", "median", "p90"), q)}}}
         if b is not None:
             out[str(h)]["beats"] = _f((r > (b[pos[:, -1]] / b[pos[:, 0]]) ** (1 / h) - 1).mean())
     return out
 
 
 def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=False, only_series=False,
-             band=0.05, band_rel=0.25, initial=10000.0, monthly=0.0, inflation=0.0):
+             band=0.05, band_rel=0.25, initial=10000.0, monthly=0.0, inflation=0.0, rolls=True):
     """portfolios: [{name, components:[{chain:[...], weight}]}]. First one is the reference.
-    Long daily series are thinned to weekly for the charts, unless `raw`: the metrics always use every day."""
+    Long daily series are thinned to weekly for the charts, unless `raw`: the metrics always use every day.
+    Without `raw` the days are sent once for all the lines and the lines have only the decimals the page needs.
+    rolls: also every possible holding period."""
     for p in portfolios:
         for c in p["components"]:
             c["chain"] = extend(c["chain"])
@@ -716,7 +719,8 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
     ref_k = next((k for k, (p, _) in enumerate(results) if p.get("is_benchmark")), None)
     ref = results[ref_k][1].reindex(allidx).ffill() if ref_k is not None else None
     out = []
-    steps = month_steps(allidx)
+    steps = month_steps(allidx) if rolls else None
+    light = None if raw else 0 if initial >= 1000 else 2  # small amounts need the cents, or the line has steps
     for k, (p, s) in enumerate(results):
         s = s.reindex(allidx).ffill().bfill()
         dd = s / s.cummax() - 1
@@ -741,16 +745,17 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
         out.append({
             "name": p["name"],
             "metrics": {**metrics(s, rf, ref if ref is not None and k != ref_k else None), **sums, "rebalances": p["_rebalances"]},
-            "wealth": [_f(x, 2) for x in money[k_]],
+            "wealth": [_f(x, 2 if raw else light) for x in money[k_]],
             "vs": results[ref_k][0]["name"] if ref_k is not None else None,
-            "dates": _days(s.index[k_]),
-            "index": [_f(x) for x in s[k_]],
-            "drawdown": [_f(x) for x in dd[k_]],
-            "rolling": rolling(s, ref if ref is not None and k != ref_k else None, inflation, initial, monthly, steps),
+            **({"dates": _days(s.index[k_])} if raw else {}),
+            "index": [_f(x, 6 if raw else 5) for x in s[k_]],
+            "drawdown": [_f(x, 6 if raw else 4) for x in dd[k_]],
+            "rolling": rolling(s, ref if ref is not None and k != ref_k else None, inflation, initial, monthly, steps, light) if rolls else {},
             "yearly": [{"year": d.year, "return": _f(v)} for d, v in y.items()],
             "scenarios": scen,
         })
-    return {"start": allidx[0].strftime("%Y-%m-%d"), "end": allidx[-1].strftime("%Y-%m-%d"),
+    days = {} if raw else {"dates": _days(allidx[k_]), "rolling_dates": _days(allidx[::5]) if rolls else []}
+    return {**days, "start": allidx[0].strftime("%Y-%m-%d"), "end": allidx[-1].strftime("%Y-%m-%d"),
             "rebalance": rebalance, "results": out, "warnings": warnings, "proxies": proxies_used,
             "repairs": repairs, "limit": {"date": limit[0].strftime("%Y-%m-%d"), "label": limit[1]}}
 
