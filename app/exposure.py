@@ -13,11 +13,13 @@ import re
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from pathlib import Path
 
 import httpx
 import openpyxl
 
-from . import analytics, countries, db, readers
+from . import analytics, countries, db, prices, readers
 from .countries import UNKNOWN
 from .readers import norm, num
 
@@ -59,16 +61,11 @@ HEAD = {
 
 def _rows(data):
     if data[:2] == b"PK":
-        return [["" if c is None else c for c in r] for r in
-                openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True)]
+        return list(readers._xlsx(data, sheets=1))
     if data[:4] == b"\xd0\xcf\x11\xe0":
         return list(readers._xls(data))
     import csv
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = data.decode("cp1252", "replace")
-    best = []
+    text, best = readers.decode(data), []
     for sep in ",;\t":
         rows = list(csv.reader(text.splitlines(), delimiter=sep))
         if any(_columns(r) for r in rows[:40]):
@@ -110,7 +107,7 @@ def parse(data):
 
 
 def _download(isin):
-    r = httpx.get(DWS_URL.format(isin), timeout=25, follow_redirects=True)
+    r = prices.http().get(DWS_URL.format(isin), timeout=25, follow_redirects=True)
     r.raise_for_status()
     rows = parse(r.content)
     title = openpyxl.load_workbook(io.BytesIO(r.content), read_only=True).worksheets[0].title
@@ -224,16 +221,69 @@ def _load():
     return out
 
 
+# ------------------------------------------------------------------ where the companies sell (experimental)
+# My assumptions: share of sales made at home by a developed-market company, by sector. For the USA the medians in revenue.json win.
+HOME = {"Finanza": .75, "Servizi pubblici": .8, "Immobiliare": .85, "Comunicazioni": .7, "Consumi difensivi": .5, "Consumi ciclici": .45,
+        "Energia": .55, "Industria": .45, "Salute": .35, "Materiali": .4, "Tecnologia": .3, NO_SECTOR: .5}
+
+
+@lru_cache(maxsize=1)
+def _revenue():
+    """(GDP shares, USA home share by sector, {isin: {country: share of sales}}), built by scripts/revenue.py."""
+    d = json.loads((Path(__file__).parent / "revenue.json").read_text(encoding="utf-8"))
+    table = {}
+    for c in d["companies"]:
+        tot = sum(c["shares"].values())  # the file is rounded
+        table |= dict.fromkeys(c["isin"], {k: v / tot for k, v in c["shares"].items()})
+    return d["gdp"], d["us_home"], table
+
+
+@lru_cache(maxsize=None)
+def _estimate(country, sector):
+    # shortcut: sales abroad follow GDP, not trade links; replace with real data by adding companies to revenue.json
+    if country == UNKNOWN:
+        return {UNKNOWN: 1.0}
+    gdp, us_home, _ = _revenue()
+    home = HOME.get(sector, HOME[NO_SECTOR])
+    if country == "USA":
+        home = us_home.get(sector, home)
+    elif countries.COUNTRIES[country]["area"] == "Emergenti":
+        home = min(home + .15, .9)
+    abroad = sum(v for c, v in gdp.items() if c != country)
+    return {c: (1 - home) * v / abroad for c, v in gdp.items() if c != country} | {country: home}
+
+
+def operations(row, bond=False):
+    """{country: share of sales} of one holding. The result is shared: do not change it."""
+    if bond:
+        return {row[2]: 1.0}
+    return _revenue()[2].get(row[1]) or _estimate(row[2], row[3])
+
+
+def _operations(rows, bond):
+    """({country: weight}, weight held in companies with reported sales)"""
+    table, out, same, reported = _revenue()[2], defaultdict(float), {}, 0.0
+    for r in rows:  # rows with the same split are added up first: a fund has over 1,000 rows and few distinct splits
+        k = r[1] if not bond and r[1] in table else (r[2], r[3])
+        reported += r[4] if k == r[1] else 0
+        same.setdefault(k, [r, 0.0])[1] += r[4]
+    for r, w in same.values():
+        for c, x in operations(r, bond).items():
+            out[c] += w * x
+    return out, reported
+
+
 def summary():
     out = []
     for p, c in _load():
+        sales, reported = _operations(c["rows"], is_bond(p))
         by = {"countries": defaultdict(float), "sectors": defaultdict(float)}
         for r in c["rows"]:
             by["countries"][r[2]] += r[4]
             by["sectors"][r[3]] += r[4]
         out.append({"id": p["id"], "name": p["name"], "symbol": p["symbol"], "value": p["value"], "bond": is_bond(p),
                     "replication": p["replication"], "method": c["method"], "source": c["source"], "date": c["date"],
-                    "count": len(c["rows"]), **by})
+                    "count": len(c["rows"]), "operations": sales, "reported": reported, **by})
     return {"assets": out, "countries": countries.COUNTRIES, "updated": analytics.today()}
 
 
@@ -244,6 +294,13 @@ def _key(name):
     return norm(_LEGAL.sub(" ", re.sub(r"[^a-z0-9 ]", " ", name.lower())))
 
 
+def _company(isin, name, by_name):
+    """Same company in different files: by ISIN, or by name when a file has none."""
+    k = isin or by_name.get(_key(name)) or "n:" + _key(name)
+    by_name.setdefault(_key(name), k)
+    return k
+
+
 def holdings(asset_id=None, bonds=True):
     """All the companies held, across funds or inside one: [name, isin, country, sector, value, funds]."""
     tot, by_name = {}, {}
@@ -251,8 +308,7 @@ def holdings(asset_id=None, bonds=True):
         if (asset_id is not None and p["id"] != asset_id) or (not bonds and is_bond(p)):
             continue
         for name, isin, country, sector, w, _ in c["rows"]:
-            k = isin or by_name.get(_key(name)) or "n:" + _key(name)
-            by_name.setdefault(_key(name), k)
+            k = _company(isin, name, by_name)
             t = tot.setdefault(k, [name, isin, country, sector, 0.0, []])
             t[4] += w * p["value"]
             tag = p["symbol"] or p["name"]
@@ -261,21 +317,37 @@ def holdings(asset_id=None, bonds=True):
     return sorted(tot.values(), key=lambda t: -t[4])
 
 
+SAME = .95
+
+
 def overlap():
     """Share of two funds invested in the same companies: sum of the smaller weight of each one."""
-    by_name, funds = {}, []
+    by_name, label, funds = {}, {}, []
     for p, c in sorted(_load(), key=lambda x: x[1]["method"] == "upload"):  # rows with an ISIN first
         if is_bond(p) or c["method"] in ("direct", "missing"):
             continue
         w = defaultdict(float)
         for name, isin, _, _, x, _ in c["rows"]:
-            k = isin or by_name.get(_key(name)) or "n:" + _key(name)
-            by_name.setdefault(_key(name), k)
+            k = _company(isin, name, by_name)
+            label.setdefault(k, name)
             w[k] += x
         funds.append((p["value"], p["symbol"] or p["name"], p["name"], w))
     funds.sort(key=lambda f: -f[0])
-    return {"labels": [f[1] for f in funds], "names": [f[2] for f in funds],
-            "matrix": [[sum(min(x, b[3][k]) for k, x in a[3].items() if k in b[3]) for b in funds] for a in funds]}
+    common = lambda a, b: {k: min(x, b[3][k]) for k, x in a[3].items() if k in b[3]}
+    matrix = [[sum(common(a, b).values()) for b in funds] for a in funds]
+    # two funds on the same index are one choice bought twice: listed apart, and once in the other pairs (the larger one)
+    pairs, same, twin = [], [], set()
+    for i, a in enumerate(funds):
+        group = [j for j in range(i + 1, len(funds)) if j not in twin and matrix[i][j] >= SAME] if i not in twin else []
+        twin.update(group)
+        if group:
+            same.append([i, *group])
+    for i, a in enumerate(funds):
+        for j in range(i + 1, len(funds)):
+            if matrix[i][j] >= .05 and not {i, j} & twin:
+                both = common(a, funds[j])
+                pairs.append({"a": i, "b": j, "share": matrix[i][j], "top": [label[k] for k in sorted(both, key=both.get, reverse=True)[:3]]})
+    return {"labels": [f[1] for f in funds], "names": [f[2] for f in funds], "matrix": matrix, "pairs": sorted(pairs, key=lambda p: -p["share"]), "same": same}
 
 
 def upload(asset_id, name, data):

@@ -6,7 +6,7 @@ import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, main, prices, readers
+from app import db, exposure, main, prices, readers
 
 HEAD = ["Titolo", "Stato", "Segno", "Q.tà immessa", "Q.tà eseguita", "P.zo immesso", "P.zo medio", "Mercato", "Data e ora"]
 POS = ["Titolo", "ISIN", "Simbolo", "Mercato", "Strumento", "Valuta", "Quantità", "P.zo medio di carico",
@@ -228,3 +228,17 @@ def test_user_changes_recognised_columns():
                                  ("15/12/2026", "2026-12-15"), ("Totale", None)])
 def test_dates(s, v):
     assert readers.when(s) == v
+
+
+def test_small_file_with_a_huge_grid_is_refused(cl):
+    import openpyxl
+    from openpyxl.utils import get_column_letter
+    wb = openpyxl.Workbook()
+    for i in range(1, 101):
+        wb.active[f"{get_column_letter(16384)}{i}"] = 1
+    b = io.BytesIO()
+    wb.save(b)
+    assert len(b.getvalue()) < 20_000
+    for read in (lambda: readers.read_file("a.xlsx", b.getvalue()), lambda: exposure.parse(b.getvalue())):
+        with pytest.raises(readers.ReadError, match="troppo grande"):
+            read()
