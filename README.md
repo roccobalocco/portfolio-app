@@ -60,6 +60,7 @@ Il server verifica il token di chi accede e usa quello stesso token per leggere 
 | `FIREBASE_PROJECT_ID` | ID del progetto; se manca l'app parte in modalità locale |
 | `FIREBASE_API_KEY` | identificativo web pubblico di Firebase, non è un segreto |
 | `FIREBASE_AUTH_DOMAIN` | facoltativa, predefinita `<progetto>.firebaseapp.com` |
+| `PASSWORD_LOGIN` | facoltativa: `1` mostra anche il login con e-mail e password; se manca si entra solo con Google |
 | `DATA_KEY` | **segreta**: chiave che cifra i dati; se manca il server non parte |
 
 ### Utenti e amministratori
@@ -68,9 +69,9 @@ Ogni documento `allowed/{email}` ha `role` (`user` o `admin`), `status` (`active
 
 ### Account e password
 
-Dal pulsante **Account** ognuno vede come entra, cambia o aggiunge la password, esce ed elimina il proprio account. Le password le gestisce Firebase: non passano mai dal server dell'app. Finché il metodo e-mail e password è spento, la pagina lo dice e il login con Google funziona come sempre.
+Dal pulsante **Account** ognuno vede come entra, cambia o aggiunge la password, esce ed elimina il proprio account. Le password le gestisce Firebase: non passano mai dal server dell'app. Di base si entra **solo con Google** e la pagina non mostra le password.
 
-Per attivarlo, nella console Firebase:
+Per attivare anche e-mail e password metti `PASSWORD_LOGIN=1` tra le variabili e, nella console Firebase:
 
 1. **Authentication → Metodo di accesso**: attiva **Email/Password**. Lascia spento "Link email".
 2. **Authentication → Impostazioni → Criteri per le password**: lunghezza minima 12, modalità "Richiedi", nessun altro requisito. La pagina chiede già 12 caratteri, ma è questa impostazione che li impone davvero, anche a chi sceglie la password dal link ricevuto.
@@ -134,3 +135,9 @@ I messaggi dei commit seguono la convenzione di semantic-release (Conventional C
 - Le obbligazioni (es. BTP) non hanno quotazioni su Yahoo: hanno il prezzo manuale (in % del nominale) e un ETF proxy (predefinito `IITB.MI`) per il backtest.
 - Per gli ETF nati da poco, lo storico del backtest si allunga con una catena di proxy (automatica per regione, oppure indicata a mano nel campo "Proxy storico extra", es. `EIMI.MI`). Prima del 2008 circa si usano fondi USA sugli stessi mercati convertiti in euro (fino al 1996 per un portafoglio con tutte le regioni), un MSCI World con dividendi stimati all'1,5% annuo e, per i titoli di Stato, un indice calcolato dai rendimenti a 10 anni (FRED). I salti di prezzo che il mercato di riferimento non conferma vengono corretti e contati nella pagina.
 - I dati di Yahoo Finance sono gratuiti e non ufficiali: vanno bene per l'analisi personale, non per operare.
+
+## Licenza
+
+Copyright (C) 2026 roccobalocco. Il codice è distribuito con licenza [GNU AGPL 3.0](LICENSE) (`AGPL-3.0-only`), senza alcuna garanzia: chi distribuisce una versione modificata, o la offre come servizio online, deve darne il codice sorgente con la stessa licenza.
+
+Restano con le proprie licenze i dati in `app/revenue.json` (MetricsHour, MIT; Banca Mondiale, CC BY 4.0). Il logo Google è un marchio di Google e non è coperto da questa licenza.

@@ -225,3 +225,9 @@ def test_page_uses_the_google_logo_and_a_strict_policy(env):
     assert page.status_code == cl.get("/static/google-g.svg").status_code == 200
     script = next(d for d in page.headers["content-security-policy"].split("; ") if d.startswith("script-src"))
     assert "unsafe" not in script
+
+
+def test_password_login_is_shown_only_on_request(env, monkeypatch):
+    assert env[0].get("/api/config").json()["passwords"] is False
+    monkeypatch.setattr(cloud, "PASSWORDS", True)
+    assert env[0].get("/api/config").json()["passwords"] is True

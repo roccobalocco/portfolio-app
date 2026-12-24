@@ -18,6 +18,7 @@ from fastapi import HTTPException
 PROJECT = os.environ.get("FIREBASE_PROJECT_ID", "").strip()
 API_KEY = os.environ.get("FIREBASE_API_KEY", "").strip()   # public web identifier, not a secret
 AUTH_DOMAIN = os.environ.get("FIREBASE_AUTH_DOMAIN", "").strip() or f"{PROJECT}.firebaseapp.com"
+PASSWORDS = os.environ.get("PASSWORD_LOGIN", "").strip() == "1"  # only shows the forms: what is really allowed is set in the Firebase console
 MAX_SESSION = 30 * 86400  # after 30 days Google login is asked again
 FRESH = 300        # deleting the account needs a login made in the last 5 minutes, as Firebase itself asks
 RECHECK = 300  # a disabled account, a revoked session or a change made in the Firebase console is noticed within 5 minutes
