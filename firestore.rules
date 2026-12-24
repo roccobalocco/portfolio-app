@@ -1,11 +1,65 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // ogni utente vede e modifica solo il proprio documento
-    match /portfolios/{uid} {
-      allow read, write: if request.auth != null
-                         && request.auth.uid == uid
-                         && request.auth.token.email_verified == true;
+    // chi puo' entrare: un documento allowed/{email minuscola} con role, status e, se serve, daily
+    function me() {
+      return request.auth.token.email.lower();
+    }
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    // una sola lettura per controllo; se il documento manca la regola fallisce, quindi nega
+    function myEntry() {
+      return get(/databases/$(database)/documents/allowed/$(me())).data;
+    }
+    function member() {
+      return verified() && myEntry().status == 'active';
+    }
+    function owner(uid) {
+      return verified() && request.auth.uid == uid && myEntry().status == 'active';
+    }
+    function admin() {
+      return verified() && myEntry().status == 'active' && myEntry().role == 'admin';
+    }
+
+    // portafogli cifrati: solo il proprietario, nemmeno gli amministratori
+    match /users/{uid} {
+      allow get: if owner(uid);
+      allow create, update: if owner(uid)
+                            && request.resource.data.keys().hasOnly(['revs'])
+                            && request.resource.data.revs is map;
+      match /data/{table} {
+        allow get: if owner(uid);
+        allow create, update: if owner(uid)
+                              && request.resource.data.keys().hasOnly(['data'])
+                              && request.resource.data.data is bytes;
+      }
+    }
+
+    function validEntry(d) {
+      return d.keys().hasAll(['role', 'status']) && d.keys().hasOnly(['role', 'status', 'daily'])
+             && d.role in ['user', 'admin'] && d.status in ['active', 'blocked']
+             && (!('daily' in d) || (d.daily is int && d.daily >= 1 && d.daily <= 5000));
+    }
+    match /allowed/{email} {
+      allow get: if verified() && (email == me() || admin());
+      allow list: if admin();
+      allow create, update: if admin() && validEntry(request.resource.data)
+                            // un amministratore non puo' bloccare o declassare se stesso
+                            && (email != me() || (request.resource.data.role == 'admin' && request.resource.data.status == 'active'));
+      allow delete: if admin() && email != me();
+    }
+
+    // titoli senza prezzo da gestire: anonimi, nessun campo puo' dire chi li ha chiesti
+    function newTicket(d) {
+      return d.keys().hasAll(['status', 'tries', 'created']) && d.keys().hasOnly(['status', 'tries', 'created'])
+             && d.status == 'open' && d.tries is int && d.tries == 0
+             && d.created is string && d.created.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
+    }
+    match /tickets/{isin} {
+      allow get: if member();
+      allow create: if member() && isin.matches('[A-Z]{2}[A-Z0-9]{9}[0-9]') && newTicket(request.resource.data);
+      allow list, update, delete: if admin();
     }
     // tutto il resto resta chiuso
   }

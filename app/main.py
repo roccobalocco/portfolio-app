@@ -1,17 +1,19 @@
 """FastAPI server: JSON API + static single-page frontend. Run: python -m uvicorn app.main:app
 
 Local mode (default): data in data/portfolio.db, no login, answers only to this computer.
-Cloud mode (FIREBASE_PROJECT_ID set): Firebase login required, data in the user's Firestore document."""
+Cloud mode (FIREBASE_PROJECT_ID set): Firebase login required, data encrypted in the user's Firestore documents."""
 import datetime as dt
 import json
+import logging
 import os
 import re
 import sqlite3
+import threading
 from typing import Literal, Optional
 
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
@@ -19,18 +21,22 @@ from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, NonNegativeInt, TypeAdapter, ValidationError
 
-from . import analytics, cloud, db, exposure, importer, insights, ledger, prices, readers
+from . import analytics, cloud, db, exposure, frontier, importer, insights, ledger, prices, readers, vault
 
 cloud.check_config()
+if cloud.enabled():
+    vault.check_config()
+    logging.getLogger("uvicorn.access").disabled = True  # addresses of the calls contain emails and ISINs
 db.init(local=not cloud.enabled())
 app = FastAPI(title="Portafoglio", docs_url=None, redoc_url=None, openapi_url=None)
 STATIC = os.path.join(db.BASE_DIR, "static")
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 MAX_UPLOAD = 5 * 1024 * 1024
+MAX_BODY = 12 * 1024 * 1024  # a whole request: more than one file, or a backup
 
 CSP = "; ".join([
     "default-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
-    "script-src 'self' https://cdn.plot.ly https://www.gstatic.com https://apis.google.com",
+    "script-src 'self' https://cdn.plot.ly/plotly-2.35.2.min.js https://www.gstatic.com/firebasejs/ https://apis.google.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src https://fonts.gstatic.com",
     "img-src 'self' data: blob:",
     "connect-src 'self' https://cdn.plot.ly https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
@@ -55,10 +61,29 @@ async def guard(request: Request, call_next):
                 or (origin and _hostname(urlsplit(origin).netloc) not in LOCAL_HOSTS)):
             return JSONResponse({"detail": "Modalità locale: accesso solo da questo computer. "
                                            "Per l'uso online configura Firebase (vedi README)."}, 403)
-    resp = await call_next(request)
+    path, caller = request.url.path, None
+    try:
+        size = request.headers.get("content-length", "")
+        if "transfer-encoding" in request.headers or (size and not (size.isdigit() and int(size) <= MAX_BODY)):  # browsers always declare the size
+            raise HTTPException(413, "Dati troppo grandi: massimo 12 MB per volta")
+        if cloud.enabled() and path != "/healthz":  # Render's health check must always pass
+            addr = cloud.address(request.headers, request.client and request.client.host)
+            if path == "/api/config":
+                cloud.limit_stranger(addr)
+            elif path.startswith("/api/"):  # every other call, existing or not, needs a login
+                caller = await run_in_threadpool(cloud.enter, request.headers.get("authorization"), addr,
+                                                 path == "/api/me" or path.startswith("/api/admin/"))
+            else:
+                cloud.limit_address(addr)
+        request.state.caller = caller
+        resp = await call_next(request)
+    except HTTPException as e:  # raised here in the middleware, FastAPI does not turn it into a response
+        resp = JSONResponse({"detail": e.detail}, e.status_code, e.headers)
     resp.headers["Content-Security-Policy"] = CSP
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "same-origin"
+    if caller:
+        resp.headers.update(cloud.quota_headers(caller.email))
     if cloud.enabled():
         resp.headers["Strict-Transport-Security"] = "max-age=31536000"
     if request.url.path.startswith("/api/"):
@@ -71,33 +96,32 @@ async def guard(request: Request, call_next):
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
-def _open_cloud(header):
-    uid, token = cloud.authenticate(header)
-    data, version = cloud.load(uid, token)
+def _open_cloud(caller):
+    data, state = vault.load(caller.uid, caller.token)
     c = db.open_memory()
     db.load(c, data)
     c.commit()
-    return c, (uid, token, version)
+    return c, state
 
 
 class SessionRoute(APIRoute):
-    """Every /api route: check the login, open the user's data, save it (once) only if it changed."""
+    """Every /api route: open the user's data, save it (once) only if it changed."""
 
     def get_route_handler(self):
         handler = super().get_route_handler()
 
         async def wrapped(request: Request):
             if cloud.enabled():
-                c, who = await run_in_threadpool(_open_cloud, request.headers.get("authorization"))
+                caller = request.state.caller  # checked in guard
+                c, state = await run_in_threadpool(_open_cloud, caller)
             else:
-                c, who = db.open_local(), None
+                c, caller = db.open_local(), None
             try:
                 before = c.total_changes
                 with db.session(c) as s:
                     resp = await handler(request)
-                if who and not s.discard and c.total_changes != before:
-                    uid, token, version = who
-                    await run_in_threadpool(cloud.save, uid, token, db.dump(c), version)
+                if caller and not s.discard and c.total_changes != before:
+                    await run_in_threadpool(vault.save, caller.uid, caller.token, db.dump(c), state)
                 return resp
             finally:
                 c.close()
@@ -123,6 +147,126 @@ def config():
     if not cloud.enabled():
         return {"firebase": None}
     return {"firebase": {"apiKey": cloud.API_KEY, "authDomain": cloud.AUTH_DOMAIN, "projectId": cloud.PROJECT}}
+
+
+# ------------------------------------------------------------------ account and admin: never under SessionRoute, they open no portfolio
+@app.get("/api/me")
+def me(request: Request):
+    caller = request.state.caller
+    if not caller:  # local mode
+        return {"email": None, "role": "user", "quota": None}
+    used, limit = cloud.quota(caller.email)
+    out = {"email": caller.email, "role": caller.role, "quota": {"used": used, "limit": limit}}
+    if caller.role == "admin":
+        try:
+            out["tickets"] = cloud.manual_tickets(caller.token)
+        except HTTPException:  # only a badge: the admin must be able to enter anyway
+            pass
+    return out
+
+
+def _admin(request: Request):
+    if not cloud.enabled():
+        raise HTTPException(404, "Gli utenti si gestiscono solo nella versione online")
+    if request.state.caller.role != "admin":
+        raise HTTPException(403, "Serve un account amministratore")
+    return request.state.caller
+
+
+admin = APIRouter(prefix="/api/admin", dependencies=[Depends(_admin)])
+
+
+class Member(BaseModel):
+    role: Literal["user", "admin"]
+    status: Literal["active", "blocked"]
+    daily: Optional[int] = Field(None, ge=1, le=5000)  # None = the default limit
+
+
+@admin.get("/users")
+def admin_users(caller=Depends(_admin)):
+    return cloud.list_users(caller.token)
+
+
+@admin.put("/users/{email}")
+def admin_set(email: str, m: Member, caller=Depends(_admin)):
+    email = cloud.clean_email(email)
+    if email == caller.email and (m.role, m.status) != ("admin", "active"):
+        raise HTTPException(400, "Non puoi bloccare o declassare il tuo account")
+    return cloud.set_user(caller.token, email, m.model_dump())
+
+
+@admin.delete("/users/{email}")
+def admin_remove(email: str, caller=Depends(_admin)):
+    email = cloud.clean_email(email)
+    if email == caller.email:
+        raise HTTPException(400, "Non puoi rimuovere il tuo account")
+    cloud.remove_user(caller.token, email)
+    return {"ok": True}
+
+
+@admin.post("/users/{email}/reset")
+def admin_reset(email: str):
+    cloud.reset_user(cloud.clean_email(email))
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ tickets: instruments we cannot price yet
+class Ticket(BaseModel):
+    isin: str
+
+
+class TicketSymbol(BaseModel):
+    symbol: Optional[str]
+
+
+def _online(request: Request):
+    if not cloud.enabled():
+        raise HTTPException(404, "Le segnalazioni esistono solo nella versione online")
+    return request.state.caller
+
+
+@app.post("/api/tickets")
+def report_ticket(t: Ticket, caller=Depends(_online)):
+    ticket = cloud.open_ticket(caller.token, caller.email, cloud.clean_isin(t.isin))
+    return {k: ticket[k] for k in ("isin", "status", "symbol")}
+
+
+@admin.get("/tickets")
+def admin_tickets(caller=Depends(_admin)):
+    return cloud.list_tickets(caller.token)
+
+
+@admin.post("/tickets/retry")
+def admin_retry(caller=Depends(_admin)):
+    return cloud.retry_tickets(caller.token, importer.find_symbol)
+
+
+@admin.put("/tickets/{isin}")
+def admin_set_ticket(isin: str, t: TicketSymbol, caller=Depends(_admin)):
+    isin, symbol = cloud.clean_isin(isin), t.symbol
+    if symbol is not None:
+        symbol = symbol.strip().upper()
+        if not re.fullmatch(r"[A-Z0-9.:^=-]{1,20}", symbol) or not prices._load_quote(symbol):
+            raise HTTPException(422, "Nessuna quotazione trovata per questo simbolo: controllalo e riprova")
+    return cloud.set_ticket(caller.token, isin, symbol)
+
+
+@admin.delete("/tickets/{isin}")
+def admin_remove_ticket(isin: str, caller=Depends(_admin)):
+    cloud.remove_ticket(caller.token, cloud.clean_isin(isin))
+    return {"ok": True}
+
+
+def _ticket_symbol(request, isin):
+    """Symbol of a solved ticket, "" if there is none."""
+    if not cloud.enabled():
+        return ""
+    try:
+        ticket = cloud.get_ticket(request.state.caller.token, cloud.clean_isin(isin))
+    except HTTPException:  # not an ISIN, or tickets not readable: the asset is saved anyway
+        return ""
+    return ticket["symbol"] or "" if ticket and ticket["status"] == "done" else ""
+
 
 ASSET_FIELDS = ["isin", "name", "symbol", "proxy_symbol", "asset_class", "area", "region", "instrument",
                 "currency", "price_source", "price_mult", "manual_price", "accrued", "notes", "replication",
@@ -260,8 +404,12 @@ def _check_asset(a: Asset):
 
 
 @api.post("/api/assets")
-def create_asset(a: Asset):
+def create_asset(a: Asset, request: Request):
     _check_asset(a)
+    if a.isin and not a.symbol and a.price_source == "yahoo":  # manual and fixed prices are the user's choice
+        a.symbol = _ticket_symbol(request, a.isin)
+        if a.symbol.startswith("BIT:"):  # quoted in % of the nominal value
+            a.price_mult = 0.01
     d = a.model_dump()
     aid = db.execute(f"INSERT INTO assets({','.join(ASSET_FIELDS)}) VALUES ({','.join('?' * len(ASSET_FIELDS))})",
                      tuple(d[k] for k in ASSET_FIELDS))
@@ -415,7 +563,7 @@ def set_strategies(items: list[Strategy]):
 
 
 @api.post("/api/import")
-def import_files(files: list[UploadFile] = File(default=[]), text: str = Form(""), date: str = Form(""),
+def import_files(request: Request, files: list[UploadFile] = File(default=[]), text: str = Form(""), date: str = Form(""),
                  opening: str = Form(""), mapping: str = Form("{}"), columns: str = Form("[]"),
                  preview: bool = Form(True)):
     """Files and/or pasted text. With preview the same work is done and then thrown away.
@@ -451,7 +599,8 @@ def import_files(files: list[UploadFile] = File(default=[]), text: str = Form(""
             raise HTTPException(400, "Carica un solo estratto del portafoglio alla volta: ognuno ha la sua data")
         positions = positions or p
     db.current().discard = preview
-    return _clean({**importer.run(orders, positions, _iso(date, analytics.today()), names, _iso(opening)),
+    return _clean({**importer.run(orders, positions, _iso(date, analytics.today()), names, _iso(opening),
+                                    known=lambda isin: _ticket_symbol(request, isin)),
                    "preview": preview, "files": tables})
 
 
@@ -626,6 +775,7 @@ def refresh():
 
 # ------------------------------------------------------------------ frontend
 app.include_router(api)
+app.include_router(admin)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

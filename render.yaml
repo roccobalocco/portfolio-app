@@ -4,10 +4,12 @@ services:
     runtime: python
     plan: free
     region: frankfurt
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt -c requirements.lock
     startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /healthz
     envVars:
+      - key: OPENBLAS_NUM_THREADS  # less memory reserved: the free plan has 512 MB
+        value: "1"
       - key: PYTHON_VERSION
         value: 3.13.5
       # valori da inserire nella dashboard di Render, mai qui
@@ -15,5 +17,5 @@ services:
         sync: false
       - key: FIREBASE_API_KEY
         sync: false
-      - key: ALLOWED_EMAILS
+      - key: DATA_KEY
         sync: false
