@@ -47,6 +47,11 @@ Prima di salvare c'è sempre un'anteprima, dove puoi cambiare il contenuto di og
 
 Non ci sono mai date, note, desiderate, pagine personali o dati dell'account. "Carica dal broker" rifiuta questo file, così i titoli di un altro non entrano tra i propri movimenti.
 
+"Storia in immagini", nella stessa finestra, racconta l'anno in corso, gli ultimi 12 mesi o tutto lo storico in al massimo 8 schede verticali (1080x1920) da salvare o inviare una per una: rendimento, confronto con l'MSCI World, mesi e titoli migliori e peggiori, mesi con acquisti, paesi e società, riepilogo. I numeri sono quelli di "Andamento" ed "Esposizione"; se i dati mancano o lo storico è troppo corto la scheda non c'è.
+
+- Gli importi partono **sempre nascosti** (percentuali e conteggi, pesi in percentuale intera anche nel disegno); si possono nascondere anche i nomi dei titoli. L'immagine è disegnata nel browser ed è identica a quella che si vede: niente viene caricato.
+- Prova nel browser con dati inventati (serve Playwright): `python tests/browser_wrapped.py .venv/Scripts/python.exe cartella-immagini`.
+
 ## Dati
 
 In locale tutto sta in `data/`, che è **escluso da git**. Il repository contiene solo il codice: nessun portafoglio, nessun dato personale, nessuna chiave. `.env.example` è un modello con valori finti; i valori veri vanno in `.env.firebase`, anch'esso escluso.
