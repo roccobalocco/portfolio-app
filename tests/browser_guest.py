@@ -465,6 +465,58 @@ def check_nothing_found_asks_the_admins(b):
         google_free(pg)
 
 
+def check_chart_forms_overview(b):
+    forms = {"dashboard": {"ribbon": ("striscia .rib", "barre .rib-bars", "torta .rib-pie path", "mappa .blocks"), "al-area": ("barre .r", "torta .pie path", "tabella td"),
+                           "al-region": ("barre .r", "torta .pie path", "mappa .blocks > div", "tabella td"), "al-class": ("barre .r", "torta .pie path", "tabella td")},
+             "andamento": {"p-value": ("linee", "area", "colonne"), "p-ret": ("linee", "area"), "p-dd": ("area", "colonne"), "p-heat-plot": ("tabella", "colonne"), "p-years-plot": ("tabella", "colonne")},
+             "esposizione": {"x-shape": ("tabella", "torta .pie path", "mappa .blocks > div")}}
+    for w, scheme in ((1366, "light"), (390, "dark")):
+        pg = open_page(b, w, scheme)
+        enter(pg)
+        pg.click("#ob-demo")
+        pg.wait_for_selector("#dlg-welcome:not([open])", state="attached")
+        pg.wait_for_selector("#ribbon .rib")
+        for view, charts in forms.items():
+            pg.evaluate(f"location.hash = '{view}'")
+            pg.wait_for_selector(f"[data-forms={list(charts)[-1]}]", state="attached")
+            for x in pg.query_selector_all(f"#v-{view} .top > button[aria-expanded=false]"):
+                x.click()
+            for hidden in (False, True):
+                if hidden:
+                    pg.click("#hide")
+                    pg.wait_for_selector({"dashboard": "#h-value", "andamento": "#p-kpis", "esposizione": "#x-title"}[view] + ":has-text('•••')")  # drawn again
+                for chart, names in charts.items():
+                    for name in names:  # the last one stays chosen
+                        name, _, inside = name.partition(" ")
+                        button = pg.locator(f"[data-forms={chart}] [data-f={name}]")
+                        button.click()
+                        assert button.get_attribute("aria-pressed") == "true" and pg.locator(f"[data-forms={chart}] [aria-pressed=true]").count() == 1
+                        assert w > 900 or button.bounding_box()["height"] >= 44
+                        if inside:
+                            pg.wait_for_selector(f"#{chart} {inside}")
+                        if view != "andamento":  # numbers and tooltips: percentages only, once hidden
+                            html = pg.inner_html("#" + chart) + (pg.inner_html("#x-table") if chart == "x-shape" else "")
+                            assert not hidden or not re.search(r"\d €|\d\.\d{3},", html), (chart, name)
+                            assert name != "tabella" or not hidden or "•••" in html
+                        if chart == "ribbon":  # a region tells its distance from the plan in every form
+                            for r in pg.locator("#ribbon button").all():
+                                r.click()
+                                r = pg.locator("#ribbon button[aria-pressed=true]")
+                                assert r.count() == 1 and pg.inner_text("#ribbon p").startswith(r.get_attribute("aria-label")) and r.evaluate("e => e === document.activeElement")
+                        if chart in ("p-heat-plot", "p-years-plot"):
+                            assert pg.is_visible("#" + chart) == (name == "colonne") != pg.is_visible("#" + chart[:-5])
+                shot(pg, f"18-grafici-{view}-{'nascosti-' if hidden else ''}{w}")
+            pg.click("#hide")
+        pg.evaluate("location.hash = 'dashboard'")
+        pg.reload()
+        pg.wait_for_selector("#ribbon .blocks")
+        assert pg.locator("#al-region td").count() and pg.get_attribute("[data-forms=ribbon] [data-f=mappa]", "aria-pressed") == "true"
+        pg.click("[data-forms=ribbon] [data-f=striscia]")
+        assert pg.evaluate("!('ribbon' in JSON.parse(localStorage['portafoglio.prefs.v1']).forms)")
+        google_free(pg)
+        pg.context.close()
+
+
 def check_waiting_shows_the_logo(b):
     control("reset=1")  # the checks before this one used up the visits of a minute
     logo = "s => { const c = getComputedStyle(document.querySelector(s), '::after'); return c.content !== 'none' && c.backgroundImage }"

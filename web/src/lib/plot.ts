@@ -39,7 +39,7 @@ const PCFG = {displaylogo: false, responsive: true, modeBarButtonsToRemove: ['la
 // on touch screens a drag must scroll the page, not zoom the chart: values appear with a tap
 const TOUCH = matchMedia('(pointer: coarse)').matches;
 export const narrow = () => innerWidth < 640;
-const MONEY: Record<string, 'xaxis' | 'yaxis'> = {'p-value': 'yaxis', 'mc-fan': 'yaxis', 'mc-hist': 'xaxis'}; // charts with the user's own amounts
+const MONEY: Record<string, 'xaxis' | 'yaxis'> = {'p-value': 'yaxis', 'p-years-plot': 'yaxis', 'mc-fan': 'yaxis', 'mc-hist': 'xaxis'}; // charts with the user's own amounts
 export async function plot(id: string, data: Trace[], layout: Layout = {}) {
   const l = baseLayout(layout) as ReturnType<typeof baseLayout> & {dragmode?: unknown}, ax = MONEY[id];
   if (TOUCH) { l.dragmode = false; l.xaxis = {...l.xaxis, fixedrange: true}; l.yaxis = {...l.yaxis, fixedrange: true} }

@@ -2,6 +2,7 @@
 import {$, input} from './lib/dom';
 import {esc} from './lib/format';
 import {look, p, save} from './lib/prefs';
+import {wedge} from './lib/shapes';
 import {S} from './lib/state';
 let who = {name: '', note: 'I dati restano su questo computer'}; // without a login
 export function me(name: string, note: string) { who = {name, note}; drawMe() }
@@ -13,8 +14,8 @@ function pie(values: number[]) {
   const first = v.slice(0, 6), rest = sum - first.reduce((a, b) => a + b, 0), parts = [first[1]!, first[0]!, ...first.slice(2), ...(rest > 0 ? [rest] : [])];
   let at = 0;
   return parts.map((x, i) => {
-    const a = at, b = at += x / sum * 2 * Math.PI, out = i ? 0 : 2.5, mid = (a + b) / 2, xy = (t: number) => `${(16 + 10 * Math.sin(t)).toFixed(2)} ${(16 - 10 * Math.cos(t)).toFixed(2)}`;
-    return `<path d="M16 16L${xy(a)}A10 10 0 ${b - a > Math.PI ? 1 : 0} 1 ${xy(b)}z" transform="translate(${(out * Math.sin(mid)).toFixed(2)} ${(-out * Math.cos(mid)).toFixed(2)})"/>`;
+    const a = at, b = at += x / sum * 2 * Math.PI, out = i ? 0 : 2.5, mid = (a + b) / 2;
+    return `<path d="${wedge(16, 10, a, b)}" transform="translate(${(out * Math.sin(mid)).toFixed(2)} ${(-out * Math.cos(mid)).toFixed(2)})"/>`;
   }).join('');
 }
 export function drawMe() {

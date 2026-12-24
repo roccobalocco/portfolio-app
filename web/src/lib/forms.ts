@@ -5,6 +5,7 @@ const FORMS = {
   linee: ['Linee', 'M3 17 9 10l4 4 8-9'],
   area: ['Area', 'M3 17 9 10l4 4 8-9v15H3z'],
   colonne: ['Colonne', 'M5 20v-8M12 20V5M19 20v-11'],
+  striscia: ['Striscia', 'M3 8h18v8H3zM10 8v8M15 8v8'],
   barre: ['Barre', 'M4 6h15M4 12h9M4 18h12'],
   torta: ['Torta', 'M12 3v9h9A9 9 0 1 1 12 3z'],
   mappa: ['Riquadri', 'M4 4h9v16H4zM13 4h7v9h-7M13 13h7v7h-7'],
