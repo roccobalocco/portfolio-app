@@ -227,6 +227,16 @@ npm run build
 
 `check` checks the types, `build` rewrites `static/dist` and the pages in `static/<lang>/`: do not edit them by hand, and add them to the commit together with the sources, otherwise CI fails. In `web/src` there is one file per page in `pages/`, the shared code in `lib/`, the startup in `main.ts`; login and account are in `login.ts` and `account.ts`, use without an account in `guest.ts`. The pages are downloaded the first time they are opened.
 
+### Changing the texts
+
+There is one site to maintain, in Italian, in `web/`. The build makes a copy of it for each language, with the texts of `app/words/`: never edit those copies by hand.
+
+- Layout, charts, calculations: nothing to do for the languages.
+- A new text: write it in Italian, as `t('Testo')` in TypeScript, `{{t Testo}}` in HTML or `T("Testo")` in Python, and add a line to each file in `app/words/`.
+- An Italian text that changes: the Italian text is the key, so change it in those files too.
+
+If a translation of the page is missing, the build stops and says which one and where.
+
 With `pip install playwright` and `playwright install chromium`, pytest also opens all the pages in a browser with a made-up security; without Playwright that test is skipped.
 
 Commit messages follow the semantic-release convention (Conventional Commits): `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`…
