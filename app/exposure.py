@@ -97,6 +97,8 @@ def parse(data, file=""):
         if not name or readers.blank(w) or SKIP.search(kind) or str(get("isin")).startswith("_") or _columns(r):
             continue
         ways = readers.readings(w)
+        if not ways and (not file or norm(w) in ("na", "nd", "nan")):  # the issuer has no weight for it; one odd cell of a download must not lose the whole fund
+            continue
         if not ways:
             raise readers.ReadError(readers.not_a_number(file, i, head[col["weight"]], w))
         w = min(ways.values(), key=abs)  # "5,123" is not 5123%

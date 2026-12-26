@@ -323,6 +323,16 @@ def test_ambiguous_number_in_a_statement(cl):
     assert r["positions"] == 1 and txs(cl)[0][3] == 12.5
 
 
+def test_a_weight_that_the_issuer_does_not_have_is_skipped():  # Xtrackers writes N/A for shares that cannot be traded
+    rows = "".join(f"Firm {i},US000000000{i},United States,10\n" for i in range(6))
+    data = ("Name,ISIN,Country,Weight\n" + rows + "VK IPJSC,US5603172082,Russian Federation,N/A\n").encode()
+    assert len(exposure.parse(data)) == len(exposure.parse(data, "mine.csv")) == 6
+    broken = data.replace(b"N/A", b"1x")
+    assert len(exposure.parse(broken)) == 6  # downloaded: one odd cell must not take away the whole fund
+    with pytest.raises(readers.ReadError, match="1x"):  # uploaded: the person can correct it
+        exposure.parse(broken, "mine.csv")
+
+
 def test_weights_of_a_composition():
     """A weight cannot be over 100, so "5,123" needs no doubt. Dots and commas both work."""
     head, names = "Nome;Paese;Peso", [("A", "Italia", 5.123), ("B", "Francia", 4.5), ("C", "Spagna", 3), ("D", "Italia", 2), ("E", "Italia", 1)]
