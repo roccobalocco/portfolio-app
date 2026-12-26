@@ -130,8 +130,9 @@ def text_rows(text):
     return rows if any(len(r) > 1 for r in rows) and not any(map(_header, commas[:40])) else commas  # two spaces may be inside a name
 
 
-ORDER_LINE = re.compile(r"^(?P<n>.+?)\s+(?P<st>(?:Parzialmente\s+)?Eseguit[oa])\s+(?P<k>Acquisto|Vendita)\s+\S+\s+(?P<q>\S+)\s+"  # any text: a wrong number is refused later, with the reason
-                        r"\S+\s+(?P<p>\S+)\s+(?P<m>\S+)\s+(?P<d>\S+(?:\s+\d\d:\d\d(?::\d\d)?)?)", re.I)
+ORDER_LINE = re.compile(r"^(.+?)\s+((?:Parzialmente\s+)?Eseguit[oa])\s+(Acquisto|Vendita)\s+(.*\d.*)$", re.I)
+# quantity entered, quantity executed, price entered or type of order, average price, market, date. The first may be missing when the third is a word
+ORDER_REST = re.compile(r"(?:(?P<all>\S+)\s+(?P<q>\S+)\s+(?P<limit>\S+)|(?P<only>\S+)\s+[A-Z]+)\s+(?P<p>\S+)\s+(?P<m>\S+)\s+(?P<d>\d\d/\d\d/\d{4}(?:\s+\d\d:\d\d(?::\d\d)?)?)", re.I)
 ORDER_HEAD = ["Titolo", "Stato", "Segno", "Q.tà eseguita", "P.zo medio", "Mercato", "Data e ora"]
 POS_HEAD = ["Titolo", "ISIN", "Simbolo", "Mercato", "Strumento", "Valuta", "Quantità", "P.zo medio di carico", "Cambio di carico", "Valore di carico", "P.zo di mercato",
             *[""] * 5, "Rateo"]
@@ -158,19 +159,43 @@ def _pdf(data):
     if any(_header(r) for r in rows):
         return rows
     # tables without ruling lines: recognise the rows from the text
-    found = [[m["n"], m["st"], m["k"], m["q"], m["p"], m["m"], m["d"]] for m in map(ORDER_LINE.match, lines) if m]
+    found = [r for r in map(_order_line, lines) if r]
     if found:
         return [ORDER_HEAD] + found
     found = [r for r in map(_position_line, lines) if r]
-    return [POS_HEAD] + found if found else loose or rows
+    whole = {r[1] for r in found if len(r) > 7}
+    if found and (whole or max(map(len, loose or rows), default=0) < 3):  # else it is another layout: the user can say what its columns are
+        return [POS_HEAD] + [r for r in found if len(r) > 7 or r[1] not in whole]  # a dividend of a security with its own row is not a position
+    return loose or rows
+
+
+def _order_line(line):
+    """Cells of ORDER_HEAD. A space for the thousands looks like one more column: "1 500" could be 1 entered and 500 executed.
+    When the numbers do not agree, the rest of the line goes in the quantity, that is then refused with its text."""
+    m = ORDER_LINE.match(line)
+    if not m:
+        return None
+    name, status, side, rest = m.groups()
+    x = ORDER_REST.match(rest)
+    if x and x["q"]:
+        entered, done, limit, price = map(readings, x.group("all", "q", "limit", "p"))
+        a, b, c, d = (max(w.values(), default=None) for w in (entered, done, limit, price))
+        if a is not None and b is not None and not {*entered.values()} & {*done.values()} and not (status[0] in "Pp" and b < a):
+            x = None
+        elif c and d and d > 2 * c and re.fullmatch(r"\d{1,3}", x["limit"]) and re.match(r"\d{3}(\D|$)", x["p"]):
+            x = None
+    return [name, status, side, x["q"] or x["only"], x["p"], x["m"], x["d"]] if x else [name, status, side, rest, "", "", rest]
 
 
 def _position_line(line):
+    """Cells of POS_HEAD. With fewer values than the columns nobody knows which ones they are: they go together in the quantity, that is then refused."""
     m = POS_LINE[0].match(line) or POS_LINE[1].match(line)
-    if not m:
-        return None
-    nums = m[7].split()
-    return [*m.groups()[:6], *nums] if len(nums) >= 7 and sum(num(x) is not None or blank(x) for x in nums) > len(nums) / 2 else None
+    nums = m[7].split() if m else []
+    if len(nums) >= 7 and sum(num(x) is not None or blank(x) for x in nums) > len(nums) / 2:
+        return [*m.groups()[:6], *nums]
+    m = m or re.match(r"^(.+?)\s+([A-Z]{2}[A-Z0-9]{9}\d)\s", line)
+    if m and any(num(x) is not None for x in line[m.end(2):].split()):
+        return [m[1], m[2], "", "", "", "", line[m.start(2):]]
 
 
 # ------------------------------------------------------------------ rows -> orders / positions
@@ -234,7 +259,7 @@ def _header(row):
 NUMBERS = {"orders": ("qty", "price", "fees"), "positions": ("qty", "avg_price", "cost", "last", "accrued")}
 
 
-TOTAL = re.compile(r"\W*((sub|grand)[\s-]*)?(tot(al|ale|ali|ales|als)?|gesamt|summe|suma|saldo)\b", re.I)
+TOTAL = re.compile(r"\W*((sub|grand)[\s-]*)?(tot(al|ale|ali|ales|als)?|gesamt|summe|suma|saldo|controvalore)\b|.*\btotal[ei]\b", re.I)
 
 
 def _refused(why):
@@ -254,9 +279,8 @@ def _order(get, value, bad, missing, unclear, signed=False):
         kind = "BUY" if qty > 0 else "SELL"
     if d is None and (kind is None or signed) and TOTAL.match(raw["name"]):
         return None
-    if d is None and kind is None:  # a note or the end of a table, unless the cells are there and cannot be read
-        filled = qty and price and not (blank(get("side")) and blank(get("when")))
-        if not raw["name"] or not (filled or bad and re.search(r"\d", f'{get("qty")}{get("price")}')):
+    if d is None and kind is None:  # a note or the end of a table, unless there are the numbers of an order
+        if not raw["name"] or not (qty and price or bad and re.search(r"\d", f'{get("qty")}{get("price")}')):
             return None
     elif not raw["name"] and not (bad or kind and d and qty and price):
         return None
@@ -279,15 +303,18 @@ def _position(get, value, bad, missing, no_isin, sure):
     isin, name = str(get("isin") or "").strip().upper(), str(get("name") or "").strip()
     out = {"name": name, "isin": isin}
     qty, avg, cost, last, accrued = map(value, NUMBERS["positions"])
+    empty = [missing(f) for f in ("qty", "avg_price") if blank(get(f))]
     if not ISIN_RE.match(isin):
-        total = TOTAL.match(name or isin) and not re.match(r"[A-Z]{2}\w*\d", isin)  # a fund can be called "Total Return"
-        if not sure or total or not (qty and avg if blank(isin) else qty or avg):
+        like = re.match(r"[A-Z]{2}\w*\d", isin)  # next to a mistyped ISIN the name "Total Return" is not a total
+        cells = [f for f in NUMBERS["positions"] if re.search(r"\d", str(get(f) or ""))]  # also the ones that cannot be read
+        enough = like or {"qty", "avg_price"} & {*cells} and (not blank(isin) or name and len(cells) > 1)  # one number alone is a subtotal
+        if not sure or not enough or not like and TOTAL.match(name or isin):
             return None
-        return {**out, **_refused(missing("isin") if blank(isin) else no_isin(isin))}
+        return {**out, **_refused(". ".join([missing("isin") if blank(isin) else no_isin(isin), *bad, *empty]))}
     if bad:
         return {**out, **_refused(". ".join(bad))}
     if qty is None or qty and avg is None:
-        return {**out, **_refused(". ".join(missing(f) for f, v in (("qty", qty), ("avg_price", avg)) if v is None))} if sure else None
+        return {**out, **_refused(". ".join(empty))} if sure else None
     if not qty:
         return None
     return {**out, "broker_symbol": str(get("broker_symbol") or ""),

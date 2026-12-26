@@ -368,6 +368,36 @@ def test_no_position_disappears(cl):
     assert len(r["actions"]) == 1 and "non è un codice ISIN" in r["actions"][0]["action"]
 
 
+def test_position_with_two_errors(cl):
+    send(cl, xlsx(POS, position(10, 100, name="Mondo"), position(5, 50, name="Beta", isin="IE0000000026")))
+    head, good = "Titolo;ISIN;Quantità;Prezzo medio di carico;Prezzo di mercato", "Beta;IE0000000026;5;50,5;60"
+    number = "non è un numero. Scrivi per esempio 1234,56 oppure 1234.56"
+    r = send(cl, f"{head}\nMondo;IE000000001X;12x;5x;6\n{good}".encode(), date="2026-12-22")
+    assert r["positions"] == 1 and [(a["name"], a["action"]) for a in r["actions"]] == [("Mondo", ". ".join((
+        'f0.xlsx, riga 2, colonna "ISIN": "IE000000001X" non è un codice ISIN: servono 2 lettere, 9 lettere o cifre e una cifra finale',
+        f'f0.xlsx, riga 2, colonna "Quantità": "12x" {number}', f'f0.xlsx, riga 2, colonna "Prezzo medio di carico": "5x" {number}')))]
+    for row, parts in (("Mondo;IE000000001X;;;6", ["non è un codice ISIN", "Quantità\": manca", "carico\": manca"]), ("Mondo;;10;;6", ["ISIN\": manca", "carico\": manca"]),
+                       ("Mondo;;;5x;6", ["ISIN\": manca", "Quantità\": manca", '"5x" non è un numero'])):
+        r = send(cl, f"{head}\n{row}\n{good}".encode(), date="2026-12-22", preview="true")
+        assert len(r["actions"]) == 1 and [x for x in parts if x not in r["actions"][0]["action"]] == [], row
+
+
+def test_totals_and_notes_stay_silent(cl):
+    send(cl, xlsx(POS, position(10, 100, name="Mondo"), position(5, 50, name="Beta", isin="IE0000000026")))
+    foot = ["Totale;;15;;1.260,00", "Totale portafoglio;;;1.500,5;1.260", "TOTALE GENERALE;;15;105,5;66", "Controvalore totale;;15;;1.260", "Controvalore;;15;;1.260", ";;15;;1.260", "Azioni;;;;1.260", "Azioni;;15;;",
+            "Liquidità;;;;250,75", "Dati al 15/12/2026;;;;", "Prezzi in EUR;;EUR;EUR;EUR", ";;;;"]
+    f = "\n".join(["Titolo;ISIN;Quantità;Prezzo medio di carico;Prezzo di mercato", "Mondo;IE0000000018;10;100,5;120", *foot]).encode()
+    r = send(cl, f, date="2026-12-22")
+    assert r["positions"] == 1 and [(a["name"], a["action"][:12]) for a in r["actions"]] == [("Beta", "non presente")]
+    foot = ["Totale;;15;105,5;;", "Totale ordini eseguiti;;2;1.260,5;2;", "Commissioni totali;;2;12,5;;", "Controvalore;;2;1.260,5;;", ";;2;1.260,5;;", "Azioni;;15;;;", "Ordini al 15/12/2026;;;;;"]
+    assert len(readers.read_file("a.csv", lines(("2", "110,5", "")) + ("\n" + "\n".join(foot)).encode())[0]) == 1
+
+
+def test_order_without_side_and_date():
+    o = readers.read_file("a.csv", lines(("2", "110,5", "")) + b"\nAlfa;;10;5;;\nVanguard Total World;;10;5;;")[0]
+    assert [x.get("skip") for x in o] == [None, "a.csv, riga 3: riga non leggibile. Controlla Segno, Data", "a.csv, riga 4: riga non leggibile. Controlla Segno, Data"]
+
+
 def test_a_fund_called_total_is_not_a_footer():
     p = readers.read_file("a", xlsx(POS, position(2, 5, name="Total Return Fund", isin="IE000000018"), position(2, 5, name="Totale", isin="3 titoli"), position(2, 5, name="Conto", isin="")))[1]
     assert [x["name"] for x in p] == ["Total Return Fund", "Conto"] and 'colonna "ISIN": manca il valore' in p[1]["skip"]
@@ -381,19 +411,52 @@ def test_pasted_positions_without_a_header():
     assert t["error"]
 
 
-PDF_ORDERS = ["Fondo Alfa Eseguito Acquisto 2 2 MKT 110,5 AFF 15/12/2026 09:23:31", "Fondo Beta Eseguito Acquisto 2 2 MKT 11O,5 AFF 15/12/2026", "Fondo Gamma Eseguito Vendita 2 - MKT 110,5 AFF 15/12/2026", "Fondo Delta Eseguito Vendita 2 1.125 MKT 7 AFF 15/12/2026", "Pagina 1 di 1"]
+PDF_ORDERS = ["Fondo Alfa Eseguito Acquisto 2 2 MKT 110,5 AFF 15/12/2026 09:23:31", "Fondo Beta Eseguito Acquisto 2 2 MKT 11O,5 AFF 15/12/2026", "Fondo Gamma Eseguito Vendita 2 - MKT 110,5 AFF 15/12/2026", "Fondo Delta Eseguito Vendita 1.125 1.125 MKT 7 AFF 15/12/2026", "Pagina 1 di 1"]
 PDF_POSITIONS = ["Fondo Alfa IE0000000018 A.MI AFF ETF EUR 10 100,5 1 1005 120 1 1200 0 0 0 0", "Fondo Beta IE0000000026 B.MI AFF ETF EUR 1O 100,5 1 1005 120 1 1200 0 0 0 0",
                  "Fondo Gamma IE0000000034 C.MI AFF ETF EUR - 100,5 1 1005 120 1 1200 0 0 0 0", "Fondo Delta IE000000042 D.MI AFF ETF EUR 10 100,5 1 1005 120 1 1200 0 0 0 0", "Totale EUR 3.000"]
 
 
-def test_pdf_rows_do_not_disappear(monkeypatch):
+@pytest.fixture
+def read(monkeypatch):
+    """A PDF with these lines and no table."""
     import pdfplumber
-    page = lambda text: type("P", (), {"extract_tables": lambda s: [], "extract_text": lambda s: "\n".join(text), "extract_words": lambda s, **k: [], "close": lambda s: None})()
+    page = lambda text: type("P", (), {"extract_tables": lambda s: [], "extract_text": lambda s: "\n".join(text), "extract_words": lambda s, **k: words, "close": lambda s: None})()
+    words = []
 
-    def read(text):
+    def read(text, *cells):
+        words[:] = [{"text": c, "x0": x, "top": y * 10} for y, r in enumerate(cells) for x, c in enumerate(r)]
         doc = type("D", (), {"pages": [page(text)], "__enter__": lambda s: s, "__exit__": lambda s, *a: None})
         monkeypatch.setattr(pdfplumber, "open", lambda f: doc())
         return readers.read_file("a.pdf", b"%PDF")
+    return read
+
+
+def test_pdf_position_with_few_values(read):
+    good = PDF_POSITIONS[0]
+    p = read([good, "Fondo Beta IE0000000026 B.MI AFF ETF EUR 10 100,5", "Fondo Gamma IE0000000034 10 100,5", "Fondo Delta IE000000042 D.MI AFF ETF EUR 10 100,5",
+              "Dividendo Fondo Alfa IE0000000018 EUR 12,50", "Vedi il KID di IE0000000059 sul sito", "Totale EUR 3.000"])[1]
+    assert [x["name"][6:] for x in p] == ["Alfa", "Beta", "Gamma", "Delta"] and "skip" not in p[0]
+    assert p[1]["skip"] == 'a.pdf, riga 3, colonna "Quantità": "IE0000000026 B.MI AFF ETF EUR 10 100,5" non è un numero. Carica l\'Excel o il CSV al posto del PDF'
+    assert "riga 4" in p[2]["skip"] and "non è un codice ISIN" in p[3]["skip"]
+    _, p, t = read(["Fund Code Units", "Fondo Alfa IE0000000018 10 100,5"], ["Fund", "Code", "Units", "Paid"], ["Fondo Alfa", "IE0000000018", "10", "100,5"])
+    assert not p and t["error"] and t["names"] == ["Fund", "Code", "Units", "Paid"]  # another layout: the user is still asked for the columns
+
+
+@pytest.mark.parametrize("text,qty,price", [
+    ("Eseguito Acquisto 1 500 LIM 110,5 AFF 15/12/2026", None, None), ("Eseguito Acquisto 12 500 LIM 110,5 AFF 15/12/2026 09:23:31", None, None), ("Eseguito Acquisto 200 100 LIM 110,5 AFF 15/12/2026", None, None),
+    ("Eseguito Acquisto 1 500 1 500 LIM 110,5 AFF 15/12/2026", None, None), ("Eseguito Acquisto 2 2 1 500,5 AFF 15/12/2026", None, None), ("Eseguito Acquisto 2 2 LIM 1 500,5 AFF 15/12/2026", None, None),
+    ("Parzialmente Eseguito Acquisto 1 500 LIM 110,5 AFF 15/12/2026", None, None), ("Eseguito Acquisto 2 2 LIM 110,5 AFF 15/1x/2026", None, None),
+    ("Eseguito Acquisto 2 LIM 110,5 AFF 15/12/2026", 2, 110.5), ("Eseguito Acquisto 500 LIM 110,5 AFF 15/12/2026 09:23", 500, 110.5), ("Eseguito Vendita 500 500 LIM 110,5 AFF 15/12/2026", 500, 110.5),
+    ("Eseguito Vendita 2 2 110 110,5 AFF 15/12/2026", 2, 110.5), ("Parzialmente eseguito Vendita 200 100 109,9 110,5 AFF 15/12/2026", 100, 110.5), ("Eseguito Acquisto 1.500 1.500,0 LIM 110,5 AFF 15/12/2026", 1500, 110.5)])
+def test_pdf_order_with_spaces_or_columns_missing(read, text, qty, price):
+    x, = read(["Fondo Alfa " + text, "Pagina 1 di 1"])[0]
+    if qty:
+        assert (x["qty"], x["price"], x.get("skip")) == (qty, price, None)
+    else:
+        assert x["name"] == "Fondo Alfa" and x["skip"].startswith("a.pdf, riga 2") and x["skip"].endswith("Carica l'Excel o il CSV al posto del PDF")
+
+
+def test_pdf_rows_do_not_disappear(read):
     o, p, _ = read(PDF_ORDERS)
     assert not p and [x["name"][6:] for x in o] == ["Alfa", "Beta", "Gamma", "Delta"] and "skip" not in o[0] and "skip" not in o[3]
     assert o[1]["skip"].endswith('"11O,5" non è un numero. Carica l\'Excel o il CSV al posto del PDF') and "manca il valore" in o[2]["skip"]
