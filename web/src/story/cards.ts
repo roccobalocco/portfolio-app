@@ -172,7 +172,8 @@ export function build(d: Data, period: Period, {money, names}: {money: boolean; 
       const bottom = p.note(fine), h = Math.min(170, (bottom - y + 10) / rows.length), most = Math.max(...rows.map(x => x[1])), s = Math.min(56, h * .42);
       rows.forEach(([name, w], i) => {
         const z = y + i * h, l = (W - M) * w / most * p.grow, tag = `${name} ${share(w)}`, inside = p.width(tag, s) + M + 30 < l; p.block(0, z, l, h - 10, SOLID, [0, 14, 14, 0]);
-        if (p.grow === 1) p.text(tag, inside ? M : Math.max(M, l + 24), z + (h - 10) / 2 + s * .35, s, {on: inside});
+        const x = inside ? M : Math.max(M, l + 24), f = p.fit(tag, s, W - 24 - x);
+        if (p.grow === 1) p.text(tag, x, z + (h - 10) / 2 + f * .35, f, {on: inside});
       });
     });
     sum.push([t('Paesi'), num(lands.length)]); if (firms.length) sum.push([t('Società'), num(firms.length)]);

@@ -292,12 +292,12 @@ def test_build_knows_the_languages_from_the_files(site, tmp_path):
 def test_build_embeds_the_labels_of_one_language(site):
     build, read = site
     code = """import {label, stored} from './lib/lang';
-console.log(['Fondo', 'Mio', 'constructor'].map(label).join()); console.log(JSON.stringify([stored(' fund', ''), stored('Mine ', ''), stored('Bonds', ''), stored('Bonds', 'Obbligazionario'), stored('Fund', 'Fund')]));"""
+console.log(['Fondo', 'Mio', 'constructor'].map(label).join()); console.log(JSON.stringify([stored(' fund', ''), stored('Mine ', ''), stored('Bonds', ''), stored('Bonds', 'Obbligazionario'), stored('Fund', 'Fund'), stored('Fund ', '', ['Fund'])]));"""
     words = {"Fondo": "Fund", "Obbligazioni": "Bonds", "Obbligazionario": "Bonds"}
     r = build(code, en=words, labels=[*words])
     assert r.returncode == 0, r.stderr
-    assert read("en")[1] == ["Fund,Mio,constructor", '["Fondo","Mine ","Obbligazioni","Obbligazionario","Fund"]']
-    assert read("it")[1] == ["Fondo,Mio,constructor", '[" fund","Mine ","Bonds","Bonds","Fund"]']
+    assert read("en")[1] == ["Fund,Mio,constructor", '["Fondo","Mine ","Obbligazioni","Obbligazionario","Fund","Fund"]']
+    assert read("it")[1] == ["Fondo,Mio,constructor", '[" fund","Mine ","Bonds","Bonds","Fund","Fund"]']
     r = build(code, en={"Fondo": "Fund"}, labels=["Fondo", "Africa"])
     assert r.returncode == 1 and "en: app/words/labels.json: Africa" in r.stderr
 

@@ -3,7 +3,7 @@ import {$, confirmBtn, dialog, input, message, select, toast} from '../lib/dom';
 import {esc, fmtDate, localISO, num} from '../lib/format';
 import {api, auth} from '../lib/api';
 import {label, stored, t} from '../lib/lang';
-import {app} from '../lib/state';
+import {S, app} from '../lib/state';
 import {bindReport, reportBtn, unquoted} from './report';
 import type {Asset} from '../lib/types';
 let editingAsset: Asset | null = null;
@@ -103,7 +103,7 @@ export function initAssetDialog() {
     const body = {name: input('af-name').value, isin: input('af-isin').value.trim().toUpperCase(), symbol: input('af-symbol').value.trim().toUpperCase(),
       proxy_symbol: input('af-proxy').value.replace(/\s/g, '').toUpperCase(), price_source: select('af-source').value, price_mult: +select('af-mult').value,
       manual_price: input('af-mprice').value === '' ? null : +input('af-mprice').value, accrued: +input('af-accrued').value || 0,
-      asset_class: select('af-class').value, area: select('af-area').value, region: stored(input('af-region').value, editingAsset?.region ?? ''), instrument: stored(input('af-instr').value, editingAsset?.instrument ?? ''),
+      asset_class: select('af-class').value, area: select('af-area').value, region: stored(input('af-region').value, editingAsset?.region ?? '', [...S.assets.map(a => a.region), ...S.strats.flatMap(s => Object.keys(s.targets))]), instrument: stored(input('af-instr').value, editingAsset?.instrument ?? '', S.assets.map(a => a.instrument)),
       currency: input('af-cur').value || 'EUR', notes: input('af-notes').value, replication: select('af-repl').value,
       ter: input('af-ter').value === '' ? null : +input('af-ter').value, tax_rate: input('af-tax').value === '' ? null : +input('af-tax').value, coupon: input('af-coupon').value.trim(), coupon_freq: +select('af-freq').value || 2};
     try {
