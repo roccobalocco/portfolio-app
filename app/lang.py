@@ -11,6 +11,8 @@ def read(folder):  # the same files as build.mjs
 
 WORDS = read(Path(__file__).parent / "words")
 LANGS = ("it", *WORDS)
+LABELS = {*json.loads((Path(__file__).parent / "words/labels.json").read_text("utf-8"))}  # stored in Italian, translated where they are shown
+PORTFOLIOS = {"Attuale", "Attuale senza obbligazioni", "Laboratorio", "Pesi uguali"}  # the names that the app gives
 current = ContextVar("lang", default="it")
 
 
@@ -32,6 +34,19 @@ def T(text, *args):
 def number(x):
     """With the decimal separator of the language."""
     return str(x) if current.get() == "en" else str(x).replace(".", ",")
+
+
+def percent(x, digits=0):
+    return number(f"{x * 100:.{digits}f}") + ("\u00a0%" if current.get() in ("de", "es") else "%")
+
+
+def label(x, known=LABELS):
+    return WORDS.get(current.get(), {}).get(x, x) if x in known else x
+
+
+def portfolio(name):
+    """The other names were written by the user, also when they are the ones of a region."""
+    return label(name, PORTFOLIOS)
 
 
 def each(f):

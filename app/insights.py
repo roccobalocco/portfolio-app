@@ -54,7 +54,7 @@ def coupon_steps(text):
     """'2 fino al 15/06/2029; 3' -> [(2.0, date), (3.0, None)], in every language: it is stored as written. ValueError if it cannot be read."""
     out = []
     for part in filter(None, (p.strip() for p in (text or "").split(";"))):
-        m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*%?(?:\s+(?:fino al|until|bis|hasta)\s+(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}))?", part, re.I)
+        m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*%?(?:\s+(?:fino al|until|bis zum|bis|hasta el|hasta)\s+(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}))?", part, re.I)
         if not m or (out and out[-1][1] is None):
             raise ValueError(part)
         until = dt.date(int(m[4]), int(m[3]), int(m[2])) if m[2] else None

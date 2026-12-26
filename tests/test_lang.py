@@ -8,11 +8,12 @@ import subprocess
 import threading
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from fastapi import HTTPException
 from starlette.testclient import TestClient
 
-from app import analytics, cloud, countries, demo, exposure, insights, lang, main, prices
+from app import analytics, cloud, countries, db, demo, exposure, insights, lang, main, prices
 from test_cloud import env  # noqa: F401 (fixture)
 from test_guest import Browser, web  # noqa: F401
 from test_import import cl  # noqa: F401
@@ -203,10 +204,42 @@ def test_two_languages_at_once(web, monkeypatch):  # noqa: F811
     assert not wrong
 
 
-@pytest.mark.parametrize("word", ["fino al", "until", "bis", "hasta", "FINO AL"])
+@pytest.mark.parametrize("word", ["fino al", "until", "bis", "hasta", "FINO AL", "bis zum", "hasta el"])
 @pytest.mark.parametrize("day", ["15/06/2029", "15.06.2029", "15-6-2029"])
 def test_coupon_steps(word, day):
     assert insights.coupon_steps(f"2 {word} {day}; 3") == insights.coupon_steps("2 fino al 15/06/2029; 3") != []
+
+
+def in_language(code, f):
+    return dict(zip(lang.LANGS, lang.each(f)))[code]
+
+
+def test_percentages_and_names_in_the_language(monkeypatch):
+    assert lang.each(lambda: lang.percent(.754)) == ["75\u00a0%" if x in ("de", "es") else "75%" for x in lang.LANGS]
+    assert in_language("de", lambda: lang.percent(.4, 1)) == "40,0\u00a0%" and in_language("en", lambda: lang.percent(.4, 1)) == "40.0%"
+    assert in_language("en", lambda: [lang.label(x) for x in ("Europa", "Mio", "Pesi uguali")]) == ["Europe", "Mio", "Pesi uguali"]
+    assert in_language("en", lambda: [lang.portfolio(x) for x in ("Attuale", "Attuale senza obbligazioni", "Laboratorio", "Pesi uguali", "Europa", "Attuale 2")]) == \
+        ["Current", "Current without bonds", "Lab", "Equal weights", "Europa", "Attuale 2"]
+    monkeypatch.setattr(prices, "closes", lambda syms, adjusted=True: pd.DataFrame(columns=syms, dtype=float))
+    port = lambda n: {"name": n, "components": [{"chain": ["A"], "weight": 1, "label": "Europa"}]}
+    error = in_language("en", lambda: analytics.backtest([port("Attuale"), port("Europa")])["error"])
+    assert "Current, Europa." in error and "Attuale" not in error and "«Europa»" in error.replace("“", "«").replace("”", "»")
+    texts = [lang.WORDS[c][args[0].value] for _, name, args in _calls() if name == "T" and isinstance(args[0], ast.Constant) for c in ("de", "es")]
+    assert len(texts) > 100 and not [x for x in texts if re.search(r"[\d}] ?%", x)]
+
+
+def test_strategy_names_reserved_in_every_language(cl):  # noqa: F811
+    put = lambda *names: cl.put("/api/strategies", json=[{"name": n, "targets": {"Europa": 100}} for n in names])
+    for name in ("Attuale", "current", "Lab", "Labor", "Aktuell ohne Anleihen", "Actual"):
+        assert put(name).status_code == 400, name
+    with_old = json.dumps([{"name": "Current", "targets": {"Europa": 100}}])
+    c = db.open_local()
+    c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('strategies',?)", (with_old,))
+    c.commit()
+    c.close()
+    assert put("Current", "Nuova").status_code == 200 and put("Current").status_code == 200  # saved before: still there
+    assert put("Current", "current").status_code == 400 and put("Current", "Lab").status_code == 400
+    assert put("Altra").status_code == 200 and put("Current").status_code == 400
 
 
 def test_sample_in_the_language_of_who_loads_it(cl, monkeypatch):  # noqa: F811

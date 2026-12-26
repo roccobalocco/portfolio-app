@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app import frontier as F, prices
+from app import frontier as F, lang, prices
 
 NO, FULL = (lambda n: np.zeros(n)), (lambda n: np.ones(n))
 
@@ -139,7 +139,7 @@ def test_portfolio_outside_the_limits_is_flagged(market):
                            {"name": "C", "weights": {"S1": 60, "altro": 40}}], max_w=.3, n=0)
     a, c = r["portfolios"]
     assert not a["within_limits"] and a["gap"] is None and c["weights"] == {"S1": 1}
-    assert any("B: nessuno" in x for x in r["warnings"]) and any("C: 40.0%" in x for x in r["warnings"])
+    assert any("B: nessuno" in x for x in r["warnings"]) and any("C: 40,0%" in x for x in r["warnings"])
 
 
 def test_groups_become_one_asset(market):
@@ -151,6 +151,26 @@ def test_groups_become_one_asset(market):
     assert list(m) == ["A", "B", "C"] and np.allclose(m["A"], .75 * alone["S0"] + .25 * alone["S1"])
     r = F.frontier(comps, [{"name": "x", "weights": {"A": .5, "S2": .5}}], n=0)
     assert r["portfolios"][0]["weights"] == {"A": .5, "B": .5}
+
+
+def test_warnings_translate_regions_but_not_names(market):
+    df = fake(3)
+    df["S1"] = df["S0"] * 2
+    comps = market(df)
+    names = ("Europa", "Stati Uniti", "Mio")
+    by_region = [{**c, "group": n} for c, n in zip(comps, names)]
+    by_asset = [{**c, "label": n} for c, n in zip(comps, names)]
+    ports = [{"name": n, "weights": {"altro": 1}} for n in ("Attuale", "Europa")]
+    en = lang.LANGS.index("en")
+    said = [" ".join(lang.each(lambda: F.frontier(c, ports, n=0))[en]["warnings"]) for c in (by_region, by_asset)]
+    assert "Europe and United States" in said[0] and "Europa and Stati Uniti" in said[1]
+    assert all("Current:" in x and "Europa:" in x for x in said)
+    for c, want in ((by_region, "Africa, Middle East"), (by_asset, "Africa, Medio Oriente")):
+        def refused():
+            with pytest.raises(ValueError) as e:
+                F.frontier(c, n=0, limits={"Medio Oriente": (0, 1), "Africa": (0, 1)})
+            return str(e.value)
+        assert lang.each(refused)[en].endswith(want)
 
 
 def test_shrinkage(market):

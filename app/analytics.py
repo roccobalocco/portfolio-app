@@ -8,7 +8,7 @@ from collections import OrderedDict
 import numpy as np
 import pandas as pd
 
-from . import db, insights, prices
+from . import db, insights, lang, prices
 from .lang import T
 
 
@@ -493,10 +493,10 @@ def spliced(chain, adj, notes=None, own_only=False):
 def no_history(items):
     """The message for instruments that cannot be calculated: [(name, notes of `spliced`)]."""
     def why(refused):
-        return "; ".join(T("{0} è simile solo al {1}", sym, f"{x:.0%}") if x is not None else T("{0} non è confrontabile, manca un anno di prezzi in comune", sym) for sym, x in refused)
+        return "; ".join(T("{0} è simile solo al {1}", sym, lang.percent(x)) if x is not None else T("{0} non è confrontabile, manca un anno di prezzi in comune", sym) for sym, x in refused)
     names = ", ".join(T("«{0}» ({1})", n, why(x["refused"])) if x["refused"] else T("«{0}»", n) for n, x in items)
     silent = ", ".join(x["silent"] for _, x in items if x["silent"])
-    many, least = len(items) > 1, f"{LEAST:.0%}"
+    many, least = len(items) > 1, lang.percent(LEAST)
     if items[0][1]["own_only"] and not silent:
         return (T("{0} non hanno uno storico dei prezzi. In «Anni senza dati» scegli «riempi con titoli simili», oppure togli questi titoli dal calcolo.", names) if many
                 else T("{0} non ha uno storico dei prezzi. In «Anni senza dati» scegli «riempi con titoli simili», oppure togli questo titolo dal calcolo.", names))
@@ -783,7 +783,7 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
         elif series:
             built.append((p, series, weights))
             begins += starts
-    warnings += [T("Analisi non possibile per {0}. {1}", ", ".join(names), why) for why, names in blocked.items()]
+    warnings += [T("Analisi non possibile per {0}. {1}", ", ".join(map(lang.portfolio, names)), why) for why, names in blocked.items()]
     if not built or all(p.get("is_benchmark") for p, _, _ in built) and warnings:
         return {"error": " ".join(warnings) or T("Nessuno storico disponibile")}
     limit = max(begins, key=lambda x: x[0])

@@ -633,7 +633,10 @@ def _strategies():
 @api.put("/api/strategies")
 def set_strategies(items: list[Strategy]):
     """All the desired allocations: weight (%) by region. Regions left out (e.g. bonds) are outside the strategy."""
-    reserved = {"attuale", "attuale senza obbligazioni", "laboratorio"} | {b["name"].lower() for b in analytics.BENCHMARKS}
+    given = ("Attuale", "Attuale senza obbligazioni", "Laboratorio")
+    reserved = {x.lower() for x in given} | {b["name"].lower() for b in analytics.BENCHMARKS}
+    # a name saved before the translations existed stays valid, or nothing else could be saved
+    reserved |= {x.lower() for names in lang.each(lambda: [*map(lang.label, given)]) for x in names} - {s["name"].lower() for s in _strategies()}
     seen = set()
     if len(items) > 6:
         raise HTTPException(400, T("massimo 6 desiderate"))
@@ -644,7 +647,7 @@ def set_strategies(items: list[Strategy]):
         seen.add(s.name.lower())
         tot = sum(s.targets.values())
         if any(not 0 <= v <= 100 for v in s.targets.values()) or abs(tot - 100) > 0.05:
-            raise HTTPException(400, T("{0}: i pesi devono sommare a 100% (ora {1}%)", s.name, f"{tot:.2f}"))
+            raise HTTPException(400, T("{0}: i pesi devono sommare a 100% (ora {1}%)", s.name, lang.number(f"{tot:.2f}")))
         s.proxies = {k: ch for k, ch in (s.proxies or {}).items() if k in s.targets} or None
         if any(not re.fullmatch(r"[A-Z0-9.:^=-]{1,20}", c) for ch in (s.proxies or {}).values() for c in ch):
             raise HTTPException(400, T("{0}: simboli non validi", s.name))

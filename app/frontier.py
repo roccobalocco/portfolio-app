@@ -219,18 +219,18 @@ def monthly_returns(components, start=None, own_only=False):
                                               "limit": components[late].get("label") or chains[late][0]}, warnings
 
 
-def _limits(labels, min_w, max_w, limits):
+def _limits(labels, min_w, max_w, limits, shown=str):
     unknown = set(limits or {}) - set(labels)
     if unknown:
-        raise ValueError(lang.T("Limiti per strumenti non presenti: {0}", ", ".join(sorted(unknown))))
+        raise ValueError(lang.T("Limiti per strumenti non presenti: {0}", ", ".join(sorted(map(shown, unknown)))))
     pairs = [(limits or {}).get(k, (min_w, max_w)) for k in labels]
     lo, hi = np.array(pairs, dtype=float).T
     if not (np.isfinite(lo) & np.isfinite(hi) & (lo >= 0) & (hi <= 1) & (lo <= hi)).all():
         raise ValueError(lang.T("Limiti non validi: ogni minimo deve stare tra 0% e il massimo, ogni massimo entro il 100%"))
     if lo.sum() > 1 + 1e-9:
-        raise ValueError(lang.T("Limiti impossibili: i pesi minimi sommano a {0}, più del 100%", f"{lo.sum():.0%}"))
+        raise ValueError(lang.T("Limiti impossibili: i pesi minimi sommano a {0}, più del 100%", lang.percent(lo.sum())))
     if hi.sum() < 1 - 1e-9:
-        raise ValueError(lang.T("Limiti impossibili: i pesi massimi sommano a {0}, meno del 100%", f"{hi.sum():.0%}"))
+        raise ValueError(lang.T("Limiti impossibili: i pesi massimi sommano a {0}, meno del 100%", lang.percent(hi.sum())))
     return lo, hi
 
 
@@ -240,17 +240,17 @@ def _weights(p, labels, group_of, warnings):
     lost = 0.0
     for k, v in p["weights"].items():
         if not np.isfinite(v) or v < 0:
-            raise ValueError(lang.T("{0}: peso non valido per {1}", p["name"], k))
+            raise ValueError(lang.T("{0}: peso non valido per {1}", lang.portfolio(p["name"]), k))
         g = k if k in labels else group_of.get(k)
         if g in labels:
             w[labels.index(g)] += v
         else:
             lost += v
     if not w.sum():
-        warnings.append(lang.T("{0}: nessuno strumento in comune con la frontiera, non mostrato", p["name"]))
+        warnings.append(lang.T("{0}: nessuno strumento in comune con la frontiera, non mostrato", lang.portfolio(p["name"])))
         return None
     if lost > 0:
-        warnings.append(lang.T("{0}: {1} fuori dal calcolo, ripartito sul resto", p["name"], f"{lost / (lost + w.sum()):.1%}"))
+        warnings.append(lang.T("{0}: {1} fuori dal calcolo, ripartito sul resto", lang.portfolio(p["name"]), lang.percent(lost / (lost + w.sum()), 1)))
     return w / w.sum()
 
 
@@ -268,7 +268,8 @@ def frontier(components, portfolios=None, min_w=0.0, max_w=1.0, limits=None, rf=
     T, N = R.shape
     if N > 40:
         raise ValueError(lang.T("Massimo 40 strumenti"))
-    lo, hi = _limits(labels, min_w, max_w, limits)
+    shown = lang.label if any(c.get("group") for c in components) else str  # regions; without them these are names of securities
+    lo, hi = _limits(labels, min_w, max_w, limits, shown)
     rf_m = (1 + rf) ** (1 / 12) - 1
     (mu,), (cov,), (k_cov,), (k_mu,) = estimate(R[None], shrink)
 
@@ -357,7 +358,7 @@ def frontier(components, portfolios=None, min_w=0.0, max_w=1.0, limits=None, rf=
     with np.errstate(invalid="ignore", divide="ignore"):
         corr = np.corrcoef(R.T)
     for i, j in zip(*np.where(np.triu(corr, 1) > 0.98)):
-        warnings.append(lang.T("{0} e {1} sono quasi identici: la divisione tra i due è arbitraria", labels[i], labels[j]))
+        warnings.append(lang.T("{0} e {1} sono quasi identici: la divisione tra i due è arbitraria", shown(labels[i]), shown(labels[j])))
     if past["proxies"]:
         names = list(dict.fromkeys(p["asset"] for p in past["proxies"]))
         warnings.append(lang.T("Storico allungato con strumenti simili per: {0}", ", ".join(names)))
