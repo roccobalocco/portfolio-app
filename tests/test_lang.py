@@ -94,7 +94,7 @@ def test_rules_are_italian_in_every_language(code):
         assert f'<p class="note translated">{said(code, TRANSLATION)}</p>' in opening
         if code == "en":
             assert "This is a translation: the Italian text prevails." in opening
-    assert said(code, "La lingua del tuo browser serve solo a scegliere la lingua della pagina: non la salviamo.") in pages["/informazioni"]
+    assert said(code, "La lingua del tuo browser serve solo a scegliere la lingua dell'app. Se accedi con un account la passiamo anche a Google, per la finestra di accesso e le email. Non la salviamo: solo i nomi del portafoglio di esempio restano nella lingua in cui lo carichi.") in pages["/informazioni"]
 
 
 @pytest.mark.parametrize("controller", [("", ""), ("Pinco", "pinco@example.com")])
