@@ -8,17 +8,17 @@
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/dist/style-T6B4Y2WV.css">
-<script src="/static/dist/head-SJY45GMQ.js"></script>
-<link rel="modulepreload" href="/static/dist/chunk-NP64P34H.js">
+<script src="/static/dist/head-5VSKZRMB.js"></script>
+<link rel="modulepreload" href="/static/dist/chunk-YUAUGROH.js">
 <link rel="modulepreload" href="/static/dist/chunk-UCJ22BSS.js">
-<link rel="modulepreload" href="/static/dist/chunk-S3FLPWHE.js">
-<link rel="modulepreload" href="/static/dist/chunk-MAASKJLV.js">
-<link rel="modulepreload" href="/static/dist/chunk-ESK7KEXX.js">
+<link rel="modulepreload" href="/static/dist/chunk-KJ3S5ZWS.js">
+<link rel="modulepreload" href="/static/dist/chunk-SQNI2US4.js">
+<link rel="modulepreload" href="/static/dist/chunk-NY27HZQO.js">
 <link rel="modulepreload" href="/static/dist/chunk-OGPWD3LS.js">
-<link rel="modulepreload" href="/static/dist/chunk-777CWLN5.js">
-<link rel="modulepreload" href="/static/dist/chunk-BYPXDZW5.js">
-<link rel="modulepreload" href="/static/dist/chunk-U2KM3SMP.js">
-<script type="module" src="/static/dist/main-E2VQ7X6L.js"></script>
+<link rel="modulepreload" href="/static/dist/chunk-VESU3JXN.js">
+<link rel="modulepreload" href="/static/dist/chunk-TS2WTHIV.js">
+<link rel="modulepreload" href="/static/dist/chunk-2PXFZW4Y.js">
+<script type="module" src="/static/dist/main-E7DED7PK.js"></script>
 </head>
 <body class="signed-out">
 <div id="login" class="login" hidden>
@@ -52,7 +52,7 @@
     </div>
     <div id="tools" class="menu" popover role="group" aria-label="Menu">
       <div class="me"><span id="me-sign"></span><div><b id="me-name"></b><span id="me-note"></span></div>
-        <div id="me-color" role="radiogroup" aria-label="Colore dell'app"><label title="giallo"><input type="radio" name="accent" value="giallo" aria-label="giallo"><i data-c="giallo"></i></label><label title="menta"><input type="radio" name="accent" value="menta" aria-label="menta"><i data-c="menta"></i></label><label title="cielo"><input type="radio" name="accent" value="cielo" aria-label="cielo"><i data-c="cielo"></i></label><label title="corallo"><input type="radio" name="accent" value="corallo" aria-label="corallo"><i data-c="corallo"></i></label><label title="lilla"><input type="radio" name="accent" value="lilla" aria-label="lilla"><i data-c="lilla"></i></label></div></div>
+        <div id="me-color" role="radiogroup" aria-label="Colore dell&#39;app"><label title="giallo"><input type="radio" name="accent" value="giallo" aria-label="giallo"><i data-c="giallo"></i></label><label title="menta"><input type="radio" name="accent" value="menta" aria-label="menta"><i data-c="menta"></i></label><label title="cielo"><input type="radio" name="accent" value="cielo" aria-label="cielo"><i data-c="cielo"></i></label><label title="corallo"><input type="radio" name="accent" value="corallo" aria-label="corallo"><i data-c="corallo"></i></label><label title="lilla"><input type="radio" name="accent" value="lilla" aria-label="lilla"><i data-c="lilla"></i></label></div></div>
       <button id="custom" aria-haspopup="dialog">Personalizza</button>
       <button data-share aria-haspopup="dialog">Condividi</button>
       <button data-dl="/api/export" data-name="portafoglio-backup.json">Scarica backup</button>
@@ -146,11 +146,11 @@
       </details>
     </div>
   </article>
-  <article class="card" data-card="overlap" data-title="Sovrapposizione tra ETF" data-exp="Le composizioni di alcuni ETF sono stimate dall'indice che replicano" data-wide>
+  <article class="card" data-card="overlap" data-title="Sovrapposizione tra ETF" data-exp="Le composizioni di alcuni ETF sono stimate dall&#39;indice che replicano" data-wide>
     <h3>Sovrapposizione tra ETF</h3>
     <div class="plot" id="x-over"></div>
   </article>
-  <article class="card" data-card="pairs" data-title="ETF più sovrapposti" data-wide data-extra data-exp="Le composizioni di alcuni ETF sono stimate dall'indice che replicano">
+  <article class="card" data-card="pairs" data-title="ETF più sovrapposti" data-wide data-extra data-exp="Le composizioni di alcuni ETF sono stimate dall&#39;indice che replicano">
     <h3>ETF più sovrapposti</h3>
     <div id="x-same"></div><div class="scroll"><table id="x-pairs"></table></div>
     <p class="note" id="x-pairs-note"></p>
@@ -431,8 +431,8 @@
       <label>Moltiplicatore prezzo<select id="af-mult"><option value="1">1 (azioni / ETF)</option><option value="0.01">0,01 (obbligazioni in %)</option></select></label>
       <label>Prezzo manuale o fisso (€, obbligazioni in %)<input type="number" id="af-mprice" step="any" inputmode="decimal"></label>
       <label>Rateo maturato €<input type="number" id="af-accrued" step="any" inputmode="decimal"></label>
-      <label>Classe<select id="af-class"><option>Azionario</option><option>Obbligazionario</option><option>Monetario</option><option>Materie prime</option><option>Immobiliare</option><option>Liquidità</option><option>Altro</option></select></label>
-      <label>Area<select id="af-area"><option>Sviluppati</option><option>Emergenti</option><option>Obbligazioni</option><option>Globale</option><option>Altro</option></select></label>
+      <label>Classe<select id="af-class"><option value="Azionario">Azionario</option><option value="Obbligazionario">Obbligazionario</option><option value="Monetario">Monetario</option><option value="Materie prime">Materie prime</option><option value="Immobiliare">Immobiliare</option><option value="Liquidità">Liquidità</option><option value="Altro">Altro</option></select></label>
+      <label>Area<select id="af-area"><option value="Sviluppati">Sviluppati</option><option value="Emergenti">Emergenti</option><option value="Obbligazioni">Obbligazioni</option><option value="Globale">Globale</option><option value="Altro">Altro</option></select></label>
       <label>Regione<input id="af-region" placeholder="Europa"></label>
       <label>Strumento<input id="af-instr" placeholder="ETF"></label>
       <label>Valuta della quotazione<input id="af-cur" value="EUR"></label>

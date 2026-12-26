@@ -2,6 +2,7 @@
 import {api, ApiError, download, online} from './lib/api';
 import {$, busy, message, toast} from './lib/dom';
 import {esc} from './lib/format';
+import {t} from './lib/lang';
 import {app, atLimit, LAB_KEY, S, VIEWS} from './lib/state';
 import {loadTerms, mark} from './lib/terms';
 import {readColors} from './lib/theme';
@@ -29,7 +30,7 @@ async function fetchCode<T>(v: string, get: () => Promise<T>): Promise<T | null>
   try { const m = await get(); box.querySelector('.stale')?.remove(); return m }
   catch { // after an update the old files are gone from the server
     if (!box.querySelector('.stale')) {
-      box.insertAdjacentHTML('afterbegin', '<div class="warn stale">Questa pagina non si è scaricata: l\'app è stata aggiornata oppure manca la connessione. <button type="button">Ricarica</button></div>');
+      box.insertAdjacentHTML('afterbegin', `<div class="warn stale">${t('Questa pagina non si è scaricata: l\'app è stata aggiornata oppure manca la connessione. <button type="button">Ricarica</button>')}</div>`);
       box.querySelector<HTMLElement>('.stale button')!.onclick = () => location.reload();
     }
     S.loaded[v] = false; return null;
@@ -50,7 +51,7 @@ function route() {
   VIEWS.forEach(x => $('v-' + x).classList.toggle('on', x === v));
   document.querySelectorAll<HTMLAnchorElement>('#nav a, #pages a').forEach(a => { const on = a.hash === '#' + v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current') });
   menuHere(); S.view = v;
-  if (!S.loaded[v]) { S.loaded[v] = true; open(v).catch(e => { S.loaded[v] = false; toast('Errore: ' + message(e)) }) }
+  if (!S.loaded[v]) { S.loaded[v] = true; open(v).catch(e => { S.loaded[v] = false; toast(t('Errore: {0}', message(e))) }) }
   setTimeout(() => UI.fit($('v-' + v)), 30);
 }
 const forgetPages = () => Object.keys(S.loaded).forEach(k => S.loaded[k] = false);
@@ -72,7 +73,7 @@ function addPages(list: Page[], titles: Record<string, string>) {
     $('pages').insertBefore(a, document.querySelector('#pages [href="#admin"]'));
     document.querySelector('[data-pref="start"]')?.append(new Option(p.title, p.id));
     $('v-movimenti').insertAdjacentHTML('afterend', `<section class="view" id="v-${p.id}"><h2>${esc(p.heading || p.title)}</h2><div class="cards">${p.cards.map((c, i) =>
-      `<article class="card" data-card="${esc(c.id)}" data-title="${esc(c.title)}" ${c.wide ? 'data-wide' : ''} ${c.more ? 'data-extra' : ''} ${c.exp ? 'data-exp="Stima o dato poco sicuro"' : ''}><h3>${esc(c.title)}</h3><div id="pg-${p.id}-${i}"></div></article>`).join('')}</div></section>`);
+      `<article class="card" data-card="${esc(c.id)}" data-title="${esc(c.title)}" ${c.wide ? 'data-wide' : ''} ${c.more ? 'data-extra' : ''} ${c.exp ? `data-exp="${esc(t('Stima o dato poco sicuro'))}"` : ''}><h3>${esc(c.title)}</h3><div id="pg-${p.id}-${i}"></div></article>`).join('')}</div></section>`);
   });
 }
 
@@ -87,7 +88,7 @@ async function boot() {
   first.catch(() => {}); // loadPortfolio shows the error; if the settings fail nobody waits for this one
   const cfg = await api<Settings>('/api/settings').catch((e): Partial<Settings> => { if (online() || (e instanceof ApiError && e.status === 429)) throw e; return {} }); // without them the saved strategies would look empty and could be overwritten
   S.opening = cfg.opening_date ?? null; S.strats = cfg.strategies || [];
-  const titles: Record<string, string> = {dashboard: 'Riepilogo', esposizione: 'Esposizione', andamento: 'Andamento', analisi: 'Analisi', simulazioni: 'Simulazioni', movimenti: 'Movimenti', admin: 'Admin'};
+  const titles: Record<string, string> = {dashboard: t('Riepilogo'), esposizione: t('Esposizione'), andamento: t('Andamento'), analisi: t('Analisi'), simulazioni: t('Simulazioni'), movimenti: t('Movimenti'), admin: 'Admin'};
   addPages(cfg.pages || [], titles);
   onboarding.init(cfg, reloadAll);
   await terms;
@@ -98,7 +99,7 @@ async function boot() {
   const redraw = () => { readColors(); pressed(); drawMe(); if (!S.pf) return; dashboard.renderDashboard(); forgetPages(); route() };
   initDialog(redraw); initMe(redraw); pressed();
   $('custom').onclick = () => openDialog(S.view, titles[S.view] ?? '');
-  document.querySelectorAll<HTMLElement>('[data-dl]').forEach(b => b.onclick = () => download(b.dataset.dl!, b.dataset.name!).catch(e => toast('Errore: ' + message(e))));
+  document.querySelectorAll<HTMLElement>('[data-dl]').forEach(b => b.onclick = () => download(b.dataset.dl!, b.dataset.name!).catch(e => toast(t('Errore: {0}', message(e)))));
   share.init();
   document.querySelectorAll<HTMLDialogElement>('.sheet').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close() }));
   $('hide').onclick = toggleHide;
@@ -111,7 +112,7 @@ async function boot() {
   await dashboard.loadPortfolio(first);
   busy(all, false); route();
   const minutes = online() ? 15 : 1; // online every refresh uses up the daily limit, and the company list is the heaviest answer
-  if (online()) document.querySelector('[data-pref=auto]')!.nextSibling!.textContent = ' Aggiorna i prezzi ogni 15 minuti';
+  if (online()) document.querySelector('[data-pref=auto]')!.nextSibling!.textContent = ' ' + t('Aggiorna i prezzi ogni 15 minuti');
   setInterval(async () => {
     if (!UI.p.auto || document.hidden || atLimit()) return;
     const old = S.pf; await dashboard.loadPortfolio();
@@ -119,11 +120,11 @@ async function boot() {
   }, minutes * 60000);
   const refresh = $<HTMLButtonElement>('refresh');
   refresh.onclick = async () => {
-    const box = $('v-' + S.view); refresh.disabled = true; busy(box, true); $('updated').textContent = 'Aggiornamento…';
-    const e = await dashboard.loadPortfolio(api('/api/refresh', {method: 'POST'})); refresh.disabled = false; busy(box, false); toast(e ? 'Errore: ' + message(e) : 'Prezzi aggiornati');
+    const box = $('v-' + S.view); refresh.disabled = true; busy(box, true); $('updated').textContent = t('Aggiornamento…');
+    const e = await dashboard.loadPortfolio(api('/api/refresh', {method: 'POST'})); refresh.disabled = false; busy(box, false); toast(e ? t('Errore: {0}', message(e)) : t('Prezzi aggiornati'));
   };
   onboarding.welcome();
 }
 start(boot).catch(e => {
-  document.body.classList.add('signed-out'); retry('Avvio non riuscito: ' + message(e));
+  document.body.classList.add('signed-out'); retry(t('Avvio non riuscito: {0}', message(e)));
 });

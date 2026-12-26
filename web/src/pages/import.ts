@@ -2,6 +2,7 @@
 import {$, busy, button, input, message} from '../lib/dom';
 import {esc, fmtDate, localISO, num} from '../lib/format';
 import {api, download} from '../lib/api';
+import {t} from '../lib/lang';
 import {S, app} from '../lib/state';
 import {bindReport, reportBox, unquoted, useSymbol} from './report';
 import type {FileTable, ImportResult} from '../lib/types';
@@ -15,7 +16,7 @@ const pick = (files: Iterable<File> | null | undefined) => {
   input('imp-date').value = localISO(new Date(Math.min(...picked.map(f => f.lastModified))));
   doImport(true);
 };
-const STATE = {new: ['nuovo', 'pos'], dup: ['doppione', 'muted'], skip: ['saltato', 'muted'], unmatched: ['da abbinare', 'neg']};
+const STATE = {new: [t('nuovo'), 'pos'], dup: [t('doppione'), 'muted'], skip: [t('saltato'), 'muted'], unmatched: [t('da abbinare'), 'neg']};
 const doImport = async (preview: boolean) => {
   const f = new FormData();
   picked.forEach(x => f.append('files', x, x.name));
@@ -29,19 +30,19 @@ const doImport = async (preview: boolean) => {
   catch (e) { $('imp-out').innerHTML = `<p class="err">${esc(message(e))}</p>` + tables.map(columnsHtml).join(''); bindColumns() }
   finally { busy($('imp-out'), false); if (focus?.startsWith('col-')) $(focus)?.focus() }
   if (!preview && !$('imp-out').querySelector('.err')) {
-    picked = []; tables = []; manual = []; input('imp-files').value = ''; input('imp-text').value = ''; $('imp-names').textContent = 'Importazione completata. Puoi caricare altri file.';
+    picked = []; tables = []; manual = []; input('imp-files').value = ''; input('imp-text').value = ''; $('imp-names').textContent = t('Importazione completata. Puoi caricare altri file.');
     app.changed();
   }
 };
-function columnsHtml(t: FileTable, i: number) {
-  const pickField = (j: number) => `<select id="col-${i}-${j}" data-col="${j}" data-file="${i}" aria-label="Contenuto della colonna ${j + 1} ${esc(t.names[j]!)}"><option value="">ignora</option>` +
-    Object.entries(t.fields).map(([f, l]) => `<option value="${f}" ${t.cols[f] === j ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select>';
-  return `<details class="cols" ${t.error || manual[i] ? 'open' : ''}><summary><b>${esc(t.name)}</b>: ${t.error ? `<span class="neg">${esc(t.error)}</span>` : 'controlla o cambia le colonne'}</summary>
-    <div class="controls"><label>Contenuto<select id="col-${i}-kind" data-kind="${i}"><option value="orders">ordini eseguiti</option><option value="positions" ${t.kind === 'positions' ? 'selected' : ''}>portafoglio</option></select></label>
-      <label>Riga delle intestazioni (0 = nessuna)<input type="number" min="0" id="col-${i}-head" data-head="${i}" value="${t.head + 1}"></label></div>
-    <div class="scroll"><table><thead><tr>${t.names.map((n, j) => `<th>${pickField(j)}<div>${esc(n) || '–'}</div></th>`).join('')}</tr></thead>
-      <tbody>${t.sample.map(r => `<tr>${r.map(c => `<td class="small">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    ${t.kind === 'orders' && t.cols.side == null ? '<p class="note">Senza la colonna del segno, le quantità negative sono vendite e le altre acquisti.</p>' : ''}</details>`;
+function columnsHtml(file: FileTable, i: number) {
+  const pickField = (j: number) => `<select id="col-${i}-${j}" data-col="${j}" data-file="${i}" aria-label="${esc(t('Contenuto della colonna {0} {1}', j + 1, file.names[j]!))}"><option value="">${t('ignora')}</option>` +
+    Object.entries(file.fields).map(([f, l]) => `<option value="${f}" ${file.cols[f] === j ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select>';
+  return `<details class="cols" ${file.error || manual[i] ? 'open' : ''}><summary><b>${esc(file.name)}</b>: ${file.error ? `<span class="neg">${esc(file.error)}</span>` : t('controlla o cambia le colonne')}</summary>
+    <div class="controls"><label>${t('Contenuto')}<select id="col-${i}-kind" data-kind="${i}"><option value="orders">${t('ordini eseguiti')}</option><option value="positions" ${file.kind === 'positions' ? 'selected' : ''}>${t('portafoglio')}</option></select></label>
+      <label>${t('Riga delle intestazioni (0 = nessuna)')}<input type="number" min="0" id="col-${i}-head" data-head="${i}" value="${file.head + 1}"></label></div>
+    <div class="scroll"><table><thead><tr>${file.names.map((n, j) => `<th>${pickField(j)}<div>${esc(n) || '–'}</div></th>`).join('')}</tr></thead>
+      <tbody>${file.sample.map(r => `<tr>${r.map(c => `<td class="small">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    ${file.kind === 'orders' && file.cols.side == null ? `<p class="note">${t('Senza la colonna del segno, le quantità negative sono vendite e le altre acquisti.')}</p>` : ''}</details>`;
 }
 function bindColumns() {
   const change = (i: number, patch: Partial<Choice>) => {
@@ -61,22 +62,24 @@ function bindColumns() {
 function renderImport(r: ImportResult, map: Record<string, string>) {
   tables = r.files;
   const n = (k: string) => r.orders.filter(o => o.state === k).length;
-  const opts = (v?: string) => `<option value="">scegli…</option><option value="new" ${v === 'new' ? 'selected' : ''}>crea un nuovo titolo</option>` +
+  const opts = (v?: string) => `<option value="">${t('scegli…')}</option><option value="new" ${v === 'new' ? 'selected' : ''}>${t('crea un nuovo titolo')}</option>` +
     S.assets.map(a => `<option value="${a.id}" ${v === String(a.id) ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
   const asked = new Set<string>();
   const chooser = (o: ImportResult['orders'][number]) => {
     if (asked.has(o.name) || !(o.state === 'unmatched' || map[o.name])) return ''; asked.add(o.name);
-    return ` <select data-map="${esc(o.name)}" aria-label="Abbina ${esc(o.name)}">${opts(map[o.name])}</select>`;
+    return ` <select data-map="${esc(o.name)}" aria-label="${esc(t('Abbina {0}', o.name))}">${opts(map[o.name])}</select>`;
   };
-  let h = `<p><b>${r.preview ? 'Anteprima, non ho ancora salvato nulla' : 'Importazione completata'}</b>: ${n('new')} ordini nuovi, ${n('dup')} doppioni, ${n('skip')} saltati${n('unmatched') ? `, <span class="neg">${n('unmatched')} da abbinare</span>` : ''}${r.positions ? `, ${r.positions} posizioni lette` : ''}.</p>`;
+  const counts = [t('{0} ordini nuovi', n('new')), t('{0} doppioni', n('dup')), t('{0} saltati', n('skip')), n('unmatched') ? `<span class="neg">${t('{0} da abbinare', n('unmatched'))}</span>` : '', r.positions ? t('{0} posizioni lette', r.positions) : ''].filter(Boolean).join(', ');
+  let h = `<p><b>${r.preview ? t('Anteprima, non ho ancora salvato nulla') : t('Importazione completata')}</b>: ${counts}.</p>`;
   if (r.preview) h += tables.map(columnsHtml).join('');
-  if (r.orders.length) h += `<div class="scroll"><table><thead><tr><th>Data</th><th>Titolo</th><th>Tipo</th><th class="num">Quantità</th><th class="num">Prezzo</th><th>Esito</th></tr></thead><tbody>` +
-    r.orders.map(o => `<tr><td>${fmtDate(o.when)}</td><td class="name"><b>${esc(o.name)}</b></td><td>${o.kind === 'BUY' ? 'Acquisto' : o.kind === 'SELL' ? 'Vendita' : '–'}</td><td class="num">${num(o.qty, o.qty % 1 ? 3 : 0)}</td><td class="num">${num(o.price, 4)}</td>
+  if (r.orders.length) h += `<div class="scroll"><table><thead><tr><th>${t('Data')}</th><th>${t('Titolo')}</th><th>${t('Tipo')}</th><th class="num">${t('Quantità')}</th><th class="num">${t('Prezzo')}</th><th>${t('Esito')}</th></tr></thead><tbody>` +
+    r.orders.map(o => `<tr><td>${fmtDate(o.when)}</td><td class="name"><b>${esc(o.name)}</b></td><td>${o.kind === 'BUY' ? t('Acquisto') : o.kind === 'SELL' ? t('Vendita') : '–'}</td><td class="num">${num(o.qty, o.qty % 1 ? 3 : 0)}</td><td class="num">${num(o.price, 4)}</td>
       <td class="small"><span class="${STATE[o.state][1]}">${STATE[o.state][0]}</span>${o.why && o.state !== 'unmatched' ? ' · ' + esc(o.why) : ''}${r.preview ? chooser(o) : ''}</td></tr>`).join('') + '</tbody></table></div>';
-  if (r.derived.length) h += `<h3 style="margin-top:14px">Saldi calcolati dall'estratto</h3><div class="scroll"><table><thead><tr><th>Data</th><th>Titolo</th><th>Riga</th><th class="num">Quantità</th><th class="num">Prezzo medio</th><th class="num">Quantità finale</th></tr></thead><tbody>` +
-    r.derived.map(d => `<tr><td>${fmtDate(d.date)}</td><td class="name"><b>${esc(d.name)}</b></td><td class="small">${d.source === 'opening' ? 'saldo iniziale' : d.kind === 'BUY' ? 'rettifica +' : 'rettifica −'}</td><td class="num">${num(d.qty, d.qty % 1 ? 3 : 0)}</td><td class="num">${num(d.price, 4)}</td><td class="num">${num(d.final_qty, d.final_qty % 1 ? 3 : 0)}</td></tr>`).join('') + '</tbody></table></div>';
-  if (r.actions.length) h += `<ul class="small">${r.actions.map(a => `<li><b>${esc(a.name)}</b>: ${esc(a.action)}${a.symbol ? ' (' + esc(a.symbol) + ')' : ''}</li>`).join('')}</ul>`;
-  if (!r.preview) h += reportBox(r.actions.filter(a => a.symbol === 'prezzo manuale' && unquoted({isin: a.isin})), true);
+  if (r.derived.length) h += `<h3 style="margin-top:14px">${t('Saldi calcolati dall\'estratto')}</h3><div class="scroll"><table><thead><tr><th>${t('Data')}</th><th>${t('Titolo')}</th><th>${t('Riga')}</th><th class="num">${t('Quantità')}</th><th class="num">${t('Prezzo medio')}</th><th class="num">${t('Quantità finale')}</th></tr></thead><tbody>` +
+    r.derived.map(d => `<tr><td>${fmtDate(d.date)}</td><td class="name"><b>${esc(d.name)}</b></td><td class="small">${d.source === 'opening' ? t('saldo iniziale') : d.kind === 'BUY' ? t('rettifica +') : t('rettifica −')}</td><td class="num">${num(d.qty, d.qty % 1 ? 3 : 0)}</td><td class="num">${num(d.price, 4)}</td><td class="num">${num(d.final_qty, d.final_qty % 1 ? 3 : 0)}</td></tr>`).join('') + '</tbody></table></div>';
+  const manualPrice = 'prezzo manuale'; // as the server sends it, in every language
+  if (r.actions.length) h += `<ul class="small">${r.actions.map(a => `<li><b>${esc(a.name)}</b>: ${esc(a.action)}${a.symbol ? ` (${a.symbol === manualPrice ? t('prezzo manuale') : esc(a.symbol)})` : ''}</li>`).join('')}</ul>`;
+  if (!r.preview) h += reportBox(r.actions.filter(a => a.symbol === manualPrice && unquoted({isin: a.isin})), true);
   $('imp-out').innerHTML = h; bindColumns(); bindReport($('imp-out'), useSymbol);
   $('imp-out').querySelectorAll<HTMLSelectElement>('[data-map]').forEach(x => x.onchange = () => doImport(true));
   button('imp-go').disabled = !r.preview || !(n('new') || r.positions) || tables.some(t => t.error);

@@ -3,6 +3,7 @@ import {$, busy, input, message, select} from '../lib/dom';
 import {esc, fmtDate, num, pct} from '../lib/format';
 import {api} from '../lib/api';
 import {forms} from '../lib/forms';
+import {t} from '../lib/lang';
 import {bars, chart, instead} from '../lib/panes';
 import {annotate, narrow, plot, type Drawn, type Trace} from '../lib/plot';
 import {S} from '../lib/state';
@@ -46,14 +47,17 @@ async function request(): Promise<Choices> {
     portfolios.push({name: 'Laboratorio', weights: next});
   }
   if (new Set(components.map(c => c.group || c.label)).size < 2)
-    throw new Error(`Servono almeno due ${byRegion ? 'regioni' : 'titoli'} da combinare.${out.size ? ' Prova a includere le obbligazioni.' : byRegion ? ' Prova a calcolare per singolo titolo.' : ''}`);
+    throw new Error((byRegion ? t('Servono almeno due regioni da combinare.') : t('Servono almeno due titoli da combinare.')) + (out.size ? ' ' + t('Prova a includere le obbligazioni.') : byRegion ? ' ' + t('Prova a calcolare per singolo titolo.') : ''));
   const min = Number(input('fr-min').value), max = Number(input('fr-max').value), n = Number(input('fr-n').value);
+  const limits = [num(min, 0), num(max, 0), num(n, 0)];
   return {body: {components, portfolios, min_w: min / 100, max_w: max / 100, start: input('fr-start').value || null, n, rf: riskFree(), own_only: ownOnly()},
-    warn, current, choices: `${byRegion ? 'per regione' : 'per singolo titolo'}, ${out.size ? 'senza obbligazioni, ' : ''}pesi tra ${num(min, 0)}% e ${num(max, 0)}%, ${num(n, 0)} simulazioni`};
+    warn, current, choices: byRegion
+      ? out.size ? t('Calcolata per regione, senza obbligazioni, pesi tra {0}% e {1}%, {2} simulazioni.', ...limits) : t('Calcolata per regione, pesi tra {0}% e {1}%, {2} simulazioni.', ...limits)
+      : out.size ? t('Calcolata per singolo titolo, senza obbligazioni, pesi tra {0}% e {1}%, {2} simulazioni.', ...limits) : t('Calcolata per singolo titolo, pesi tra {0}% e {1}%, {2} simulazioni.', ...limits)};
 }
 async function run(e: Event) {
   e.preventDefault(); const b = $<HTMLButtonElement>('fr-go'), msg = $('fr-msg');
-  b.disabled = true; msg.className = 'note'; msg.textContent = 'Calcolo in corso…'; busy($('fr-out'), true);
+  b.disabled = true; msg.className = 'note'; msg.textContent = t('Calcolo in corso…'); busy($('fr-out'), true);
   try {
     const q = await request(), r = await api<FrontierResult>('/api/frontier', {method: 'POST', body: q.body});
     R = {...r, ...q, warnings: [...q.warn, ...r.warnings]}; runs++;
@@ -61,7 +65,7 @@ async function run(e: Event) {
     input('fr-point').max = String(r.resampled.length - 1); input('fr-point').value = String(near); // start from the risk of today
     const others = r.portfolios.filter(p => p.name !== q.current);
     $('fr-vs').innerHTML = others.map(p => `<option>${esc(p.name)}</option>`).join(''); $('fr-vs').parentElement!.hidden = !others.length;
-    msg.textContent = `Calcolata ${q.choices}. Storico: ${r.history.months} mesi, da ${month(r.history.from)} a ${month(r.history.to)}.`;
+    msg.textContent = q.choices + ' ' + t('Storico: {0} mesi, da {1} a {2}.', r.history.months, month(r.history.from), month(r.history.to));
     $('fr-out').hidden = false; draw();
   } catch (x) { R = null; $('fr-out').hidden = true; msg.className = 'warn err'; msg.textContent = message(x) }
   finally { b.disabled = false; busy($('fr-out'), false) }
@@ -71,27 +75,28 @@ export const draw = () => { if (R) { drawChart(R); drawList(R); drawWeights(R); 
 
 // ---- chart
 interface Mark extends FrontierPortfolio { shape: [symbol: string, text: string]; color: string; ref?: boolean }
+const LEAST = t('Rischio minimo'), BEST = t('Massimo Sharpe');
 const marks = (R: Result): Mark[] => [...R.portfolios.map((p, i) => ({...p, shape: SHAPES[i % SHAPES.length]!, color: colorFor(p.name)})),
-  ...([['Rischio minimo', R.references.min_variance, 'circle-open', '○'], ['Massimo Sharpe', R.references.max_sharpe, 'diamond-open', '◇'], ['Pesi uguali', R.references.equal_weight, 'square-open', '□']] as const)
+  ...([[LEAST, R.references.min_variance, 'circle-open', '○'], [BEST, R.references.max_sharpe, 'diamond-open', '◇'], ['Pesi uguali', R.references.equal_weight, 'square-open', '□']] as const)
     .flatMap(([name, p, ...shape]): Mark[] => p ? [{...p, name, shape, color: C.ink, ref: true}] : [])];
 async function drawChart(R: Result) {
   const hue = series(6), pts = marks(R), sel = R.resampled[Number(input('fr-point').value)]!, el = $<Drawn>('fr-plot');
   const xs = [...R.assets, ...pts, ...R.frontier, ...R.resampled].map(p => p.vol), ys = [...R.assets, ...pts, ...R.frontier].map(p => p.ret).concat(R.band.flatMap(b => [b.lo, b.hi]));
   const span = (v: number[]): Span => { const a = Math.min(...v), b = Math.max(...v), m = (b - a || .01) * .07; return [a - m, b + m] }, X = span(xs), Y = span(ys);
   type P = FrontierPoint & {name?: string; label?: string};
-  const line = (list: P[], name: string, color: string, width: number, extra?: Trace): Trace => ({x: list.map(p => p.vol), y: list.map(p => p.ret), name, type: 'scatter', mode: 'lines', line: {color, width}, hovertemplate: `${name}<br>rischio %{x:.1%}, rendimento %{y:.1%}<extra></extra>`, ...extra});
-  const dots = (list: P[], marker: object, extra?: Trace): Trace => ({x: list.map(p => p.vol), y: list.map(p => p.ret), text: list.map(p => esc(p.name || p.label)), type: 'scatter', mode: 'markers', marker, showlegend: false, hovertemplate: '%{text}<br>rischio %{x:.1%}, rendimento %{y:.1%}<extra></extra>', ...extra});
+  const line = (list: P[], name: string, color: string, width: number, extra?: Trace): Trace => ({x: list.map(p => p.vol), y: list.map(p => p.ret), name, type: 'scatter', mode: 'lines', line: {color, width}, hovertemplate: t('{0}<br>rischio %{x:.1%}, rendimento %{y:.1%}<extra></extra>', name), ...extra});
+  const dots = (list: P[], marker: object, extra?: Trace): Trace => ({x: list.map(p => p.vol), y: list.map(p => p.ret), text: list.map(p => esc(p.name || p.label)), type: 'scatter', mode: 'markers', marker, showlegend: false, hovertemplate: t('{0}<br>rischio %{x:.1%}, rendimento %{y:.1%}<extra></extra>', '%{text}'), ...extra});
   const edge = (k: 'lo' | 'hi', extra?: Trace): Trace => ({x: R.band.map(b => b.vol), y: R.band.map(b => b[k]), type: 'scatter', mode: 'lines', line: {width: 0}, hoverinfo: 'skip', showlegend: false, ...extra});
   await plot('fr-plot', [
-    edge('hi'), edge('lo', {fill: 'tonexty', fillcolor: soft(hue), name: 'Incertezza (8 simulazioni su 10)', showlegend: true}),
-    line(R.frontier, 'Frontiera semplice', C.muted, 1.5),
-    line(R.resampled, 'Frontiera ricampionata', hue, 4, {meta: 'pick'}),
-    dots(R.assets, {color: C.other, size: 6, opacity: .7}, {name: R.body.components.some(c => c.group) ? 'Singole regioni' : 'Singoli titoli', showlegend: true}),
-    dots([{...sel, name: 'Punto scelto'}], {color: hue, size: 24, symbol: 'circle-open', line: {width: 3}}), // a ring: what is under it stays visible
+    edge('hi'), edge('lo', {fill: 'tonexty', fillcolor: soft(hue), name: t('Incertezza (8 simulazioni su 10)'), showlegend: true}),
+    line(R.frontier, t('Frontiera semplice'), C.muted, 1.5),
+    line(R.resampled, t('Frontiera ricampionata'), hue, 4, {meta: 'pick'}),
+    dots(R.assets, {color: C.other, size: 6, opacity: .7}, {name: R.body.components.some(c => c.group) ? t('Singole regioni') : t('Singoli titoli'), showlegend: true}),
+    dots([{...sel, name: t('Punto scelto')}], {color: hue, size: 24, symbol: 'circle-open', line: {width: 3}}), // a ring: what is under it stays visible
     dots(pts, {color: pts.map(p => p.color), size: 12, symbol: pts.map(p => p.shape[0]), line: {width: pts.map(p => p.ref ? 2 : 1), color: pts.map(p => p.ref ? p.color : C.panel)}}),
   ], {hovermode: 'closest', uirevision: runs, margin: {l: 60, r: 16, t: 8, b: 52}, legend: {orientation: 'h', y: -.2, font: {size: 12}},
-    xaxis: {range: X, gridcolor: C.line, zeroline: false, tickformat: '.0%', title: {text: 'Rischio (volatilità annua)', standoff: 8}},
-    yaxis: {range: Y, gridcolor: C.line, zerolinecolor: C.muted, tickformat: '.0%', title: {text: 'Rendimento medio annuo', standoff: 6}}});
+    xaxis: {range: X, gridcolor: C.line, zeroline: false, tickformat: '.0%', title: {text: t('Rischio (volatilità annua)'), standoff: 8}},
+    yaxis: {range: Y, gridcolor: C.line, zerolinecolor: C.muted, tickformat: '.0%', title: {text: t('Rendimento medio annuo'), standoff: 6}}});
   if (!el._fullLayout) return; // charts not downloaded
   annotate(el, labels(R, el._fullLayout._size, X, Y, [...pts, ...R.assets.map(a => ({...a, name: a.label, small: true}))])); // the room is known only once it is drawn
   if (!el.dataset.on) { // a click on the thick line chooses the point, like the slider
@@ -124,35 +129,36 @@ function labels(R: Result, {w, h}: {w: number; h: number}, X: Span, Y: Span, pts
 
 // ---- words: a distance inside the estimation error is a tie
 function verdict(p: FrontierPortfolio) {
-  const cap = p.within_limits ? '' : ' Non rispetta i pesi minimi e massimi scelti.';
-  if (p.gap == null) return 'più prudente di ogni combinazione ammessa dai limiti: manca un confronto a pari rischio.' + cap;
-  if (p.gap < -.0005 && !p.within_limits) return 'a pari rischio ha reso più della frontiera, perché non rispetta i pesi minimi e massimi scelti.';
-  if (p.similar) return 'simile all\'ottimo: la distanza è dentro l\'errore di stima.' + cap;
-  return `a pari rischio la frontiera avrebbe reso circa ${p.gap < .001 ? '0,1' : num(p.gap * 100, 1)} punti l'anno in più.${cap}`;
+  const cap = p.within_limits ? '' : ' ' + t('Non rispetta i pesi minimi e massimi scelti.');
+  if (p.gap == null) return t('più prudente di ogni combinazione ammessa dai limiti: manca un confronto a pari rischio.') + cap;
+  if (p.gap < -.0005 && !p.within_limits) return t('a pari rischio ha reso più della frontiera, perché non rispetta i pesi minimi e massimi scelti.');
+  if (p.similar) return t('simile all\'ottimo: la distanza è dentro l\'errore di stima.') + cap;
+  return t('a pari rischio la frontiera avrebbe reso circa {0} punti l\'anno in più.', num(Math.max(p.gap, .001) * 100, 1)) + cap;
 }
-const REF: Record<string, (R: Result) => string> = {'Rischio minimo': () => 'la combinazione che ha oscillato meno.', 'Massimo Sharpe': R => `il miglior rapporto tra rendimento e rischio, con un tasso privo di rischio del ${num(R.method.rf * 100)}% (si cambia in Analisi).`};
+const riskReturn = (p: FrontierPoint) => t('rischio {0}, rendimento {1} l\'anno', year(p.vol), year(p.ret));
+const REF: Record<string, (R: Result) => string> = {[LEAST]: () => t('la combinazione che ha oscillato meno.'), [BEST]: R => t('il miglior rapporto tra rendimento e rischio, con un tasso privo di rischio del {0}% (si cambia in Analisi).', num(R.method.rf * 100))};
 function drawList(R: Result) {
   $('fr-subs').innerHTML = substitutes({...R, limit: {date: R.history.from, label: R.limit}}, true);
-  $('fr-list').innerHTML = marks(R).map(p => { const t = REF[p.name];
-    return `<li><span aria-hidden="true" style="color:${p.color}">${p.shape[1]}</span><div><b>${esc(p.name)}</b> <span class="muted small">rischio ${year(p.vol)}, rendimento ${year(p.ret)} l'anno</span><br>${esc(p.ref && t ? t(R) : verdict(p))}</div></li>` }).join('');
+  $('fr-list').innerHTML = marks(R).map(p => { const about = REF[p.name];
+    return `<li><span aria-hidden="true" style="color:${p.color}">${p.shape[1]}</span><div><b>${esc(p.name)}</b> <span class="muted small">${riskReturn(p)}</span><br>${esc(p.ref && about ? about(R) : verdict(p))}</div></li>` }).join('');
 }
 
 // ---- weights of the chosen point against mine
 function drawWeights(R: Result) {
   const i = Number(input('fr-point').value), p = R.resampled[i]!, own = R.portfolios.find(x => x.name === R.current), vs = R.portfolios.find(x => x.name === select('fr-vs').value && x !== own);
-  const text = `rischio ${year(p.vol)}, rendimento ${year(p.ret)} l'anno`;
-  $('fr-point').setAttribute('aria-valuetext', `Punto ${i + 1} di ${R.resampled.length}: ${text}`); $('fr-at').textContent = text;
+  const text = riskReturn(p);
+  $('fr-point').setAttribute('aria-valuetext', t('Punto {0} di {1}: {2}', i + 1, R.resampled.length, text)); $('fr-at').textContent = text;
   const w = (x: {weights: Weights}, k: string) => x.weights[k] || 0, cols = [own, vs].filter(x => !!x);
-  const diff = (d: number) => { const v = Math.round(d * 1000) / 10; return v ? (v > 0 ? '+' : '') + num(v, 1) : '0,0' };
+  const diff = (d: number) => { const v = Math.round(d * 1000) / 10; return v ? (v > 0 ? '+' : '') + num(v, 1) : num(0, 1) };
   const rows = R.assets.map(a => a.label).filter(k => p.range?.[k] || w(p, k) || cols.some(c => w(c, k))).sort((a, b) => w(p, b) - w(p, a));
   forms('fr-w', ['tabella', 'barre', 'area'], f => {
     $('fr-w').hidden = f !== 'tabella'; $('fr-range-note').hidden = f === 'area';
     if (f === 'area') return drawMix(R, p);
     const top = Math.max(...rows.flatMap(k => [w(p, k), p.range?.[k]?.[1] ?? 0, ...cols.map(c => w(c, k))]));
-    instead('fr-w-plot', f === 'barre' ? 'Il punto scelto accanto ai tuoi pesi. La riga sottile va da un estremo all\'altro di 8 simulazioni su 10.' : '', f !== 'barre' ? '' : rows.map(k => `<h4>${esc(k)}</h4>` +
-      bars([{head: 'Punto scelto', value: year(w(p, k)), to: w(p, k), color: series(6), ...(p.range?.[k] && {mark: p.range[k]})}, ...cols.map(c => ({head: esc(c.name), value: year(w(c, k)), to: w(c, k), color: colorFor(c.name)}))], top, 'one')).join(''));
+    instead('fr-w-plot', f === 'barre' ? t('Il punto scelto accanto ai tuoi pesi. La riga sottile va da un estremo all\'altro di 8 simulazioni su 10.') : '', f !== 'barre' ? '' : rows.map(k => `<h4>${esc(k)}</h4>` +
+      bars([{head: t('Punto scelto'), value: year(w(p, k)), to: w(p, k), color: series(6), ...(p.range?.[k] && {mark: p.range[k]})}, ...cols.map(c => ({head: esc(c.name), value: year(w(c, k)), to: w(c, k), color: colorFor(c.name)}))], top, 'one')).join(''));
   });
-  $('fr-weights').innerHTML = `<thead><tr><th>${R.body.components.some(c => c.group) ? 'Regione' : 'Titolo'}</th><th class="num">Punto scelto</th><th class="num">8 simulazioni su 10</th>${cols.map(c => `<th class="num">${esc(c.name)}</th><th class="num">Differenza (punti)</th>`).join('')}</tr></thead><tbody>${rows.map(k => {
+  $('fr-weights').innerHTML = `<thead><tr><th>${R.body.components.some(c => c.group) ? t('Regione') : t('Titolo')}</th><th class="num">${t('Punto scelto')}</th><th class="num">${t('8 simulazioni su 10')}</th>${cols.map(c => `<th class="num">${esc(c.name)}</th><th class="num">${t('Differenza (punti)')}</th>`).join('')}</tr></thead><tbody>${rows.map(k => {
     const [lo, hi] = p.range?.[k] || [0, 0];
     return `<tr><td class="name"><b title="${esc(k)}">${esc(k)}</b></td><td class="num"><b>${year(w(p, k))}</b></td><td class="num muted">${num(lo * 100, 0)}–${num(hi * 100, 0)}%</td>${cols.map(c => `<td class="num">${year(w(c, k))}</td><td class="num">${diff(w(p, k) - w(c, k))}</td>`).join('')}</tr>` }).join('')}</tbody>`;
 }
@@ -161,20 +167,20 @@ const BANDS = 7;
 function drawMix(R: Result, now: Result['resampled'][number]) {
   const sum = (l: number[]) => l.reduce((a, v) => a + v, 0);
   const pts = R.resampled.toSorted((a, b) => a.vol - b.vol), w = (k: string) => pts.map(p => p.weights[k] || 0), names = R.assets.map(a => a.label).map(k => ({k, y: w(k)})).filter(a => a.y.some(v => v > .0005)).sort((a, b) => sum(b.y) - sum(a.y));
-  const rest = names.slice(BANDS), list = [...names.slice(0, BANDS), ...(rest.length ? [{k: `Altri ${rest.length}`, y: pts.map((_, i) => sum(rest.map(x => x.y[i]!)))}] : [])], under = pts.map(() => 0), labels: object[] = [];
+  const rest = names.slice(BANDS), list = [...names.slice(0, BANDS), ...(rest.length ? [{k: t('Altri {0}', rest.length), y: pts.map((_, i) => sum(rest.map(x => x.y[i]!)))}] : [])], under = pts.map(() => 0), labels: object[] = [];
   const crowd = list.length > (narrow() ? 2 : 4); // many bands: a number inside, the names below
   list.forEach(({k, y}, i) => { // inside the band, where it is widest
     const at = y.indexOf(Math.max(...y)); if (y[at]! >= .08) labels.push({x: pts[at]!.vol, y: under[at]! + y[at]! / 2, text: crowd ? String(i + 1) : esc(k.length > 22 ? k.slice(0, 21) + '…' : k), showarrow: false, xanchor: at < pts.length / 3 ? 'left' : at > pts.length * 2 / 3 ? 'right' : 'center', xshift: at < pts.length / 3 ? 6 : at > pts.length * 2 / 3 ? -6 : 0, bgcolor: C.panel, borderpad: 3, font: {size: 12, color: C.ink}});
     y.forEach((v, i) => under[i]! += v);
   });
-  chart('fr-w-plot', 'Quanto pesa ogni voce lungo la frontiera, da meno a più rischio. La linea verticale è il punto scelto.', list.map(({k, y}, i): Trace => ({x: pts.map(p => p.vol), y, name: crowd ? `${i + 1}. ${k}` : k, type: 'scatter', mode: 'lines', stackgroup: 'w', line: {width: 1.5, color: C.panel},
+  chart('fr-w-plot', t('Quanto pesa ogni voce lungo la frontiera, da meno a più rischio. La linea verticale è il punto scelto.'), list.map(({k, y}, i): Trace => ({x: pts.map(p => p.vol), y, name: crowd ? `${i + 1}. ${k}` : k, type: 'scatter', mode: 'lines', stackgroup: 'w', line: {width: 1.5, color: C.panel},
     fillcolor: i < BANDS ? series(i) : C.other, fillpattern: {shape: FILL[i % FILL.length], fgcolor: C.panel, bgcolor: i < BANDS ? series(i) : C.other, size: 7, solidity: .2}, hovertemplate: '%{y:.1%}'})),
-    {xaxis: {type: 'linear', gridcolor: C.line, tickformat: '.1~%', hoverformat: '.1%', title: {text: 'Rischio (volatilità annua)', standoff: 8}}, yaxis: {range: [0, 1], gridcolor: C.line, tickformat: '.0%'}, legend: {orientation: 'h', y: -.2, traceorder: 'normal', font: {size: 12}}, annotations: labels,
+    {xaxis: {type: 'linear', gridcolor: C.line, tickformat: '.1~%', hoverformat: '.1%', title: {text: t('Rischio (volatilità annua)'), standoff: 8}}, yaxis: {range: [0, 1], gridcolor: C.line, tickformat: '.0%'}, legend: {orientation: 'h', y: -.2, traceorder: 'normal', font: {size: 12}}, annotations: labels,
       shapes: [{type: 'line', x0: now.vol, x1: now.vol, yref: 'paper', y0: 0, y1: 1, line: {color: C.ink, width: 3}}]}, narrow() && crowd ? 380 + list.length * 18 : 0, list.map(({k}) => k).filter(k => now.weights[k]).map(k => `${k} ${year(now.weights[k]!)}`));
 }
 function drawNotes(R: Result) {
   const n = R.warnings.length;
-  $('fr-notes').innerHTML = `<summary>Avvisi, storico usato e strumenti simili${n ? ` (${n === 1 ? '1 avviso' : n + ' avvisi'})` : ''}</summary>
+  $('fr-notes').innerHTML = `<summary>${!n ? t('Avvisi, storico usato e strumenti simili') : n === 1 ? t('Avvisi, storico usato e strumenti simili (1 avviso)') : t('Avvisi, storico usato e strumenti simili ({0} avvisi)', n)}</summary>
     ${n ? `<ul>${R.warnings.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    <p>Rendimenti mensili in euro da ${month(R.history.from)} a ${month(R.history.to)}: il periodo parte quando esistono i dati di tutti, e decide ${esc(R.limit)}.</p>`;
+    <p>${t('Rendimenti mensili in euro da {0} a {1}: il periodo parte quando esistono i dati di tutti, e decide {2}.', month(R.history.from), month(R.history.to), esc(R.limit))}</p>`;
 }

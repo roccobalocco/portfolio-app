@@ -1,5 +1,6 @@
 // Lists the user can reorder and switch on or off (cards, columns, indicators), cards, long notes and long lists.
 import {esc} from './lib/format';
+import {t} from './lib/lang';
 import {fit} from './lib/plot';
 import {p, save} from './lib/prefs';
 export {p, save, fit};
@@ -30,13 +31,13 @@ export function layout(view: string) {
 const moreKey = (view: string, c: HTMLElement) => `more:${view}/${name(c)}`;
 function shut(view: string, c: HTMLElement) {
   const open = !!p.ctl[moreKey(view, c)], b = c.querySelector(':scope > .top > button')!;
-  c.classList.toggle('shut', !open); b.textContent = open ? 'Nascondi' : 'Mostra';
+  c.classList.toggle('shut', !open); b.textContent = open ? t('Nascondi') : t('Mostra');
   b.setAttribute('aria-expanded', String(open)); b.setAttribute('aria-label', `${b.textContent}: ${c.dataset.title}`);
 }
 function initTop(view: string, c: HTMLElement) {
   const top = document.createElement('div'), title = document.createElement('div'), h = c.querySelector(':scope > h3')!;
   top.className = 'top'; h.before(top); title.append(h); top.append(title);
-  if (c.dataset.exp) title.insertAdjacentHTML('beforeend', `<span class="tag exp" title="${esc(c.dataset.exp)}">Sperimentale</span>`);
+  if (c.dataset.exp) title.insertAdjacentHTML('beforeend', `<span class="tag exp" title="${esc(c.dataset.exp)}">${t('Sperimentale')}</span>`);
   if (!('extra' in c.dataset)) return;
   const b = document.createElement('button'); b.type = 'button'; top.append(b);
   b.onclick = () => { const k = moreKey(view, c); if (p.ctl[k]) delete p.ctl[k]; else p.ctl[k] = true; save(); shut(view, c); fit(c) };
@@ -45,7 +46,7 @@ export function initCards() {
   document.querySelectorAll<HTMLElement>('.cards').forEach(b => {
     const view = b.closest('.view')!.id.slice(2), cards = [...b.children] as HTMLElement[];
     b.querySelectorAll<HTMLElement>(':scope > :is([data-extra], [data-exp])').forEach(c => initTop(view, c));
-    list('cards-' + view, view, 'Riquadri', cards.map(c => [name(c), c.dataset.title!]), () => layout(view), {cards: true}); layout(view);
+    list('cards-' + view, view, t('Riquadri'), cards.map(c => [name(c), c.dataset.title!]), () => layout(view), {cards: true}); layout(view);
   });
 }
 
@@ -54,7 +55,7 @@ export function foldNotes(root: ParentNode) {
   root.querySelectorAll('p.note:not([id])').forEach(x => {
     if (x.textContent.trim().length <= 160 || x.closest('details.note')) return;
     let d = x.previousElementSibling;
-    if (!d?.matches('details.fold')) { d = document.createElement('details'); d.className = 'note fold'; d.innerHTML = '<summary>Dettagli</summary>'; x.before(d) }
+    if (!d?.matches('details.fold')) { d = document.createElement('details'); d.className = 'note fold'; d.innerHTML = `<summary>${t('Dettagli')}</summary>`; x.before(d) }
     x.className = ''; d.append(x);
   });
 }
@@ -63,15 +64,15 @@ export function foldNotes(root: ParentNode) {
 const CAP = 10;
 function capLists() {
   document.querySelectorAll('main :is(.scroll, .hbars, .adm)').forEach(el => {
-    const t = el.querySelector('table'), n = t ? t.tBodies[0]?.rows.length || 0 : el.querySelectorAll(':scope > .r').length;
-    const cap = n > CAP && !t?.querySelector('tbody :is(input:not([type=checkbox], [type=file]), select)'); // never hide fields to fill in
+    const table = el.querySelector('table'), n = table ? table.tBodies[0]?.rows.length || 0 : el.querySelectorAll(':scope > .r').length;
+    const cap = n > CAP && !table?.querySelector('tbody :is(input:not([type=checkbox], [type=file]), select)'); // never hide fields to fill in
     el.classList.toggle('cap', cap); if (!cap) return;
     let b = el.nextElementSibling as HTMLButtonElement | null;
     if (!b?.matches('.capb')) {
       const made = b = document.createElement('button'); made.type = 'button'; made.className = 'capb'; el.after(made);
       made.onclick = () => { el.classList.toggle('all'); capLists(); if (!el.classList.contains('all')) made.scrollIntoView({block: 'center'}) };
     }
-    const all = el.classList.contains('all'), s = all ? 'Mostra meno' : Number(t?.dataset.total) > n ? `Mostra i primi ${n}` : `Mostra tutti (${n})`;
+    const all = el.classList.contains('all'), s = all ? t('Mostra meno') : Number(table?.dataset.total) > n ? t('Mostra i primi {0}', n) : t('Mostra tutti ({0})', n);
     if (b.textContent !== s) { b.textContent = s; b.setAttribute('aria-expanded', String(all)) } // unchanged text must not wake the observer again
   });
 }

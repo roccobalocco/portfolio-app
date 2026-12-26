@@ -1,10 +1,11 @@
 // Whose portfolio this is: the button and the top of the menu, with the name and the sign the person chose.
 import {$, input} from './lib/dom';
 import {esc} from './lib/format';
+import {t} from './lib/lang';
 import {look, p, save} from './lib/prefs';
 import {wedge} from './lib/shapes';
 import {S} from './lib/state';
-let who = {name: '', note: 'I dati restano su questo computer'}; // without a login
+let who = {name: '', note: t('I dati restano su questo computer')}; // without a login
 export function me(name: string, note: string) { who = {name, note}; drawMe() }
 
 /** A pie with the real weights, cut like the logo: the second holding comes out at the top right. */
@@ -19,10 +20,10 @@ function pie(values: number[]) {
   }).join('');
 }
 export function drawMe() {
-  const name = p.name.trim() || who.name, letter = [...(name || 'Portafoglio')][0]!.toUpperCase();
+  const name = p.name.trim() || who.name, letter = [...(name || t('Portafoglio'))][0]!.toUpperCase();
   const sign = `<svg class="sign" viewBox="0 0 32 32" aria-hidden="true">${p.sign === 'pesi' && pie((S.pf?.positions ?? []).map(x => x.value)) || `<text x="16" y="22.5" text-anchor="middle">${esc(letter)}</text>`}</svg>`;
-  $('tools-now').innerHTML = `${sign}<span class="sr">Menu${name ? ' di ' : ''}</span><span class="who">${esc(name || 'Menu')}</span>`;
-  $('me-sign').innerHTML = sign; $('me-name').textContent = name || 'Il mio portafoglio'; $('me-note').textContent = who.note;
+  $('tools-now').innerHTML = sign + (name ? t('<span class="sr">Menu di </span><span class="who">{0}</span>', esc(name)) : `<span class="sr">${t('Menu')}</span><span class="who">${t('Menu')}</span>`);
+  $('me-sign').innerHTML = sign; $('me-name').textContent = name || t('Il mio portafoglio'); $('me-note').textContent = who.note;
   document.querySelectorAll<HTMLInputElement>('#me-color input').forEach(x => x.checked = x.value === p.accent);
   input('cz-name').placeholder = who.name;
 }

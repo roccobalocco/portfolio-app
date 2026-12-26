@@ -1,6 +1,7 @@
 // The two menus of the header: popovers, so the browser closes them on Esc or on a click outside
 import {$} from './lib/dom';
 import {esc} from './lib/format';
+import {t} from './lib/lang';
 const button = (m: Element) => document.querySelector<HTMLElement>(`[popovertarget="${m.id}"]`)!;
 document.addEventListener('beforetoggle', e => {
   const m = e.target as HTMLElement; if (!m.matches('.menu')) return;
@@ -21,5 +22,5 @@ document.addEventListener('keydown', e => {
 let more = ''; // the button of a group shows the open page when that page is inside the group
 export function menuHere() {
   const a = document.querySelector('#pages a.on'); more ||= $('more-now').innerHTML;
-  $('more').classList.toggle('on', !!a); $('more-now').innerHTML = a ? `${esc((a.firstChild as Text).data)}<span class="sr">, altre pagine</span>` : more;
+  $('more').classList.toggle('on', !!a); $('more-now').innerHTML = a ? t('{0}<span class="sr">, altre pagine</span>', esc((a.firstChild as Text).data)) : more;
 }

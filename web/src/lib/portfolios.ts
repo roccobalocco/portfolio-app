@@ -1,6 +1,7 @@
 import {api} from './api';
 import {input} from './dom';
 import {num} from './format';
+import {t} from './lang';
 import {S} from './state';
 import type {Component, Owned, Strategy} from './types';
 export const loadComponents = async () => S.comps.length ? S.comps : S.comps = await api<Owned[]>('/api/components');
@@ -14,7 +15,7 @@ export function strategyPortfolio(s: Strategy, warn: string[]) {
     const mine = S.comps.filter(c => region[c.asset_id] === k), tot = mine.reduce((a, c) => a + c.weight, 0);
     const proxy = s.proxies?.[k];
     if (!mine.length && proxy) comps.push({chain: proxy, label: `${k} (${proxy[0]})`, weight: w}); // not owned: compared with the ETF chosen for that region
-    else if (!mine.length) warn.push(`${s.name}: non hai titoli in "${k}" (${num(w)}%), quota ripartita sul resto`);
+    else if (!mine.length) warn.push(t('{0}: non hai titoli in "{1}" ({2}%), quota ripartita sul resto', s.name, k, num(w)));
     mine.forEach(c => comps.push({chain: c.chain, label: c.label, weight: w * c.weight / tot}));
   });
   return {name: s.name, components: comps};

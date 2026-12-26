@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cartera</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/dist/style-T6B4Y2WV.css">
+<script src="/static/dist/head-B6OQCIAV.js"></script>
+<link rel="modulepreload" href="/static/dist/chunk-XMTJJJIR.js">
+<link rel="modulepreload" href="/static/dist/chunk-UCJ22BSS.js">
+<link rel="modulepreload" href="/static/dist/chunk-JG2QFIQX.js">
+<link rel="modulepreload" href="/static/dist/chunk-VKLR345E.js">
+<link rel="modulepreload" href="/static/dist/chunk-ORN6GSDC.js">
+<link rel="modulepreload" href="/static/dist/chunk-OGPWD3LS.js">
+<link rel="modulepreload" href="/static/dist/chunk-T6KMXQQU.js">
+<link rel="modulepreload" href="/static/dist/chunk-QZ4DWJNX.js">
+<link rel="modulepreload" href="/static/dist/chunk-3MJDY5KS.js">
+<script type="module" src="/static/dist/main-2XSPNDUT.js"></script>
+</head>
+<body class="signed-out">
+<div id="login" class="login" hidden>
+  <div class="slab"><h1>Cartera</h1><div id="login-say"></div></div>
+  <div class="gate">
+    <div id="ways" hidden></div>
+    <div id="step-head" hidden></div>
+    <div id="login-in"></div>
+    <button id="login-go" class="primary" hidden>Reintentar</button>
+    <p id="login-err" class="err small" role="alert"></p>
+    <div id="login-save"></div>
+    <p class="links small"><a href="/informazioni" target="_blank">Información y privacidad</a><a href="/condizioni" target="_blank">Condiciones de uso</a></p>
+  </div>
+</div>
+<header>
+  <div class="bar">
+    <span class="brand">Cartera</span>
+    <nav id="nav" aria-label="Páginas">
+      <a href="#dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>Resumen</a>
+      <a href="#andamento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 10 11l4 4 6-9M20 11V6h-5"/></svg>Evolución</a>
+      <a href="#analisi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg>Análisis</a>
+      <a href="#esposizione"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c-6 5-6 13 0 18M12 3c6 5 6 13 0 18"/></svg>Exposición</a>
+      <button id="more" popovertarget="pages" aria-expanded="false" aria-controls="pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span id="more-now">Más<span class="wide-only"> páginas</span></span><i class="caret"></i></button>
+    </nav>
+    <nav id="pages" class="menu" popover aria-label="Más páginas"><a href="#simulazioni">Simulaciones</a><a href="#movimenti">Movimientos</a></nav>
+    <div class="status">
+      <span id="updated">Cargando…</span>
+      <button id="hide" class="ghost icon" aria-pressed="false" aria-label="Ocultar los importes" title="Ocultar los importes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c5-8 15-8 20 0-5 8-15 8-20 0zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
+      <button id="refresh" class="ghost icon" aria-label="Actualizar precios e historial" title="Actualizar precios e historial"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.800M20 3v5h-5"/></svg></button>
+      <button id="tools-open" class="ghost" popovertarget="tools" aria-expanded="false" aria-controls="tools"><span id="tools-now">Menú</span><i class="caret"></i></button>
+    </div>
+    <div id="tools" class="menu" popover role="group" aria-label="Menú">
+      <div class="me"><span id="me-sign"></span><div><b id="me-name"></b><span id="me-note"></span></div>
+        <div id="me-color" role="radiogroup" aria-label="Color de la app"><label title="amarillo"><input type="radio" name="accent" value="giallo" aria-label="amarillo"><i data-c="giallo"></i></label><label title="menta"><input type="radio" name="accent" value="menta" aria-label="menta"><i data-c="menta"></i></label><label title="cielo"><input type="radio" name="accent" value="cielo" aria-label="cielo"><i data-c="cielo"></i></label><label title="coral"><input type="radio" name="accent" value="corallo" aria-label="coral"><i data-c="corallo"></i></label><label title="lila"><input type="radio" name="accent" value="lilla" aria-label="lila"><i data-c="lilla"></i></label></div></div>
+      <button id="custom" aria-haspopup="dialog">Personalizar</button>
+      <button data-share aria-haspopup="dialog">Compartir</button>
+      <button data-dl="/api/export" data-name="portafoglio-backup.json">Descargar copia de seguridad</button>
+      <hr>
+      <button data-gloss aria-haspopup="dialog">Glosario de términos</button>
+      <a href="/informazioni">Información y privacidad</a>
+      <a href="/condizioni">Condiciones de uso</a>
+      <hr>
+      <button id="account" aria-haspopup="dialog" hidden>Cuenta</button>
+      <button data-out hidden>Cerrar sesión</button>
+    </div>
+  </div>
+  <div id="quota" role="status"></div>
+</header>
+
+<main>
+<!-- ============================================================ RIEPILOGO -->
+<section class="view" id="v-dashboard">
+  <div class="slab">
+    <div class="sum">
+      <div><span class="lbl">Valor de mercado</span><div class="big" id="h-value">–</div></div>
+      <div><span class="lbl">Ganancia o pérdida</span><b id="h-pnl">–</b></div>
+      <div><span class="lbl">Hoy</span><b id="h-day">–</b></div>
+    </div>
+    <div id="ribbon"></div>
+  </div>
+  <div id="late" class="warn" role="status" hidden></div>
+  <dl class="facts" id="kpis"></dl>
+  <div class="cards">
+  <article class="card" data-card="pos" data-title="Posiciones" data-wide>
+    <h3>Posiciones</h3>
+    <div class="scroll"><table id="pos-table" class="pin"></table></div>
+    <p class="note">Todos los importes están en euros: los precios en otra divisa se convierten con el tipo de cambio de Yahoo Finance. Los precios llevan unos 15 minutos de retraso: ETF de Yahoo Finance, BTP y otros títulos del MOT de Borsa Italiana, salvo los que tienen un precio fijo. Como en tu extracto, el cupón corrido no está incluido en el valor de mercado (actualízalo importando el extracto o en la ficha del título).</p>
+  </article>
+  <article class="card" data-card="invest" data-title="Invertir nueva liquidez">
+    <h3>Invertir nueva liquidez</h3>
+    <form class="controls" id="inv-form">
+      <label>Importe a invertir €<input type="number" id="inv-amount" min="1" step="any" required inputmode="decimal"></label>
+      <label>Orden mínima €<input type="number" id="inv-min" min="0" step="any" value="0" inputmode="decimal" data-keep></label>
+      <button class="primary">Calcular las compras</button>
+    </form>
+    <div id="inv-out" aria-live="polite"><p class="note">Escribe cuánto quieres aportar: la app propone cuántas participaciones enteras comprar para acercarte a los pesos objetivo, sin vender nada.</p></div>
+  </article>
+  <article class="card" data-card="income" data-title="Ingresos">
+    <h3>Ingresos</h3>
+    <div id="inc-due" aria-live="polite"></div>
+    <h4>Próximos</h4>
+    <div class="controls"><label>Periodo<select id="inc-months" data-keep><option value="12">12 meses</option><option value="24">2 años</option><option value="60">5 años</option><option value="120">10 años</option></select></label></div>
+    <div id="inc-out"></div>
+  </article>
+  <article class="card" data-card="strategy" data-title="Estrategia: pesos objetivo" data-wide>
+    <h3>Estrategia: pesos objetivo</h3>
+    <div class="controls">
+      <label>Objetivo<select id="st-pick"></select></label>
+      <label>Nombre<input id="st-name" maxlength="40"></label>
+      <button id="st-copy">Crear una copia</button>
+      <button id="st-del" class="danger">Eliminar</button>
+    </div>
+    <div class="scroll"><table id="st-table"></table></div>
+    <div class="controls" style="margin:10px 0 0"><button id="st-save" class="primary">Guardar</button><span class="small" id="st-sum" aria-live="polite"></span></div>
+    <p class="note">Los pesos son por región: dos ETF de la misma región cuentan juntos. Deja vacío lo que queda fuera de la estrategia (p. ej. los BTP): no entra en el cálculo. La corrección es cuánto comprar (+) o vender (−) para llegar al peso objetivo con el capital actual; con dos ETF, la cantidad es la que hay que operar en uno solo de los dos. Cada objetivo, copias incluidas, se puede comparar en «Análisis».</p>
+  </article>
+  <article class="card" data-card="area" data-title="Por área"><h3>Por área</h3><div class="hbars" id="al-area"></div></article>
+  <article class="card" data-card="region" data-title="Por región" data-extra><h3>Por región</h3><div class="hbars" id="al-region"></div></article>
+  <article class="card" data-card="class" data-title="Por clase e instrumento" data-extra><h3>Por clase e instrumento</h3><div class="hbars" id="al-class"></div><div class="hbars" id="al-instr" style="margin-top:10px"></div></article>
+  </div>
+</section>
+
+<!-- ============================================================ ESPOSIZIONE -->
+<section class="view" id="v-esposizione">
+  <h2>Dónde estás invertido de verdad</h2>
+  <div class="controls">
+    <div class="chips" id="x-dim" role="group" aria-label="Agrupar por"></div>
+    <label>Títulos considerados<select id="x-fund"></select></label>
+    <label id="x-bond-l" class="tick"><input type="checkbox" id="x-bonds" checked data-keep> Incluir bonos</label>
+    <label id="x-find-l" hidden>Buscar<input id="x-find" placeholder="empresa, país, sector"></label>
+  </div>
+  <div id="x-warn"></div>
+  <div class="cards">
+  <article class="card" data-card="map" data-title="Mapa" data-wide id="x-map-card"><h3>Mapa</h3><div class="plot" id="x-map"></div><p class="note" id="x-map-note" hidden>El mapa se ve cuando agrupas por país o por dónde venden.</p></article>
+  <article class="card" data-card="list" data-title="Lista" data-wide>
+    <h3 id="x-title"></h3>
+    <div id="x-shape"></div>
+    <div class="scroll"><table id="x-table"></table></div>
+    <button id="x-more" style="margin-top:10px" hidden>Mostrar otras 200</button>
+    <div id="x-ops" hidden>
+      <p class="note"><span id="x-ops-rep"></span></p>
+      <details class="note fold"><summary>Cómo se calcula</summary>
+        <p>Cuando las cuentas anuales no bastan, las ventas se estiman a partir del sector de la empresa y del tamaño de las economías. Las áreas indicadas de forma genérica, como «Europa», se reparten entre los países según el PIB. La columna «Sede» es la parte por domicilio social, para comparar.</p>
+        <p>Fuentes: <a href="https://doi.org/10.5281/zenodo.24744818" target="_blank" rel="noopener">MetricsHour, SEC EDGAR Geographic Revenue</a> (licencia MIT) y <a href="https://data.worldbank.org" target="_blank" rel="noopener">Banco Mundial</a> (CC BY 4.0).</p>
+      </details>
+    </div>
+  </article>
+  <article class="card" data-card="overlap" data-title="Solapamiento entre ETF" data-exp="La composición de algunos ETF se estima a partir del índice que replican" data-wide>
+    <h3>Solapamiento entre ETF</h3>
+    <div class="plot" id="x-over"></div>
+  </article>
+  <article class="card" data-card="pairs" data-title="ETF con más solapamiento" data-wide data-extra data-exp="La composición de algunos ETF se estima a partir del índice que replican">
+    <h3>ETF con más solapamiento</h3>
+    <div id="x-same"></div><div class="scroll"><table id="x-pairs"></table></div>
+    <p class="note" id="x-pairs-note"></p>
+  </article>
+  <article class="card" data-card="sources" data-title="De dónde vienen los datos" data-extra data-wide>
+    <h3>De dónde vienen los datos</h3>
+    <div class="scroll"><table id="x-src"></table></div>
+    <p class="note"><b>Real</b>: todos los títulos en cartera, del archivo diario del emisor. <b>Índice</b>: para los ETF sintéticos, la composición del índice que pagan, no el colateral. <b>Estimación por índice</b>: ETF físico del que no hay archivo; se usa el índice replicado. Para tener la composición real, descarga de la web del emisor el archivo de posiciones (iShares: página del fondo, «Posiciones», CSV) y súbelo aquí.</p>
+    <p class="note">Las composiciones se actualizan una vez al día, tal como las publican los emisores; los valores en € siguen los precios en vivo. El país es el que indica el emisor. La liquidez y los derivados de los fondos están excluidos. Los índices proceden de ETF físicos de Xtrackers sobre MSCI World y MSCI Emerging Markets; los regionales se obtienen de este último.</p>
+  </article>
+  </div>
+</section>
+
+<!-- ============================================================ ANDAMENTO -->
+<section class="view" id="v-andamento">
+  <h2>Evolución real de la cartera</h2>
+  <div class="controls">
+    <div class="chips" id="p-chips"></div>
+    <label>Desde<input type="date" id="p-start"></label>
+    <label>Hasta<input type="date" id="p-end"></label>
+    <label><a class="term" href="#" role="button" aria-haspopup="dialog" data-g="bench">Comparar con</a>
+      <input id="p-bench" list="bench-list" placeholder="ninguno, p. ej. VWCE.DE" data-keep>
+    </label>
+    <button id="p-go" class="primary">Calcular</button>
+  </div>
+  <div id="p-warn"></div>
+  <dl class="facts" id="p-kpis"></dl>
+  <div class="cards">
+    <article class="card" data-card="value" data-title="Valor y capital invertido"><h3>Valor y capital invertido (€)</h3><div class="plot" id="p-value"></div></article>
+    <article class="card" data-card="ret" data-title="Rentabilidad en el tiempo"><h3>Rentabilidad ponderada por tiempo (TWR)</h3><div class="plot" id="p-ret"></div></article>
+    <article class="card" data-card="dd" data-title="Caída desde el máximo"><h3>Caída desde el máximo</h3><div class="plot short" id="p-dd"></div></article>
+    <article class="card" data-card="assets" data-title="Contribución de cada título" data-extra data-wide><h3>Contribución de cada título en el periodo</h3><div class="scroll"><table id="p-assets" class="pin"></table></div></article>
+    <article class="card" data-card="months" data-title="Resumen mensual" data-extra data-wide><h3>Resumen mensual (TWR %)</h3><div class="plot short" id="p-heat-plot" hidden></div><div class="scroll"><table class="heat" id="p-heat"></table></div></article>
+    <article class="card" data-card="years" data-title="Resumen anual" data-extra><h3>Resumen anual</h3><div class="plot short" id="p-years-plot" hidden></div><div class="scroll"><table id="p-years"></table></div></article>
+  </div>
+</section>
+
+<!-- ============================================================ ANALISI -->
+<section class="view" id="v-analisi">
+  <h2>Backtest de la cartera actual y comparación con los índices de referencia</h2>
+  <div class="controls">
+    <label>Desde<input type="date" id="b-start"></label>
+    <label>Hasta<input type="date" id="b-end"></label>
+    <label>Reequilibrio
+      <select id="b-reb" data-keep>
+        <option value="none">ninguno (comprar y mantener)</option>
+        <option value="M">mensual</option>
+        <option value="Q">trimestral</option>
+        <option value="Y" selected>anual</option>
+        <option value="B">por umbral (solo si los pesos se desvían)</option>
+      </select>
+    </label>
+    <label class="band" hidden>Umbral, puntos %<input type="number" id="b-band" value="5" min="0" step="0.5" data-keep inputmode="decimal"></label>
+    <label class="band" hidden>Umbral, % del peso<input type="number" id="b-bandr" value="25" min="0" step="5" data-keep inputmode="decimal"></label>
+    <label>Años sin datos<select data-past><option value="">completar con títulos similares</option><option value="own">usar solo los datos de mis títulos</option></select></label>
+    <label>Índice de referencia propio<input id="b-custom" list="bench-list" placeholder="p. ej. VWCE.DE" data-keep></label>
+    <button id="b-go" class="primary">Calcular</button>
+  </div>
+  <details class="opts"><summary>Capital, aportaciones, inflación y tipo</summary>
+    <div class="controls">
+      <label>Capital inicial €<input type="number" id="b-init" value="10000" min="1" step="any" data-keep inputmode="decimal"></label>
+      <label>Aportación mensual €<input type="number" id="b-month" value="0" min="0" step="any" data-keep inputmode="decimal"></label>
+      <label>Inflación anual %<input type="number" id="b-infl" value="0" step="0.1" data-keep></label>
+      <label>Tipo sin riesgo %<input type="number" id="b-rf" value="2" step="0.25" data-keep></label>
+    </div>
+    <p class="note">Con la inflación, el gráfico del crecimiento y la retirada sostenible están en euros del primer día. Las demás métricas siguen siendo nominales.</p>
+  </details>
+  <datalist id="bench-list"><option value="IWDA.AS"><option value="VWCE.DE"><option value="EIMI.MI"><option value="CSSPX.MI"><option value="XGLE.DE"><option value="IITB.MI"></datalist>
+  <div class="checks" id="b-strats" style="margin-bottom:6px"></div>
+  <div class="checks" id="b-benchs" style="margin-bottom:12px"></div>
+  <div id="b-warn"></div>
+  <div class="cards">
+  <article class="card" data-card="growth" data-title="Crecimiento del capital" data-wide>
+    <div class="head"><h3 id="b-growth-title">Crecimiento del capital</h3><label class="tick"><input type="checkbox" id="b-log" data-keep> escala logarítmica</label></div>
+    <div class="plot tall" id="b-growth"></div>
+  </article>
+  <article class="card" data-card="typical" data-title="Crecimiento en ventanas móviles" data-wide>
+    <h3 id="t-title">Crecimiento en ventanas móviles</h3>
+    <div class="controls"><label>Duración de la inversión<select id="t-h"></select></label>
+      <label>Línea<select id="t-line" data-keep><option value="mean">media de los inicios</option><option value="median">mediana (caso típico)</option></select></label>
+      <label>Franja del<select id="t-band"></select></label></div>
+    <div class="plot tall" id="t-plot"></div>
+  </article>
+  <article class="card" data-card="metrics" data-title="Métricas de riesgo y rentabilidad" data-wide>
+    <h3>Métricas de riesgo y rentabilidad</h3>
+    <div class="scroll"><table id="b-metrics" class="pin"></table></div>
+    <p class="note" id="b-note"></p>
+  </article>
+  <article class="card" data-card="dd" data-title="Drawdown"><h3>Drawdown (pérdida desde el máximo anterior)</h3><div class="plot" id="b-dd"></div></article>
+  <article class="card" data-card="years" data-title="Rentabilidad por año"><h3>Rentabilidad por año natural</h3><div class="plot" id="b-years"></div></article>
+  <article class="card" data-card="rolling" data-title="Inicios distintos y retirada sostenible" data-extra data-exp="Los periodos se solapan y el historial más antiguo está reconstruido: son indicaciones, no previsiones" data-wide>
+    <h3 id="r-title"></h3>
+    <div class="controls"><label>Duración de la inversión<select id="r-h"></select></label></div>
+    <div class="plot" id="r-plot"></div>
+    <div class="scroll"><table id="r-table" class="pin"></table></div>
+  </article>
+  <article class="card" data-card="grid" data-title="Año de entrada y de salida" data-extra data-wide>
+    <h3 id="r-grid-title"></h3>
+    <div class="controls"><label>Cartera<select id="r-p"></select></label></div>
+    <div class="plot tall" id="r-grid"></div>
+  </article>
+  <article class="card" data-card="scen" data-title="Escenarios históricos de estrés" data-extra data-wide><h3>Escenarios históricos de estrés</h3><div class="scroll"><table id="b-scen" class="pin"></table></div></article>
+  <article class="card" data-card="risk" data-title="De dónde viene el riesgo" data-extra data-wide>
+    <h3>De dónde viene el riesgo</h3><div class="scroll"><table id="b-risk"></table></div>
+  </article>
+  <article class="card" data-card="corr" data-title="Correlación entre los títulos" data-extra data-wide>
+    <h3>Correlación entre los títulos (rentabilidades mensuales)</h3>
+    <div class="plot tall" id="b-corr"></div>
+    <p class="note" id="b-corr-note"></p>
+  </article>
+  </div>
+  <p class="note">Los objetivos usan los títulos que tienes hoy: si en una región tienes más de uno, el peso se reparte en proporción a su valor actual. No contienen los bonos que has dejado fuera, así que la comparación en igualdad de condiciones es con «Actual sin bonos».</p>
+  <p class="note">El backtest usa los pesos actuales y los precios ajustados por dividendos. Cuando un título no tiene un historial lo bastante largo, la app busca un sustituto: para los BTP, un BTP ordinario con vencimiento similar y después el ETF IITB; para los ETF, un ETF con larga trayectoria de la misma región; para el oro, la plata y el bitcoin, su precio; y para fechas aún anteriores, fondos de EE. UU. sobre los mismos mercados convertidos a euros y el índice MSCI World con dividendos estimados. Solo lo usa si en el periodo común, de al menos un año, se ha movido como el título al menos en un 75 %: la lista con los porcentajes está encima del gráfico. Sin un sustituto válido, el análisis empieza en el primer precio del título, y si tampoco existe, no se puede hacer. Para los bonos, la rentabilidad incluye el cupón devengado. Por eso, los resultados anteriores a la salida a bolsa son aproximados.</p>
+</section>
+
+<!-- ============================================================ SIMULAZIONI -->
+<section class="view" id="v-simulazioni">
+  <div class="controls"><label>Años sin datos<select data-past><option value="">completar con títulos similares</option><option value="own">usar solo los datos de mis títulos</option></select></label><p class="note" style="margin:0;align-self:center">Vale para todos los cálculos de esta página y de Análisis.</p></div>
+  <h2>Laboratorio: cambia la asignación y compara</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Pesos (%)</h3>
+      <div class="scroll"><table id="lab-table"></table></div>
+      <div class="controls" style="margin-top:10px">
+        <label>Añadir símbolo de Yahoo<input id="lab-sym" placeholder="p. ej. VWCE.DE"></label>
+        <label>Peso %<input type="number" id="lab-w" value="10" step="1" inputmode="decimal"></label>
+        <button id="lab-add">Añadir</button>
+      </div>
+      <div class="controls">
+        <button id="lab-reset">Volver a los pesos actuales</button>
+        <button id="lab-norm">Llevar el total al 100 %</button>
+        <button id="lab-go" class="primary">Comparar</button>
+      </div>
+      <p class="note" id="lab-sum"></p>
+    </div>
+    <div class="card">
+      <h3>Actual frente a modificado</h3>
+      <div class="plot short" id="lab-plot"></div>
+      <div class="scroll"><table id="lab-metrics"></table></div>
+    </div>
+  </div>
+
+  <h2 style="margin-top:28px">Monte Carlo: cómo podría ir <span class="tag exp" title="Simulación basada en el pasado: muestra una gama de casos posibles, no una previsión">Experimental</span></h2>
+  <div class="controls">
+    <label>Capital inicial €<input type="number" id="mc-init" step="100" inputmode="decimal"></label>
+    <label>Aportación mensual €<input type="number" id="mc-month" data-keep value="0" step="50" inputmode="decimal"></label>
+    <label>Años<input type="number" id="mc-years" data-keep value="10" min="1" max="40" inputmode="numeric"></label>
+    <label><a class="term" href="#" role="button" aria-haspopup="dialog" data-g="boot">Método</a>
+      <select id="mc-method" data-keep>
+        <option value="bootstrap">bootstrap de los meses históricos</option>
+        <option value="normal">paramétrico (rentabilidad y volatilidad)</option>
+      </select>
+    </label>
+    <label>Rentabilidad esperada % anual (solo paramétrico)<input type="number" id="mc-ret" data-keep step="0.5" placeholder="histórica"></label>
+    <label>Volatilidad % anual (solo paramétrico)<input type="number" id="mc-vol" data-keep step="0.5" placeholder="histórica" inputmode="decimal"></label>
+    <label>Inflación %<input type="number" id="mc-infl" data-keep value="0" step="0.5"></label>
+    <label>Asignación
+      <select id="mc-alloc"><option value="current">actual</option><option value="lab">laboratorio</option></select>
+    </label>
+    <button id="mc-go" class="primary">Simular</button>
+  </div>
+  <dl class="facts" id="mc-kpis"></dl>
+  <div class="grid g2">
+    <div class="card"><h3>Abanico de valores posibles (€)</h3><div class="plot tall" id="mc-fan"></div></div>
+    <div class="card"><h3>Distribución del valor final</h3><div class="plot tall" id="mc-hist"></div></div>
+  </div>
+  <p class="note" id="mc-note"></p>
+
+  <h2 style="margin-top:28px">Frontera eficiente: riesgo y rentabilidad <span class="tag exp" title="Calculada sobre el pasado: es una foto de lo que ha sido, no una previsión">Experimental</span></h2>
+  <p>Para cada nivel de riesgo, qué combinación de tus títulos habría rendido más. Es una foto del pasado, no una previsión ni un consejo.</p>
+  <form class="controls" id="fr-form">
+    <label>Combinar<select id="fr-by" data-keep><option value="region">por región</option><option value="asset">por título individual</option></select></label>
+    <label>Peso mínimo de cada uno %<input type="number" id="fr-min" data-keep value="0" min="0" max="100" step="any" required inputmode="decimal"></label>
+    <label>Peso máximo de cada uno %<input type="number" id="fr-max" data-keep value="100" min="0" max="100" step="any" required inputmode="decimal"></label>
+    <label>Historial desde<input type="date" id="fr-start" data-keep></label>
+    <label>Simulaciones<select id="fr-n" data-keep><option value="100">100 (rápido)</option><option value="300" selected>300</option><option value="1000">1000 (lento)</option></select></label>
+    <label class="tick"><input type="checkbox" id="fr-bonds" data-keep> Incluir los bonos</label>
+    <button class="primary" id="fr-go">Calcular</button>
+  </form>
+  <p class="note" id="fr-msg" role="status"></p>
+  <div id="fr-out" hidden>
+    <div class="grid g2">
+      <div class="card"><h3>Riesgo y rentabilidad</h3><div class="plot tall" id="fr-plot"></div></div>
+      <div class="card"><h3>Tus carteras y la frontera</h3><div id="fr-subs"></div><ul id="fr-list"></ul></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>Pesos de un punto de la frontera remuestreada</h3>
+      <div class="controls">
+        <label class="fr-range">Menos riesgo ← punto elegido → más riesgo<input type="range" id="fr-point" min="0" max="1" step="1"></label>
+        <label>Comparar también con<select id="fr-vs"></select></label>
+      </div>
+      <p><b id="fr-at"></b></p>
+      <div id="fr-w"><div class="scroll"><table id="fr-weights" class="pin"></table></div></div>
+      <div class="plot tall" id="fr-w-plot" hidden></div>
+      <p class="note" id="fr-range-note">«8 simulaciones de cada 10» indica entre qué pesos cambia el resultado usando otros trozos del mismo pasado: si el intervalo es amplio, ese peso es muy incierto.</p>
+    </div>
+    <details class="note" id="fr-notes"></details>
+  </div>
+  <details class="note" id="fr-help"><summary>Cómo leerla y qué límites tiene</summary>
+    <p><b>Qué muestra:</b> más a la derecha significa más oscilaciones; más arriba, más rentabilidad. Las líneas son las mejores combinaciones; los símbolos, tus carteras.</p>
+    <p><b>Las dos líneas:</b> la fina elige los mejores pesos conociendo ya el pasado, así que exagera. La gruesa hace la media de muchas versiones mezcladas del mismo pasado: es la más prudente y la que hay que mirar.</p>
+    <p><b>Es una foto del pasado:</b> los títulos que más han rendido hasta ahora pueden dejar de hacerlo. Las rentabilidades esperadas son el dato más débil del cálculo: pequeños cambios mueven mucho los pesos.</p>
+    <p><b>El riesgo</b> aquí es solo la volatilidad mensual: no mide las crisis, los cambios de reglas ni la necesidad de vender en el momento equivocado.</p>
+    <p><b>Quedan fuera</b> los impuestos, las comisiones y la inflación. Para los instrumentos que aún no existían se usan fondos similares.</p>
+    <p><b>Dos ETF de la misma región</b> suelen ser casi iguales: por título individual, el reparto entre los dos es casual. Por eso se parte de las regiones.</p>
+  </details>
+</section>
+
+<!-- ============================================================ MOVIMENTI -->
+<section class="view" id="v-movimenti">
+  <h2>Subir desde el bróker</h2>
+  <div class="card" style="margin-bottom:16px">
+    <label class="drop" id="imp-drop">
+      <input type="file" id="imp-files" multiple accept=".xls,.xlsx,.csv,.tsv,.txt,.pdf">
+      <b>Elige los archivos o arrástralos aquí</b>
+      <span id="imp-names">Excel, CSV o PDF: órdenes ejecutadas («Monitor») y «Portafoglio di sintesi». Puedes subir más de uno. Si las columnas tienen otros nombres, las asocias tú.</span>
+    </label>
+    <div class="controls" style="margin:12px 0 0">
+      <label>Inicio del historial<input type="date" id="imp-opening"></label>
+      <label>Fecha del extracto de la cartera<input type="date" id="imp-date"></label>
+      <button id="imp-preview">Vista previa</button>
+      <button id="imp-go" class="primary" disabled>Importar</button>
+    </div>
+    <p class="note">Las órdenes ya importadas se omiten. Del «Portafoglio di sintesi» la app obtiene el saldo inicial: lo que tenías al inicio del historial, sin contar las órdenes subidas. Si añades órdenes más antiguas, el saldo se recalcula.</p>
+    <details style="margin-top:8px"><summary class="small">O pega las filas</summary><textarea id="imp-text" aria-label="Filas copiadas del bróker" placeholder="Título    ISIN    Símbolo    Mercado    …"></textarea></details>
+    <div id="imp-out" aria-live="polite"></div>
+  </div>
+
+  <h2>Títulos</h2>
+  <div class="controls">
+    <button id="a-new" class="primary">Nuevo título</button>
+    <button data-dl="/api/export" data-name="portafoglio-backup.json">Descargar copia de seguridad (JSON)</button>
+    <button data-dl="/api/transactions.csv" data-name="movimenti.csv">Movimientos en CSV</button>
+    <button data-share aria-haspopup="dialog">Compartir</button>
+    <label class="btn" style="display:inline-flex;align-items:center;color:var(--ink);font-size:15px">Restaurar copia de seguridad<input type="file" id="restore" accept=".json" style="display:none"></label>
+  </div>
+  <div id="a-report"></div>
+  <div class="card" style="margin-bottom:16px"><div class="scroll"><table id="a-table" class="rows"></table></div></div>
+
+  <h2>Movimientos</h2>
+  <div class="card" style="margin-bottom:16px">
+    <form id="tx-form" class="controls" style="margin:0">
+      <input type="hidden" id="tx-id">
+      <label>Título<select id="tx-asset" required></select></label>
+      <label>Fecha<input type="date" id="tx-date" required></label>
+      <label>Tipo<select id="tx-kind"><option value="BUY">Compra</option><option value="SELL">Venta</option><option value="DIV">Dividendo / cupón</option></select></label>
+      <label>Cantidad<input type="number" id="tx-qty" step="any" inputmode="decimal"></label>
+      <label id="tx-price-l">Precio €<input type="number" id="tx-price" step="any" required inputmode="decimal"></label>
+      <label>Comisiones €<input type="number" id="tx-fees" step="any" value="0" inputmode="decimal"></label>
+      <label>Nota<input id="tx-note"></label>
+      <button class="primary" id="tx-save">Añadir</button>
+      <button type="button" id="tx-cancel" style="display:none">Cancelar edición</button>
+    </form>
+    <p class="note">Para los bonos, el precio es en % del nominal (p. ej. 98,50) y la cantidad es el nominal (p. ej. 10000). Para dividendos y cupones, escribe en el campo «Importe» el total cobrado en €. Si compraste en otra divisa, escribe el precio en euros al cambio de ese día.</p>
+  </div>
+  <div class="card" style="margin-bottom:16px"><div class="scroll"><table id="tx-table" class="rows"></table></div></div>
+
+</section>
+<p class="foot"><button class="ghost" data-gloss aria-haspopup="dialog">Glosario de términos</button></p>
+</main>
+
+<dialog id="dlg-asset">
+  <form method="dialog" id="asset-form">
+    <h3 id="asset-title">Título</h3>
+    <div class="controls" style="margin:0">
+      <label style="flex:1">Buscar por ISIN o ticker<input id="af-search" placeholder="p. ej. IE00BK5BQT80"></label>
+      <button type="button" id="af-resolve">Buscar en Yahoo</button>
+    </div>
+    <div class="cands" id="af-cands"></div>
+    <p id="af-auto" class="small" role="status"></p>
+    <p id="af-fx" class="small" role="status"></p>
+    <div class="fields">
+      <label>Nombre<input id="af-name" required></label>
+      <label>ISIN<input id="af-isin"></label>
+      <label>Símbolo (Yahoo o BIT:ISIN)<input id="af-symbol" placeholder="VWCE.DE o BIT:IT0005273013"></label>
+      <label>Sustituto extra para el historial (coma, opcional)<input id="af-proxy" placeholder="automático si está vacío"></label>
+      <label>Fuente del precio<select id="af-source"><option value="yahoo">Automática (Yahoo / Borsa Italiana)</option><option value="manual">Manual</option><option value="fixed">Fijo (bono mantenido hasta el vencimiento)</option></select></label>
+      <label>Multiplicador del precio<select id="af-mult"><option value="1">1 (acciones / ETF)</option><option value="0.01">0,01 (bonos en %)</option></select></label>
+      <label>Precio manual o fijo (€, bonos en %)<input type="number" id="af-mprice" step="any" inputmode="decimal"></label>
+      <label>Cupón corrido €<input type="number" id="af-accrued" step="any" inputmode="decimal"></label>
+      <label>Clase<select id="af-class"><option value="Azionario">Acciones</option><option value="Obbligazionario">Bonos</option><option value="Monetario">Monetario</option><option value="Materie prime">Materias primas</option><option value="Immobiliare">Inmobiliario</option><option value="Liquidità">Liquidez</option><option value="Altro">Otros</option></select></label>
+      <label>Área<select id="af-area"><option value="Sviluppati">Desarrollados</option><option value="Emergenti">Emergentes</option><option value="Obbligazioni">Bonos</option><option value="Globale">Global</option><option value="Altro">Otros</option></select></label>
+      <label>Región<input id="af-region" placeholder="Europa"></label>
+      <label>Instrumento<input id="af-instr" placeholder="ETF"></label>
+      <label>Divisa de cotización<input id="af-cur" value="EUR"></label>
+      <label>Réplica (ETF)<select id="af-repl"><option value="">automática</option><option value="physical">física</option><option value="synthetic">sintética</option></select></label>
+      <label>Coste anual TER %<input type="number" id="af-ter" min="0" max="10" step="any" placeholder="p. ej. 0,20" inputmode="decimal"></label>
+      <label>Impuesto % (vacío = automático)<input type="number" id="af-tax" min="0" max="100" step="any" placeholder="26, deuda pública 12,5" inputmode="decimal"></label>
+      <label>Cupón anual %<input id="af-coupon" placeholder="2 hasta 15/06/2029; 3"></label>
+      <label>Cupones al año<select id="af-freq"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></label>
+      <label>Notas<input id="af-notes"></label>
+    </div>
+    <div id="af-report" hidden></div>
+    <div id="af-mprices"></div>
+    <div class="actions">
+      <button type="button" id="af-del" class="danger">Eliminar título</button>
+      <button type="button" id="af-close">Cancelar</button>
+      <button type="submit" class="primary" id="af-save">Guardar</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="dlg-custom" class="sheet" aria-labelledby="cz-title">
+  <div class="head"><h2 id="cz-title">Personalizar</h2><button id="cz-close">Cerrar</button></div>
+  <h3>Tú</h3>
+  <div class="fields">
+    <label>Tu nombre<input id="cz-name" data-pref="name" maxlength="40" autocomplete="off"></label>
+    <label>Tu símbolo<select data-pref="sign"><option value="pesi">los pesos de tu cartera</option><option value="iniziale">tu inicial</option></select></label>
+  </div>
+  <h3>Página: <span id="cz-page"></span></h3>
+  <div id="cz-lists"></div>
+  <button id="cz-reset">Restablecer esta página</button>
+  <h3>Aspecto</h3>
+  <div class="fields" id="cz-look">
+    <label>Tema<select data-pref="theme"><option value="auto">como el dispositivo</option><option value="light">claro</option><option value="dark">oscuro</option></select></label>
+    <label>Color<select data-pref="accent"><option value="giallo">amarillo</option><option value="menta">menta</option><option value="cielo">cielo</option><option value="corallo">coral</option><option value="lilla">lila</option></select></label>
+    <label>Espaciado<select data-pref="density"><option value="comoda">cómodo</option><option value="compatta">compacto</option></select></label>
+    <label>Decimales de los importes<select data-pref="dec"><option value="2">2</option><option value="0">0</option></select></label>
+    <label>Página inicial<select data-pref="start"><option value="dashboard">Resumen</option><option value="andamento">Evolución</option><option value="analisi">Análisis</option><option value="esposizione">Exposición</option><option value="simulazioni">Simulaciones</option><option value="movimenti">Movimientos</option></select></label>
+    <label class="tick"><input type="checkbox" data-pref="auto"> Actualizar los precios cada minuto</label>
+  </div>
+  <p class="note">Lo que elijas vale solo para este dispositivo: en el móvil y en el ordenador puedes tener páginas distintas.</p>
+  <p class="sr" id="cz-live" aria-live="polite"></p>
+</dialog>
+<dialog id="dlg-term" class="sheet tip" aria-labelledby="gl-name" aria-describedby="gl-text">
+  <h2 id="gl-name"></h2><div id="gl-text"></div>
+  <div class="actions"><button data-gloss>Todos los términos</button><button id="gl-ok" autofocus>Cerrar</button></div>
+</dialog>
+<dialog id="dlg-gloss" class="sheet" aria-labelledby="gl-title">
+  <div class="head"><h2 id="gl-title">Glosario de términos</h2><button id="gl-close">Cerrar</button></div>
+  <label>Buscar<input type="search" id="gl-find" placeholder="p. ej. Sharpe, cupón corrido, coste" autofocus></label>
+  <p class="note" id="gl-count" role="status"></p>
+  <div id="gl-list"></div>
+</dialog>
+<div class="toast" id="toast" role="status"></div>
+
+</body>
+</html>

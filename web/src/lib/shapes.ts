@@ -1,5 +1,6 @@
 // Parts of a whole drawn without a chart library: pie, blocks (treemap) and table. The caller gives the parts from the largest.
 import {esc, eur, pct} from './format';
+import {t} from './lang';
 export interface Part { label: string; value: number; weight: number }
 type Weighted = Pick<Part, 'weight'>;
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
@@ -8,7 +9,7 @@ const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
 export function top(parts: Part[], n: number): Part[] {
   if (parts.length <= n) return parts;
   const more = parts.slice(n - 1);
-  return [...parts.slice(0, n - 1), {label: `Altri (${more.length})`, value: sum(more.map(x => x.value)), weight: sum(more.map(x => x.weight))}];
+  return [...parts.slice(0, n - 1), {label: t('Altri ({0})', more.length), value: sum(more.map(x => x.value)), weight: sum(more.map(x => x.weight))}];
 }
 /** Outline of the slice between two angles (0 is at the top); a full circle needs two arcs. */
 export function wedge(c: number, r: number, a: number, b: number) {
@@ -55,10 +56,10 @@ export const place = (t: Tile, w: number, h: number) => `left:${(t.x / w * 100).
 export const widthOf = (el: HTMLElement) => el.clientWidth || Math.min(innerWidth - 48, 600); // a hidden page has no width
 export function blocks(el: HTMLElement, parts: Part[], d = 1) {
   const H = 280; // as in style.css
-  const w = widthOf(el), t = tiles(parts.map(x => x.weight), w, H), small = parts.filter((x, i) => !fits(t[i]!, x.label));
+  const w = widthOf(el), at = tiles(parts.map(x => x.weight), w, H), small = parts.filter((x, i) => !fits(at[i]!, x.label));
   return `<div class="blocks">${parts.map((x, i) => { const says = `${x.label}: ${pct(x.weight, d, false)}`;
-    return `<div style="${place(t[i]!, w, H)}" title="${esc(`${says} · ${eur(x.value)}`)}">${small.includes(x) ? '' : `<span>${esc(x.label)}</span><b>${pct(x.weight, d, false)}</b>`}</div>` }).join('')}</div>
-    ${small.length ? `<p class="note">Troppo piccoli per il nome: ${small.map(x => `${esc(x.label)} ${pct(x.weight, d, false)}`).join(' · ')}</p>` : ''}`;
+    return `<div style="${place(at[i]!, w, H)}" title="${esc(`${says} · ${eur(x.value)}`)}">${small.includes(x) ? '' : `<span>${esc(x.label)}</span><b>${pct(x.weight, d, false)}</b>`}</div>` }).join('')}</div>
+    ${small.length ? `<p class="note">${t('Troppo piccoli per il nome: {0}', small.map(x => `${esc(x.label)} ${pct(x.weight, d, false)}`).join(' · '))}</p>` : ''}`;
 }
-export const table = (parts: Part[], head: string) => `<table><thead><tr><th>${esc(head)}</th><th class="num">Peso</th><th class="num">Valore</th></tr></thead><tbody>${parts.map(x =>
+export const table = (parts: Part[], head: string) => `<table><thead><tr><th>${esc(head)}</th><th class="num">${t('Peso')}</th><th class="num">${t('Valore')}</th></tr></thead><tbody>${parts.map(x =>
   `<tr><td>${esc(x.label)}</td><td class="num"><b>${pct(x.weight, 1, false)}</b></td><td class="num">${eur(x.value)}</td></tr>`).join('')}</tbody></table>`;
