@@ -79,6 +79,37 @@ def test_page_follows_browser(path, code):
         assert sorted(x.headers["vary"].split(", ")) == ["Accept-Encoding", "Accept-Language"]
 
 
+RULES = ("Le regole restano quelle italiane in ogni lingua: imposte (26%, 12,5% sui titoli di Stato), formati dei file dei broker e fonti dei prezzi. "
+         "Se paghi le tasse in un altro Paese, le stime al netto non valgono per te.")
+TRANSLATION = "Questa è una traduzione: vale il testo italiano."
+
+
+def said(code, text, *args):
+    token = lang.current.set(code)
+    try:
+        s = lang.T(text, *args)
+    finally:
+        lang.current.reset(token)
+    known = code == "it" or text in lang.WORDS[code]
+    assert known, f"{code}: {text}"
+    return s
+
+
+@pytest.mark.parametrize("code", lang.LANGS)
+def test_rules_are_italian_in_every_language(code):
+    cl = TestClient(main.app, base_url="http://localhost")
+    pages = {path: cl.get(path, headers={"Accept-Language": code}).text for path in PAGES}
+    notice = said(code, RULES)
+    assert f'id="kpis"></dl>\n  <p class="note" id="rules">{notice}</p>' in pages["/"]  # under the estimated net and taxes
+    for path in ("/informazioni", "/condizioni"):
+        assert f"<p>{notice}</p>" in pages[path]
+        opening = pages[path].split("<section>")[0]
+        assert f'<p class="note translated">{said(code, TRANSLATION)}</p>' in opening
+        if code == "en":
+            assert "This is a translation: the Italian text prevails." in opening
+    assert said(code, "La lingua del tuo browser serve solo a scegliere la lingua dell'app. Se accedi con un account la passiamo anche a Google, per la finestra di accesso e le email. Non la salviamo: solo i nomi del portafoglio di esempio restano nella lingua in cui lo carichi.") in pages["/informazioni"]
+
+
 @pytest.mark.parametrize("controller", [("", ""), ("Pinco", "pinco@example.com")])
 @pytest.mark.parametrize("path", PAGES)
 def test_each_language_has_its_own_etag(env, four, monkeypatch, tmp_path, path, controller):  # noqa: F811
