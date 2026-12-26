@@ -46,13 +46,13 @@ In "Securities and transactions" drag in the broker's files (Excel, CSV or PDF w
 
 Before saving there is always a preview, where you can change the content of each column, the type of file and the header row: this way files from other brokers can be uploaded too. Dates are read as day/month/year or YYYY-MM-DD. Every transaction can also be added, edited or deleted by hand.
 
-## First access and sample portfolio
+## First use and sample portfolio
 
 An account with no securities and no transactions sees a short welcome, only once: it can load a sample portfolio or enter its own data (broker files, by hand, backup). The answer is saved with the user's data, so it applies on every device. The welcome can be seen again from "Customize".
 
 The sample is a classic 60% developed countries, 20% emerging countries, 20% euro government bonds, with three well-known ETFs and about €1,000 a month of made-up purchases from 2024 to 2026, at the real Yahoo Finance closing prices read on 24 December 2026 (`app/demo.json`, recreated by `python -m scripts.demo`). **It is not advice.**
 
-While it is loaded, a strip says so on every page, the security names end with "(esempio)" (sample), written in the language of whoever loads it, and the server refuses to add or change securities and transactions: the sample and real data never mix. To use your own data you confirm "Delete the sample" once; what you were entering is not lost.
+While it is loaded, a strip says so on every page, the security names end with "(sample)", in the language of whoever loads it, and the server refuses to add or change securities and transactions: the sample and real data never mix. To use your own data you confirm "Delete the sample" once; what you were entering is not lost.
 
 ## Sharing the portfolio
 
@@ -75,7 +75,7 @@ Locally everything is in `data/`, which is **excluded from git**. The repository
 ## Online version (free)
 
 - **Firebase**, Spark plan: login with Google or with email and password, Firestore storage. Each user has their own documents, encrypted and protected by `firestore.rules`; at every change only the tables that changed are rewritten.
-- **Render**, free plan: runs the Python server. After 15 minutes without visits it shuts down, and at the first access it takes about a minute to start again.
+- **Render**, free plan: runs the Python server. After 15 minutes without visits it shuts down, and at the first visit it takes about a minute to start again.
 
 The server verifies the token of whoever signs in and uses that same token to read Firestore. Only those with an active document in the `allowed` collection get in. Every 5 minutes it checks that the account has not been disabled or revoked; after 30 days it asks for the login again.
 
@@ -127,7 +127,7 @@ Things to know:
 - Changing the password closes the other sessions: the server notices within 5 minutes.
 - The free plan sends at most 150 password reset emails and 1,000 verification emails per day.
 
-**Delete account** asks you to confirm and to sign in again (the server accepts only a sign-in from the last 5 minutes). First it deletes together the encrypted documents and the entry in `allowed`, then the login. If the second part fails, the app says so and lets you try again, also after reloading the page. An administrator's entry in `allowed` stays, so that the app is not left without one; the tickets about securities stay because they are anonymous.
+**Delete account** asks you to confirm and to sign in again (the server accepts only a sign-in from the last 5 minutes). First it deletes the encrypted documents and the `allowed` entry together, then the login. If the second part fails, the app says so and lets you try again, also after reloading the page. An administrator's entry in `allowed` stays, so that the app is not left without one; the tickets about securities stay because they are anonymous.
 
 ### Securities not yet supported
 
@@ -139,13 +139,13 @@ After an update of the app **republish `firestore.rules`** in the Firebase conso
 
 ### What the encryption protects
 
-Each user has a different key, derived from `DATA_KEY`. Whoever reads only Firestore (a wrong rule, a copy of the database, the Firebase console) sees unreadable data; what stays visible is the allowed emails, the reported ISINs (without saying by whom), user IDs, table names, sizes and modification dates.
+Each user has a different key, derived from `DATA_KEY`. Whoever reads only Firestore (a wrong rule, a copy of the database, the Firebase console) sees unreadable data; these stay visible: the allowed emails, the reported ISINs (without saying by whom), user IDs, table names, sizes and modification dates.
 
 It does **not** protect against whoever controls the server or the Render account: the server has to decrypt the data to do the calculations, and the key is there too. Nor does it protect if somebody gets into the user's Google account or mailbox. Use two-step verification on Google, Render and GitHub. The JSON backup downloaded from the app is not encrypted.
 
 ### Limits against abuse
 
-Only online, the server limits requests so as not to use up the free plans:
+Online only, the server limits requests so as not to use up the free plans:
 
 | Who | Per minute | Per day |
 |---|---|---|
@@ -163,7 +163,7 @@ Over the limit the server answers 429. Once the day's calls are used up, the use
 
 Opening the page costs 6 calls, visiting all the sections about 20, a tab left open all day with a refresh every 15 minutes from 100 to 300. The count happens before reading Firestore. A call usually costs 2 Firestore reads, a few more after a restart or a save: with 1,000 calls each, the 50,000 free reads per day are enough for about 20 users who use them all.
 
-The counters are in memory: they start again from zero when the server restarts. The limit per address slows down an abuse, but does not stop somebody who uses many addresses, and does not apply to somebody who queries Firestore directly: the rules deny the data, but with any Google account it is possible to consume reads. Without a registered payment method the services are suspended until the limit renews, with no charges. The values are changed at the top of `app/cloud.py`.
+The counters are in memory: they start again from zero when the server restarts. The limit per address slows down abuse, but does not stop somebody who uses many addresses, and does not apply to somebody who queries Firestore directly: the rules deny the data, but with any Google account it is possible to consume reads. Without a registered payment method the services are suspended until the limit renews, with no charges. The values are changed at the top of `app/cloud.py`.
 
 ## About and privacy
 
@@ -200,7 +200,7 @@ Commit messages follow the semantic-release convention (Conventional Commits): `
 
 - Bonds (e.g. BTPs, Italian government bonds) have no quotes on Yahoo: they have a manual price (in % of the nominal value) and a proxy ETF (default `IITB.MI`) for the backtest. Without real prices the likeness of the proxy cannot be measured, and the page says so.
 - For recently launched ETFs, the backtest history is extended with a chain of proxies (automatic by region, or set by hand in the "Extra history proxy" field, e.g. `EIMI.MI`). Before about 2008, US funds on the same markets converted to euros are used, and an MSCI World with dividends estimated at 1.5% a year. For gold, silver, platinum and palladium the futures are used (`GC=F`, `SI=F`, `PL=F`, `PA=F`, from 1997-2000), for bitcoin and ethereum products `BTC-EUR` (from 2014) and `ETH-EUR` (from 2017).
-- Each proxy is compared with the real security: Lin's concordance coefficient on weekly returns in euros, over at least 52 weeks in common. It is like a correlation, but it also drops if the swings are wider or narrower. Below 75% the proxy is not used, from 75 to 85% the page warns that the result changes, from 85 to 95% it is medium, from 95% good. The government bond index computed from 10-year yields (FRED) does not reach 75% today. Without history and without a valid proxy the analysis is not done, and the page says for which security. Price jumps that the reference market does not confirm are corrected and counted on the page.
+- Each proxy is compared with the real security: Lin's concordance coefficient on weekly returns in euros, over at least 52 weeks in common. It is like a correlation, but it also drops if the swings are wider or narrower. Below 75% the proxy is not used, from 75 to 85% the page warns that the result changes, from 85 to 95% it is fair, from 95% good. The government bond index computed from 10-year yields (FRED) does not reach 75% today. Without history and without a valid proxy the analysis is not done, and the page says for which security. Price jumps that the reference market does not confirm are corrected and counted on the page.
 - In Analysis and Simulations, "Years without data" lets you choose: extend the history with similar securities, or use only the real prices of your own securities. In the second case the period starts from the youngest security; the benchmarks stay extended.
 - Yahoo Finance data is free and unofficial: it is fine for personal analysis, not for trading.
 
