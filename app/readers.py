@@ -6,7 +6,7 @@ import re
 import unicodedata
 import zipfile
 
-from .lang import T
+from .lang import T, number
 
 ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}\d$")
 
@@ -20,21 +20,32 @@ def norm(s):
     return re.sub(r"[^a-z0-9]", "", s)
 
 
-def num(v):
-    """Numbers from Excel cells or Italian text ('1.234,56'); a lone dot is thousands only in groups of 3."""
+def readings(v):
+    """The values that a cell can have, by decimal separator: "12,500" -> {",": 12.5, ".": 12500}. Empty: not a number.
+    Thousands may be separated by the other sign, spaces or apostrophes, always in groups of 3."""
     if isinstance(v, (int, float)):
-        return float(v)
-    s = re.sub(r"[€%\s\u00a0]", "", str(v or ""))
-    if "," in s and s.rfind(".") > s.rfind(","):  # 1,234.56
-        s = s.replace(",", "")
-    elif "," in s:
-        s = s.replace(".", "").replace(",", ".")
-    elif re.fullmatch(r"[+-]?[1-9]\d{0,2}(\.\d{3})+", s):
-        s = s.replace(".", "")
-    try:
-        return float(s)
-    except ValueError:
-        return None
+        return {",": float(v), ".": float(v)}
+    s = re.sub(r"[€%]", "", str(v or "")).strip().replace("−", "-")
+    out = {}
+    for dec, other in (",.", ".,"):
+        m = re.fullmatch(rf"([+-]?)\s*([0-9]+|[1-9][0-9]{{0,2}}([{other}\s'’])[0-9]{{3}}(?:\3[0-9]{{3}})*)?(?:[{dec}]([0-9]*))?(e[+-]?[0-9]+)?", s, re.I)
+        if m and (m[2] or m[4]):
+            out[dec] = float(f"{m[1]}{re.sub('[^0-9]', '', m[2] or '0')}.{m[4] or 0}{m[5] or ''}")
+    return out
+
+
+def num(v):
+    """A number alone, None if it is not one. "12,500" and "1.234" are read as in Italy."""
+    r = readings(v)
+    return r.get(",", r.get("."))
+
+
+def blank(v):
+    return not str("" if v is None else v).strip(" -–—\u00a0\t")
+
+
+def not_a_number(name, row, column, v):
+    return T('{0}, riga {1}, colonna "{2}": "{3}" non è un numero. Scrivi per esempio 1234,56 oppure 1234.56', name, row, column, _cell(v))
 
 
 def when(v):
@@ -63,13 +74,23 @@ def when(v):
 MAX_CELLS, MAX_UNPACKED = 1_000_000, 60 * 1024 * 1024
 
 
+class Row(list):
+    """The cells of a row of Excel. The numbers of the rows start again in each sheet."""
+
+    def __init__(self, cells, at, sheet):
+        super().__init__(cells)
+        self.at, self.sheet = at, sheet
+
+
 def _xls(data):
     import xlrd
     wb = xlrd.open_workbook(file_contents=data)
-    for sh in wb.sheets():
+    sheets = wb.sheets()
+    for sh in sheets:
         for i in range(sh.nrows):
-            yield [xlrd.xldate_as_datetime(c.value, wb.datemode) if c.ctype == xlrd.XL_CELL_DATE else c.value
-                   for c in sh.row(i)]
+            yield Row([xlrd.xldate_as_datetime(c.value, wb.datemode) if c.ctype == xlrd.XL_CELL_DATE
+                        else xlrd.error_text_from_code.get(c.value, "#") if c.ctype == xlrd.XL_CELL_ERROR else c.value  # its value is a number
+                        for c in sh.row(i)], i + 1, sh.name if len(sheets) > 1 else "")
 
 
 def _xlsx(data, sheets=None):
@@ -80,11 +101,11 @@ def _xlsx(data, sheets=None):
     wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     cells = 0
     for sh in wb.worksheets[:sheets]:
-        for r in sh.iter_rows(values_only=True):
+        for i, r in enumerate(sh.iter_rows(values_only=True), 1):
             cells += len(r) or 1
             if cells > MAX_CELLS:
                 raise ReadError(T("file troppo grande: togli le righe e le colonne vuote"))
-            yield ["" if c is None else c for c in r]
+            yield Row(("" if c is None else c for c in r), i, sh.title if len(wb.worksheets) > 1 else "")
 
 
 def decode(data):
@@ -99,12 +120,12 @@ def _text(data):
 
 
 def text_rows(text):
-    lines = [x for x in text.splitlines() if x.strip()]
+    lines = [x if x.strip() else "" for x in text.splitlines()]  # the empty ones count in the number of a row
     for sep in ("\t", ";"):
-        if sum(sep in x for x in lines) > len(lines) / 2:
+        if sum(sep in x for x in lines) > sum(map(bool, lines)) / 2:
             return list(csv.reader(lines, delimiter=sep))
     rows, commas = [re.split(r"\s{2,}", x.strip()) for x in lines], list(csv.reader(lines))
-    return rows if any(len(r) > 1 for r in rows) and not _header(commas[0]) else commas  # two spaces may be inside a name
+    return rows if any(len(r) > 1 for r in rows) and not any(map(_header, commas[:40])) else commas  # two spaces may be inside a name
 
 
 NUM = r"[+-]?[\d.,]+"
@@ -205,34 +226,46 @@ def _header(row):
     return None
 
 
-def _order(get, signed=False):
-    """signed: there is no buy/sell column, a negative quantity is a sale."""
+NUMBERS = {"orders": ("qty", "price", "fees"), "positions": ("qty", "avg_price", "cost", "last", "accrued")}
+
+
+def _order(get, value, bad, unclear, signed=False):
+    """signed: there is no buy/sell column, a negative quantity is a sale. bad: what `value` could not read."""
     raw = {"name": str(get("name") or get("isin") or "").strip(), "isin": str(get("isin") or "").strip().upper(),
            "status": str(get("status") or "").strip()}
     side = norm(get("side"))
     kind = "BUY" if side[:3] in ("acq", "buy", "kau") or side in ("a", "compra") else "SELL" if side[:3] in ("ven", "sel", "ver") or side == "v" else None
-    d, qty, price = when(get("when")), num(get("qty")), num(get("price"))
+    d, qty = when(get("when")), value("qty")
+    unread = bool(bad)
+    price, fees = value("price"), value("fees")
     if signed and qty:
         kind = "BUY" if qty > 0 else "SELL"
     if not raw["name"] or (d is None and kind is None):
         return None
-    out = {**raw, "kind": kind, "when": d, "qty": abs(qty or 0), "price": price, "fees": abs(num(get("fees")) or 0)}
-    if not out["qty"] and d and kind:
+    out = {**raw, "kind": kind, "when": d, "qty": abs(qty or 0), "price": price, "fees": abs(fees or 0)}
+    if not qty and not unread and d and kind:
         out["skip"] = T("non eseguito ({0})", raw["status"] or T("quantità zero"))
+    elif bad:
+        out["skip"] = ". ".join(bad)
     elif not (kind and d and price and price > 0):
-        out["skip"] = T("riga non leggibile")
+        out["skip"] = unclear([f for f, ok in (("qty" if signed else "side", kind), ("when", d), ("price", price and price > 0)) if not ok])
     return out
 
 
-def _position(get):
+def _position(get, value, bad):
     isin = str(get("isin") or "").strip().upper()
-    qty, avg = num(get("qty")), num(get("avg_price"))
-    if not ISIN_RE.match(isin) or not qty or avg is None:
+    if not ISIN_RE.match(isin):
         return None
-    return {"name": str(get("name") or "").strip(), "isin": isin, "broker_symbol": str(get("broker_symbol") or ""),
+    out = {"name": str(get("name") or "").strip(), "isin": isin}
+    qty, avg, cost, last, accrued = map(value, NUMBERS["positions"])
+    if bad:
+        return {**out, "skip": ". ".join(bad)}
+    if not qty or avg is None:
+        return None
+    return {**out, "broker_symbol": str(get("broker_symbol") or ""),
             "market": str(get("market") or ""), "instrument": str(get("instrument") or ""),
-            "currency": str(get("currency") or "EUR"), "qty": qty, "avg_price": avg, "cost_value": num(get("cost")),
-            "price": num(get("last")), "accrued": num(get("accrued")) or 0.0}
+            "currency": str(get("currency") or "EUR"), "qty": qty, "avg_price": avg, "cost_value": cost,
+            "price": last, "accrued": accrued or 0.0}
 
 
 # column order of "Portafoglio di sintesi", for rows pasted without the header
@@ -240,25 +273,65 @@ POS_FIXED = {k: i for i, k in enumerate(["name", "isin", "broker_symbol", "marke
                                          "avg_price", None, "cost", "last"]) if k} | {"accrued": 16}
 
 
-def extract(rows, manual=None):
-    """manual: (kind, header row or -1, columns) chosen by the user."""
-    orders, positions, head = [], [], manual and (manual[0], manual[2])
+def _shown(x):
+    """The number written so that it can be read in one way only."""
+    s = number(f"{x:g}")
+    return s + "0" if len(set(readings(s).values())) > 1 else s
+
+
+def extract(rows, manual=None, name=""):
+    """manual: (kind, header row or -1, columns) chosen by the user.
+    A row that cannot be trusted has "skip" with the reason; one that could be read in two ways has "warn"."""
+    orders, positions, found, head = [], [], [], manual and (manual[0], manual[2])
     at = manual[1] if manual else -1
-    for r in rows[at + 1:]:
-        r = list(r)
+    titles = rows[at] if 0 <= at < len(rows) else []
+    for i, r in enumerate(rows[at + 1:], at + 2):
         h = _header(r)
-        if h and manual and (at < 0 or r == list(rows[at])):
+        if h and manual and (at < 0 or r == rows[at]):
             continue  # the same header again, e.g. on the next page
         if h:
-            head = h
+            head, titles = h, r
             continue
-        kind, col = head or ("positions", POS_FIXED)
+        found.append((*(head or ("positions", POS_FIXED)), titles, r, i))
+    ways = [readings(r[col[f]]) for kind, col, _, r, _ in found for f in NUMBERS[kind] if col.get(f, len(r)) < len(r)]
+    decimals = {s for w in ways if len(w) == 1 for s in w}  # what the numbers with one reading say about the others
+
+    for kind, col, titles, r, i in found:
+        bad, doubt = [], []
+        file, line = f"{name} ({r.sheet})" if getattr(r, "sheet", "") else name, getattr(r, "at", i)
 
         def get(f):
             i = col.get(f)
             return r[i] if i is not None and i < len(r) else None
-        x = _order(get, "side" not in col) if kind == "orders" else _position(get)
+
+        def title(f):
+            return (_cell(titles[col[f]]) if col[f] < len(titles) else "") or fields(kind)[f]
+
+        def value(f):
+            v = get(f)
+            if blank(v):
+                return None
+            w = readings(v)
+            if not w:
+                return bad.append(not_a_number(file, line, title(f), v))
+            if len(set(w.values())) == 1:
+                return next(iter(w.values()))
+            if len(decimals) == 1:
+                return w[next(iter(decimals))]
+            comma, dot = _shown(w[","]), _shown(w["."])
+            if decimals:
+                return bad.append(T('{0}, riga {1}, colonna "{2}": "{3}" può essere {4} o {5}, e gli altri numeri del file usano sia il punto sia la virgola '
+                                    'per i decimali. Scrivi {4} oppure {5}', file, line, title(f), _cell(v), comma, dot))
+            doubt.append(T('{0}, riga {1}, colonna "{2}": "{3}" può essere {4} o {5}. Ho letto {4}: se non è giusto, scrivi {5} nel file e caricalo di nuovo',
+                           file, line, title(f), _cell(v), comma, dot))
+            return w[","]
+
+        def unclear(missing):
+            return T("{0}, riga {1}: riga non leggibile. Controlla {2}", file, line, ", ".join(map(title, missing)))
+        x = _order(get, value, bad, unclear, "side" not in col) if kind == "orders" else _position(get, value, bad)
         if x:
+            if doubt and "skip" not in x:
+                x["warn"] = ". ".join(doubt)
             (orders if kind == "orders" else positions).append(x)
     return orders, positions
 
@@ -308,12 +381,12 @@ def read_file(name, data, manual=None):
             miss = [fields(kind)[f] for f in REQUIRED[kind] if f not in col]
             if kind == "orders" and not {"name", "isin"} & col.keys():
                 miss.insert(0, T("Titolo o ISIN"))
-            orders, positions = ([], []) if miss else extract(rows, (kind, at, col))
+            orders, positions = ([], []) if miss else extract(rows, (kind, at, col), name)
             error = T("colonne da indicare: {0}", ", ".join(miss)) if miss else None
-            if not miss and not positions and all(o.get("skip") for o in orders):
+            if not miss and all(x.get("skip") for x in orders + positions):
                 error = T("nessuna riga leggibile con queste colonne")
         else:
-            orders, positions = extract(rows)
+            orders, positions = extract(rows, name=name)
             at = next((i for i, r in enumerate(rows) if _header(r)), -1)
             if at >= 0:
                 kind, col = _header(rows[at])

@@ -187,9 +187,142 @@ def test_local_mode_only_from_this_computer(cl):
     assert cl.post("/api/import", headers={"origin": "https://evil.example"}).status_code == 403
 
 
-@pytest.mark.parametrize("s,v", [("1.234,56", 1234.56), ("1,234.56", 1234.56), ("119,32", 119.32), ("119.32", 119.32), ("1.000", 1000), ("0.125", .125), (5.0, 5), ("MKT", None)])
+@pytest.mark.parametrize("s,v", [("1.234,56", 1234.56), ("1,234.56", 1234.56), ("119,32", 119.32), ("119.32", 119.32), ("1.000", 1000), ("0.125", .125), (5.0, 5), ("MKT", None),
+                                 ("1 234,56", 1234.56), ("1\u00a0234.56", 1234.56), ("1'234.56", 1234.56), ("1’234’567", 1234567), ("€ 1.234.567,8", 1234567.8), ("-12,5 %", -12.5), ("−3", -3), ("1234.567", 1234.567),
+                                 ("1 234,567", 1234.567), ("1.5e-05", 1.5e-05), ("12,500", 12.5), ("0", 0), ("12,5x", None), ("1.23,4", None), ("10 20", None), ("1,2,3", None), ("nan", None), ("", None), (None, None)])
 def test_numbers(s, v):
     assert readers.num(s) == v
+
+
+# ------------------------------------------------------------------ "." and "," in the same kind of file
+CSV = "Titolo;Segno;Quantità;Prezzo;Commissioni;Data"
+ROW = "Fondo Alfa;Acquisto;{};{};{};15/12/2026"
+
+
+def lines(*rows, head=CSV):
+    return "\n".join([head, *(ROW.format(*r) for r in rows)]).encode()
+
+
+@pytest.mark.parametrize("other,want", [("1,234.56", 12500), ("119,32", 12.5), ("7.5", 12500), ("0,125", 12.5), ("1.234.567", 12.5)])
+def test_the_other_numbers_say_which_is_the_decimal(other, want):
+    for f in (lines(("1", "12,500", ""), ("1", other, "")), lines(("1", other, ""), ("1", "12,500", "")), lines(("12,500", other, "")),
+              xlsx(["Titolo", "Segno", "Quantità", "Prezzo", "Commissioni", "Data"], ["Fondo Alfa", "Acquisto", 1, "12,500", 0, "15/12/2026"], ["Fondo Alfa", "Acquisto", 1, other, 0, "15/12/2026"])):
+        o = readers.read_file("a", f)[0]
+        assert want in {x[k] for x in o for k in ("qty", "price")} and not [x for x in o if "warn" in x or "skip" in x]
+
+
+@pytest.mark.parametrize("text,used,read,shown", [("12,500", 12.5, "12,5", "12500"), ("1.234", 1234, "1234", "1,2340")])
+def test_ambiguous_number_alone_gives_both_readings(cl, text, used, read, shown):
+    send(cl, xlsx(POS, position(9000, 1000)))
+    r = send(cl, lines(("1", text, "")), preview="true", date="2027-01-01")
+    o = r["orders"][0]
+    assert o["state"] == "new" and o["price"] == used
+    assert o["why"] == f'f0.xlsx, riga 2, colonna "Prezzo": "{text}" può essere {read} o {shown}. Ho letto {read}: se non è giusto, scrivi {shown} nel file e caricalo di nuovo'
+    assert readers.num(shown) != used and len(readers.readings(shown)) == 1 or shown.isdigit()  # the advice is not ambiguous in its turn
+
+
+def test_impossible_history_names_the_doubtful_numbers(cl):
+    send(cl, xlsx(POS, position(10, 100)))
+    r = send(cl, lines(("1", "1.234", "")), ok=False)
+    assert "non tornano" in r["detail"] and '"1.234" può essere 1234 o 1,2340' in r["detail"]
+
+
+def test_numbers_that_contradict_each_other_are_not_guessed(cl):
+    send(cl, xlsx(POS, position(9000, 1000)))
+    r = send(cl, lines(("1", "1.234,56", ""), ("1", "119.32", ""), ("1", "12,500", ""), ("1.234", "5", "")))
+    assert [(o["state"], o["price"]) for o in r["orders"][:2]] == [("new", 1234.56), ("new", 119.32)]     # these have one reading only
+    assert [o["state"] for o in r["orders"][2:]] == ["skip"] * 2 and len(cl.get("/api/transactions").json()) == 3
+    assert r["orders"][2]["why"] == 'f0.xlsx, riga 4, colonna "Prezzo": "12,500" può essere 12,5 o 12500, e gli altri numeri del file usano sia il punto sia la virgola per i decimali. Scrivi 12,5 oppure 12500'
+    assert 'riga 5, colonna "Quantità": "1.234" può essere 1234 o 1,2340' in r["orders"][3]["why"]
+
+
+@pytest.mark.parametrize("make", ["csv", "xlsx"])
+@pytest.mark.parametrize("col", [2, 3, 4])
+def test_unreadable_number_in_an_order(cl, make, col):
+    """After an empty line: the row is the one that Excel shows."""
+    head, good, bad = CSV.split(";"), ["Fondo Alfa", "Acquisto", 2, 110.5, 1, "15/12/2026"], ["Fondo Alfa", "Acquisto", 3, 111.5, 1, "16/12/2026"]
+    bad[col] = "12,5x"
+    rows = [["Conto"], [], head, good, [], bad]
+    f = xlsx(*rows) if make == "xlsx" else "\n".join(";".join(str(c).replace(".", ",") if isinstance(c, float) else str(c) for c in r) for r in rows).encode()
+    send(cl, xlsx(POS, position(10, 100)))
+    for preview in ("true", "false"):
+        r = send(cl, f, preview=preview)
+        assert [o["state"] for o in r["orders"]] == ["new", "skip"]
+        assert r["orders"][1]["why"] == f'f0.xlsx, riga 6, colonna "{head[col]}": "12,5x" non è un numero. Scrivi per esempio 1234,56 oppure 1234.56'
+    assert [t[2] for t in txs(cl)] == [8, 2]
+
+
+@pytest.mark.parametrize("col", ["Quantità", "P.zo medio di carico", "Valore di carico", "P.zo di mercato", "Rateo"])
+def test_unreadable_number_in_a_statement(cl, col):
+    bad = position(5, 50, name="Fondo Beta", isin="IE0000000026")
+    bad[POS.index(col)] = "12,5x"
+    for rows in ([POS, position(10, 100), bad], [POS, bad]):
+        r = send(cl, xlsx(*rows))
+        assert r["positions"] == len(rows) - 2
+        want = f'f0.xlsx, riga {len(rows)}, colonna "{col}": "12,5x" non è un numero. Scrivi per esempio 1234,56 oppure 1234.56'
+        assert [a["action"] for a in r["actions"] if a["isin"] == "IE0000000026"] == [want]
+        assert "Fondo Beta" not in cl.get("/api/assets").text
+
+
+def test_ambiguous_number_in_a_statement(cl):
+    r = send(cl, xlsx(POS, [*position(10, 100)[:7], "12,500", 1, "", 120, 1, 1200, 0, 0, 0, 0]))
+    assert any('riga 2, colonna "P.zo medio di carico": "12,500" può essere 12,5 o 12500' in a["action"] for a in r["actions"])
+    assert r["positions"] == 1 and txs(cl)[0][3] == 12.5
+
+
+def test_weights_of_a_composition():
+    """A weight cannot be over 100, so "5,123" needs no doubt. Dots and commas both work."""
+    head, names = "Nome;Paese;Peso", [("A", "Italia", 5.123), ("B", "Francia", 4.5), ("C", "Spagna", 3), ("D", "Italia", 2), ("E", "Italia", 1)]
+    for dot in ".,":
+        rows = "\n".join([head, *(f"{n};{c};{w}".replace(".", dot) for n, c, w in names), "Contanti;;-"]).encode()
+        assert [x[4] for x in exposure.parse(rows)] == pytest.approx([w / 15.623 for *_, w in names])
+    with pytest.raises(readers.ReadError) as e:
+        exposure.parse(rows.replace(b"4,5", b"4,5x"), "peso.csv")
+    assert str(e.value) == 'peso.csv, riga 3, colonna "Peso": "4,5x" non è un numero. Scrivi per esempio 1234,56 oppure 1234.56'
+
+
+def test_empty_cells_and_footers_are_fine():
+    o = readers.read_file("a.csv", lines(("2", "110,5", ""), ("2", "110,5", "-")) + "\nTotale;;4;abc;;\n;;;;;\n".encode())[0]
+    assert [(x["fees"], x.get("skip")) for x in o] == [(0, None), (0, None)]
+    o = readers.read_file("a.xlsx", xlsx(HEAD, [*order(st="Revocato")[:6], "MKT", "AFF", "15/12/2026"]))[0]
+    assert o[0]["skip"] == "non eseguito (Revocato)"
+
+
+def test_unreadable_row_says_where_and_what():
+    o = readers.read_file("a.csv", lines(("2", "", "")) + "\nFondo Alfa;Boh;1;2;;15/12/2026\nFondo Alfa;Acquisto;1;2;;ieri".encode())[0]
+    assert [x["skip"] for x in o] == [f"a.csv, riga {n}: riga non leggibile. Controlla {c}" for n, c in ((2, "Prezzo"), (3, "Segno"), (4, "Data"))]
+
+
+def test_second_sheet_and_columns_without_a_name():
+    wb = openpyxl.Workbook()
+    wb.active.append(["Fondo", "note"])
+    wb.create_sheet("Ordini").append(CSV.split(";"))
+    wb["Ordini"].append(["Fondo Alfa", "Acquisto", "12,5x", 3, 0, "15/12/2026"])
+    b = io.BytesIO()
+    wb.save(b)
+    assert readers.read_file("a.xlsx", b.getvalue())[0][0]["skip"].startswith('a.xlsx (Ordini), riga 2, colonna "Quantità": "12,5x"')
+    o = readers.read_file("a", OTHER.replace(b"2,110.5", b"2,11O.5"), {"kind": "orders", "head": -1, "cols": COLS})[0]
+    assert o[0]["skip"].startswith('a, riga 3, colonna "Prezzo": "11O.5" non è un numero')
+
+
+def test_excel_errors_are_not_numbers(monkeypatch):
+    import xlrd
+    cell = lambda t, v: type("C", (), {"ctype": t, "value": v})
+    rows = [[cell(1, c) for c in CSV.split(";")], [cell(1, "Fondo Alfa"), cell(1, "Acquisto"), cell(2, 3.0), cell(xlrd.XL_CELL_ERROR, 42), cell(2, 0.0), cell(1, "15/12/2026")]]
+    sheet = type("S", (), {"nrows": 2, "name": "Foglio1", "row": lambda self, i: rows[i]})()
+    monkeypatch.setattr(xlrd, "open_workbook", lambda file_contents: type("W", (), {"datemode": 0, "sheets": lambda self: [sheet]})())
+    assert '"#N/A" non è un numero' in readers.read_file("a.xls", b"\xd0\xcf\x11\xe0")[0][0]["skip"]
+
+
+@pytest.mark.parametrize("code", ["it", "en"])
+def test_both_readings_in_the_language_of_the_reader(code):
+    from app import lang
+    token = lang.current.set(code)
+    try:
+        assert readers.read_file("a", lines(("1", "12,500", "")))[0][0]["price"] == 12.5
+        assert ("12.5" if code == "en" else "12,5") in readers.read_file("a", lines(("1", "12,500", "")))[0][0]["warn"].split("12,500")[1]
+    finally:
+        lang.current.reset(token)
 
 
 def test_pasted_and_csv():

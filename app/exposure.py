@@ -23,7 +23,7 @@ import openpyxl
 from . import analytics, countries, db, prices, readers
 from .countries import NOWHERE, UNKNOWN
 from .lang import T
-from .readers import norm, num
+from .readers import norm
 
 DWS_URL = "https://etf.dws.com/etfdata/export/GBR/ENG/excel/product/constituent/{}/"
 TTL = 12 * 3600      # issuers publish once a day
@@ -83,18 +83,24 @@ def _columns(row):
     return col if {"name", "country", "weight"} <= col.keys() else None
 
 
-def parse(data):
+def parse(data, file=""):
     """-> [[name, isin, country, sector, weight, currency]] normalised to 1, cash and derivatives left out."""
     rows, col, out = _rows(data), None, []
-    for r in rows:
+    for i, r in enumerate(rows, 1):
         if col is None:
-            col = _columns(r)
+            col, head = _columns(r), r
             continue
 
         def get(f):
             return r[col[f]] if f in col and col[f] < len(r) else ""
-        w, name, kind = num(get("weight")), str(get("name")).strip(), str(get("type"))
-        if not name or not w or SKIP.search(kind) or str(get("isin")).startswith("_"):
+        w, name, kind = get("weight"), str(get("name")).strip(), str(get("type"))
+        if not name or readers.blank(w) or SKIP.search(kind) or str(get("isin")).startswith("_") or _columns(r):
+            continue
+        ways = readers.readings(w)
+        if not ways:
+            raise readers.ReadError(readers.not_a_number(file, i, head[col["weight"]], w))
+        w = min(ways.values(), key=abs)  # "5,123" is not 5123%
+        if not w:
             continue
         c = countries.code(get("country"))
         if c == UNKNOWN and norm(kind) in ("shareclass", "fund", "etf", "funds"):
@@ -365,7 +371,7 @@ def overlap():
 
 
 def upload(asset_id, name, data):
-    rows = parse(data)
+    rows = parse(data, name)
     db.execute("INSERT OR REPLACE INTO compositions(asset_id,date,source,data) VALUES (?,?,?,?)",
                (asset_id, analytics.today(), f"file caricato ({name[:60]})", json.dumps(rows)))
     return {"count": len(rows)}

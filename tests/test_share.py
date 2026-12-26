@@ -146,7 +146,7 @@ def test_shared_in_each_language(mine, four, code, sep, dot):
 def test_exported_transactions_are_read_again(mine, four, code):
     a = mine.get("/api/assets").json()[0]
     mine.put(f"/api/assets/{a['id']}", json={**a, "name": "Uno,  due; \"tre\""})
-    for q, p, fee in ((3, 1.25, 2.5), (1.5, 1234.5, 0)):
+    for q, p, fee in ((3, 1.125, 2.5), (1.5, 1234.5, 0)):
         mine.post("/api/transactions", json={"asset_id": a["id"], "date": "2026-04-01", "kind": "BUY", "quantity": q, "price": p, "fees": fee})
     text = mine.get("/api/transactions.csv", headers={"Accept-Language": code}).text
     if code == "it":

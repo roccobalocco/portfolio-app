@@ -80,6 +80,10 @@ def _import_positions(positions, date, known):
     out = []
     by_isin = {a["isin"]: a for a in analytics.assets() if a["isin"]}
     for r in positions:
+        if why := r.get("skip") or r.get("warn"):
+            out.append({"isin": r["isin"], "name": r["name"], "action": why})
+        if r.get("skip"):
+            continue
         a = by_isin.get(r["isin"])
         if a is None:
             spec = _guess_asset(r, known)
@@ -165,7 +169,7 @@ def _import_orders(files_orders, mapping, known):
             continue
         db.execute("INSERT INTO transactions(asset_id,date,kind,quantity,price,fees,note,ext_id) VALUES (?,?,?,?,?,?,?,?)",
                    (aid, day, o["kind"], o["qty"], o["price"], o["fees"], "importato dal broker", o["ext_id"]))
-        row.update(state="new", why="")
+        row.update(state="new", why=o.get("warn", ""))
     return out
 
 
@@ -178,10 +182,13 @@ def run(files_orders, positions, date, mapping=None, opening=None, known=lambda 
         ledger.set_opening_date(date[:4] + "-01-01")
     actions = _import_positions(positions, date, known)
     orders = _import_orders(files_orders, mapping or {}, known)
-    ledger.rebuild()
+    try:
+        ledger.rebuild()
+    except ledger.LedgerError as e:  # a number read in the wrong way may be the reason
+        raise ledger.LedgerError(" ".join([str(e), *(x["warn"] for part in (positions, *files_orders) for x in part if x.get("warn"))]))
     names = {a["id"]: a for a in analytics.assets()}
     pos = analytics.compute_positions(list(names.values()), analytics.transactions())
     derived = [{"name": names[t["asset_id"]]["name"], "date": t["date"], "source": t["source"], "kind": t["kind"],
                 "qty": t["quantity"], "price": t["price"], "final_qty": pos[t["asset_id"]]["qty"]}
                for t in analytics.transactions() if t["source"]]
-    return {"orders": orders, "positions": len(positions), "actions": actions, "derived": derived}
+    return {"orders": orders, "positions": sum("skip" not in r for r in positions), "actions": actions, "derived": derived}
