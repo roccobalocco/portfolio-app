@@ -26,6 +26,8 @@ People who try the online version may not read Italian. The site must speak thei
 - **Scope.** Pages, charts, glossary, help, picture story, dates and numbers, and server error messages, including those with values inside.
 - **Data.** Countries, areas, regions and classes are translated only when shown. Stored values, API values and backups stay in Italian, so existing data keeps working. Names written by users are never translated.
 - **Privacy and terms.** Translated, stating that the Italian text prevails. The versions in web/versions.json do not change, so nobody has to accept again.
+- **Security names.** They are the registered ones and are never translated.
+- **Numbers in files.** Broker files may use "." or "," for decimals. Doubtful or unreadable numbers are reported with file, row, column and text, never guessed silently.
 
 ## Checks
 - Language choice: weights, regional codes such as de-AT, unknown languages, missing header.
