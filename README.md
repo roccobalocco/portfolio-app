@@ -95,7 +95,13 @@ The calculations are the same in all three modes: only the place where the portf
 - **Why the server calculates, also for guests**: there is one version of the calculations to write and test, and the browser stays light. The price is that a guest's portfolio travels to the server at every call: it is used in memory for that answer and then dropped.
 - **Why the server encrypts, and not the browser**: the server needs the readable data to do the calculations. So the encryption protects from whoever reads only Firestore, not from whoever controls the server (see "What the encryption protects").
 - **Why personal and public data are separate**: prices are the same for everybody, so they are downloaded once and shared; portfolios are never shared.
-- **Why one site per language**: each visitor downloads only their own, with no dictionary to load and no text that changes language while the page opens.
+- **Why one site per language**: the translation is done once, when the site is built, and never again while somebody uses it.
+  - *Small pages*: each visitor downloads only their own language, with no dictionary and no translation library. A new language adds nothing to what the others download.
+  - *Low latency*: the server only reads the language that the browser already sends with the request and picks a ready file. There is no second request for the texts, and the page never appears in one language and then changes to another. The browser keeps scripts for a year, because their name changes when the content does.
+  - *Nothing to store*: no cookie, no language setting, no field in the user's data.
+  - *No cost on Firestore*: the language is not in the database, so choosing or changing it takes no reads, no writes and no recalculation of saved data. Stored values are the same in every language and only their labels change.
+  - *Safer*: a missing translation stops the build, so it is found before publishing and not by a visitor.
+  - *The price*: the built files take about four times the space on the server, every change of text needs a new build, and to change language you change the browser's preference.
 
 ## Data
 
