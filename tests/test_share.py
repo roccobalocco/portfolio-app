@@ -99,6 +99,29 @@ def test_formulas_are_only_text(mine, bad):
             assert not c.startswith((*share.FORMULA, "\t", "\r", "\n")) and "\n" not in c and "\r" not in c
 
 
+@pytest.mark.parametrize("bad", ["x;=1+1;y", "u,=2+2,v", "x; +1", "x,\t-1", 'x;"=1+1"', "x,＝1", "x;=1,@y", 'a"b;=1'])
+@pytest.mark.parametrize("code", ["it", "en"])
+def test_formulas_are_only_text_with_the_other_separator(mine, bad, code):
+    a = mine.get("/api/assets").json()[0]
+    assert mine.put(f"/api/assets/{a['id']}", json={**a, "name": bad, "region": bad, "isin": bad, "symbol": bad, "instrument": bad}).status_code == 200
+    text = mine.get("/api/share", headers={"Accept-Language": code}).json()["csv"][1:]
+    for sep in ";,":
+        cells = [c for row in csv.reader(io.StringIO(text), delimiter=sep) for c in row] + [c for line in text.splitlines() for c in line.split(sep)]
+        assert not [c for c in cells if c.strip(' "\ufeff').startswith(share.FORMULA)]
+
+
+def test_known_labels_in_the_language_of_the_reader(mine):
+    a = mine.get("/api/assets").json()[0]
+    mine.put(f"/api/assets/{a['id']}", json={**a, "name": "Europa", "region": "Europa", "instrument": "Azione"})
+    b = mine.get("/api/assets").json()[1]
+    mine.put(f"/api/assets/{b['id']}", json={**b, "region": "La mia regione"})
+    for code in lang.LANGS:
+        rows = {x[2]: x for x in mine.get("/api/share", headers={"Accept-Language": code}).json()["rows"][1:]}
+        shown = lambda x: lang.WORDS.get(code, {}).get(x, x)
+        assert rows[a["isin"]][0] == "Europa" and rows[a["isin"]][4:8] == [shown(x) for x in ("Azionario", "Sviluppati", "Europa", "Azione")]
+        assert rows[b["isin"]][6] == "La mia regione"
+
+
 @pytest.mark.parametrize("amounts", ["false", "true"])
 def test_recipient_cannot_import_it(mine, amounts):
     text = mine.get("/api/share?amounts=" + amounts).json()["csv"]

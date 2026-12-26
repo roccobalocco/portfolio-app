@@ -5,16 +5,18 @@ two decimals often only one total value gives exactly those weights: from them a
 import csv
 import io
 import math
+import re
 
 from . import analytics, lang, readers
 from .lang import T
 
-FIELDS = ("name", "isin", "symbol", "asset_class", "area", "region", "instrument")
+CODES, LABELS = ("name", "isin", "symbol"), ("asset_class", "area", "region", "instrument")
 FORMULA = tuple("=+-@＝＋－＠")  # Excel runs a cell that starts like this (tabs and new lines are already gone)
+INSIDE = re.compile(rf'([;,][\s"]*)(?=[{re.escape("".join(FORMULA))}])')  # a program that splits on the other sign starts a cell here
 
 
 def _text(v):
-    s = " ".join(str(v or "").split())
+    s = INSIDE.sub(r"\1'", " ".join(str(v or "").split()))
     return "'" + s if s.startswith(FORMULA) else s
 
 
@@ -57,7 +59,7 @@ def table(amounts=False):
             notes.append(T("prezzo mancante: stimato dal costo di acquisto"))
         if not w:
             notes.append(T("peso inferiore a {0}%", _num(10 ** -digits, digits)))
-        name, *codes = [_text(p[k]) for k in FIELDS]
+        name, *codes = [_text(p[k]) for k in CODES] + [_text(lang.label(p[k])) for k in LABELS]
         rows.append([name, _num(w, digits)]
                     + ([_num(p["qty"], 6).rstrip("0").rstrip(",."), _num(p["value"], 2), _num(p["cost"], 2)] if amounts else [])
                     + codes + [", ".join(notes)])
