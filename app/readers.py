@@ -6,6 +6,8 @@ import re
 import unicodedata
 import zipfile
 
+from .lang import T
+
 ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}\d$")
 
 
@@ -74,14 +76,14 @@ def _xlsx(data, sheets=None):
     import openpyxl
     # a file of a few KB can declare billions of cells or unpack to gigabytes: stop before the memory ends
     if sum(i.file_size for i in zipfile.ZipFile(io.BytesIO(data)).infolist()) > MAX_UNPACKED:
-        raise ReadError("file troppo grande")
+        raise ReadError(T("file troppo grande"))
     wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     cells = 0
     for sh in wb.worksheets[:sheets]:
         for r in sh.iter_rows(values_only=True):
             cells += len(r) or 1
             if cells > MAX_CELLS:
-                raise ReadError("file troppo grande: togli le righe e le colonne vuote")
+                raise ReadError(T("file troppo grande: togli le righe e le colonne vuote"))
             yield ["" if c is None else c for c in r]
 
 
@@ -101,8 +103,8 @@ def text_rows(text):
     for sep in ("\t", ";"):
         if sum(sep in x for x in lines) > len(lines) / 2:
             return list(csv.reader(lines, delimiter=sep))
-    rows = [re.split(r"\s{2,}", x.strip()) for x in lines]
-    return rows if any(len(r) > 1 for r in rows) else list(csv.reader(lines))
+    rows, commas = [re.split(r"\s{2,}", x.strip()) for x in lines], list(csv.reader(lines))
+    return rows if any(len(r) > 1 for r in rows) and not _header(commas[0]) else commas  # two spaces may be inside a name
 
 
 NUM = r"[+-]?[\d.,]+"
@@ -127,7 +129,7 @@ def _pdf(data):
                 loose += [[w["text"].strip() for w in sorted(line, key=lambda w: w["x0"])]
                           for line in pdfplumber.utils.cluster_objects(words, "top", 3)]
     if not lines and not rows:
-        raise ReadError("il PDF non contiene testo (è una scansione?): usa l'Excel")
+        raise ReadError(T("il PDF non contiene testo (è una scansione?): usa l'Excel"))
     if any(_header(r) for r in rows):
         return rows
     # tables without ruling lines: recognise the rows from the text
@@ -147,14 +149,15 @@ def _position_line(line):
 
 # ------------------------------------------------------------------ rows -> orders / positions
 COLS = {  # field: accepted headers, best first
-    "name": ["titolo", "descrizione", "strumentofinanziario", "nome"],
+    # the last ones in some rows are the headers of transactions.csv in the other languages
+    "name": ["titolo", "descrizione", "strumentofinanziario", "nome", "security", "wertpapier", "titulo"],
     "isin": ["isin", "codiceisin"],
     "status": ["stato"],
-    "side": ["segno", "operazione", "tipooperazione", "tipo"],
-    "qty": ["qtaeseguita", "quantitaeseguita", "quantita", "qta"],
-    "price": ["pzomedio", "prezzomedio", "prezzodieseguito", "prezzo", "pzo"],
-    "when": ["dataeora", "dataoperazione", "dataesecuzione", "data"],
-    "fees": ["commissioni", "commissione"],
+    "side": ["segno", "operazione", "tipooperazione", "tipo", "type", "typ"],
+    "qty": ["qtaeseguita", "quantitaeseguita", "quantita", "qta", "quantity", "menge", "cantidad"],
+    "price": ["pzomedio", "prezzomedio", "prezzodieseguito", "prezzo", "pzo", "price", "kurs", "precio"],
+    "when": ["dataeora", "dataoperazione", "dataesecuzione", "data", "date", "datum", "fecha"],
+    "fees": ["commissioni", "commissione", "fees", "gebuhren", "comisiones"],
     "market": ["mercato"],
     # positions
     "avg_price": ["pzomediodicarico", "prezzomediodicarico", "pzomedcarico"],
@@ -168,13 +171,15 @@ COLS = {  # field: accepted headers, best first
 
 
 # what the user can assign to a column, by kind of file
-FIELDS = {
-    "orders": {"name": "Titolo", "isin": "ISIN", "side": "Segno (acquisto/vendita)", "qty": "Quantità", "price": "Prezzo",
-               "when": "Data", "fees": "Commissioni", "status": "Stato"},
-    "positions": {"name": "Titolo", "isin": "ISIN", "qty": "Quantità", "avg_price": "Prezzo medio di carico",
-                  "cost": "Valore di carico", "last": "Prezzo di mercato", "accrued": "Rateo", "instrument": "Strumento",
-                  "currency": "Valuta", "market": "Mercato", "broker_symbol": "Simbolo"},
-}
+def fields(kind):
+    if kind == "orders":
+        return {"name": T("Titolo"), "isin": "ISIN", "side": T("Segno (acquisto/vendita)"), "qty": T("Quantità"), "price": T("Prezzo"),
+                "when": T("Data"), "fees": T("Commissioni"), "status": T("Stato")}
+    return {"name": T("Titolo"), "isin": "ISIN", "qty": T("Quantità"), "avg_price": T("Prezzo medio di carico"),
+            "cost": T("Valore di carico"), "last": T("Prezzo di mercato"), "accrued": T("Rateo"), "instrument": T("Strumento"),
+            "currency": T("Valuta"), "market": T("Mercato"), "broker_symbol": T("Simbolo")}
+
+
 REQUIRED = {"orders": ("qty", "price", "when"), "positions": ("isin", "qty", "avg_price")}
 
 
@@ -205,7 +210,7 @@ def _order(get, signed=False):
     raw = {"name": str(get("name") or get("isin") or "").strip(), "isin": str(get("isin") or "").strip().upper(),
            "status": str(get("status") or "").strip()}
     side = norm(get("side"))
-    kind = "BUY" if side[:3] in ("acq", "buy") or side in ("a", "compra") else "SELL" if side[:3] in ("ven", "sel") or side == "v" else None
+    kind = "BUY" if side[:3] in ("acq", "buy", "kau") or side in ("a", "compra") else "SELL" if side[:3] in ("ven", "sel", "ver") or side == "v" else None
     d, qty, price = when(get("when")), num(get("qty")), num(get("price"))
     if signed and qty:
         kind = "BUY" if qty > 0 else "SELL"
@@ -213,9 +218,9 @@ def _order(get, signed=False):
         return None
     out = {**raw, "kind": kind, "when": d, "qty": abs(qty or 0), "price": price, "fees": abs(num(get("fees")) or 0)}
     if not out["qty"] and d and kind:
-        out["skip"] = f"non eseguito ({raw['status'] or 'quantità zero'})"
+        out["skip"] = T("non eseguito ({0})", raw["status"] or T("quantità zero"))
     elif not (kind and d and price and price > 0):
-        out["skip"] = "riga non leggibile"
+        out["skip"] = T("riga non leggibile")
     return out
 
 
@@ -268,8 +273,9 @@ def _table(rows, kind, at, col):
     head = [_cell(c) for c in rows[at]] if 0 <= at < len(rows) else []
     width = max((i + 1 for r in [head, *body] for i, c in enumerate(r) if c), default=0)
     pad = [r[:width] + [""] * (width - len(r)) for r in [head] + [r for r in body if any(r)][:4]]
-    return {"kind": kind, "head": at, "cols": {f: i for f, i in col.items() if f in FIELDS[kind] and i < width},
-            "fields": FIELDS[kind], "names": pad[0], "sample": pad[1:]}
+    names = fields(kind)
+    return {"kind": kind, "head": at, "cols": {f: i for f, i in col.items() if f in names and i < width},
+            "fields": names, "names": pad[0], "sample": pad[1:]}
 
 
 def _guess(rows):
@@ -292,20 +298,20 @@ def read_file(name, data, manual=None):
         elif data[:2] == b"PK":
             rows = list(_xlsx(data))
         elif b"\0" in data[:2000]:
-            raise ReadError("formato non riconosciuto")
+            raise ReadError(T("formato non riconosciuto"))
         else:
             rows = _text(data)
         if manual:
             kind, at, col = manual["kind"], manual["head"], manual["cols"]
             if col is None:
                 col = _columns(rows[at]) if 0 <= at < len(rows) else {}
-            miss = [FIELDS[kind][f] for f in REQUIRED[kind] if f not in col]
+            miss = [fields(kind)[f] for f in REQUIRED[kind] if f not in col]
             if kind == "orders" and not {"name", "isin"} & col.keys():
-                miss.insert(0, "Titolo o ISIN")
+                miss.insert(0, T("Titolo o ISIN"))
             orders, positions = ([], []) if miss else extract(rows, (kind, at, col))
-            error = "colonne da indicare: " + ", ".join(miss) if miss else None
+            error = T("colonne da indicare: {0}", ", ".join(miss)) if miss else None
             if not miss and not positions and all(o.get("skip") for o in orders):
-                error = "nessuna riga leggibile con queste colonne"
+                error = T("nessuna riga leggibile con queste colonne")
         else:
             orders, positions = extract(rows)
             at = next((i for i, r in enumerate(rows) if _header(r)), -1)
@@ -319,11 +325,11 @@ def read_file(name, data, manual=None):
     except ReadError as e:
         raise ReadError(f"{name}: {e}")
     except Exception as e:
-        raise ReadError(f"{name}: file non leggibile ({type(e).__name__})")
+        raise ReadError(T("{0}: file non leggibile ({1})", name, type(e).__name__))
     if not manual and not orders and not positions:
         if len(table["names"]) > 1:
-            error = "colonne non riconosciute: indica tu cosa contengono"
+            error = T("colonne non riconosciute: indica tu cosa contengono")
         else:
-            raise ReadError(f"{name}: non trovo né ordini né posizioni. Servono le colonne Titolo, Segno, Quantità, "
-                            "Prezzo e Data (ordini) oppure Titolo, ISIN, Quantità e Prezzo medio di carico (portafoglio)")
+            raise ReadError(T("{0}: non trovo né ordini né posizioni. Servono le colonne Titolo, Segno, Quantità, Prezzo e Data (ordini) "
+                              "oppure Titolo, ISIN, Quantità e Prezzo medio di carico (portafoglio)", name))
     return orders, positions, {**table, "error": error}

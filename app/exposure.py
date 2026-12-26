@@ -22,6 +22,7 @@ import openpyxl
 
 from . import analytics, countries, db, prices, readers
 from .countries import NOWHERE, UNKNOWN
+from .lang import T
 from .readers import norm, num
 
 DWS_URL = "https://etf.dws.com/etfdata/export/GBR/ENG/excel/product/constituent/{}/"
@@ -102,7 +103,7 @@ def parse(data):
                     str(get("currency")).strip().upper()])
     tot = sum(x[4] for x in out)
     if len(out) < 5 or tot <= 0:
-        raise readers.ReadError("non è un file di composizione: servono le colonne nome, paese e peso di tutti i titoli")
+        raise readers.ReadError(T("non è un file di composizione: servono le colonne nome, paese e peso di tutti i titoli"))
     for x in out:
         x[4] /= tot
     return out
@@ -190,28 +191,29 @@ def _needs(a):
 def composition(a, get, uploads):
     if a["id"] in uploads:
         u = uploads[a["id"]]
-        return {"method": "upload", "source": u["source"], "date": u["date"], "rows": json.loads(u["data"])}
+        file = re.fullmatch(r"file caricato \((.*)\)", u["source"] or "", re.S)  # stored in Italian
+        return {"method": "upload", "source": T("file caricato ({0})", file[1]) if file else u["source"], "date": u["date"], "rows": json.loads(u["data"])}
     if what := analytics.nature(a):
-        return {"method": "none", "source": "non contiene società", "date": None,
+        return {"method": "none", "source": T("non contiene società"), "date": None,
                 "rows": [[a["name"], a["isin"] or "", NOWHERE, NO_COMPANY[what], 1.0, a["currency"]]]}
     # the ISIN of a fund says where it was set up, not where it invests
     fund = re.search(r"et[fcpn]|fond|fund|sicav", (a["instrument"] or "").lower()) or "etf" in a["name"].lower()
     if not fund:
         c = countries.ISO2.get((a["isin"] or "")[:2], UNKNOWN)
-        return {"method": "direct", "source": "titolo singolo", "date": None,
+        return {"method": "direct", "source": T("titolo singolo"), "date": None,
                 "rows": [[a["name"], a["isin"] or "", c, NO_SECTOR, 1.0, a["currency"]]]}
     synthetic = is_synthetic(a)
     need = _needs(a)
     if need and need[0] == a["isin"]:
         p = get(a["isin"])
         if p:
-            return {"method": "real", "source": "file dell'emittente (Xtrackers)", "date": p["date"], "rows": p["rows"]}
+            return {"method": "real", "source": T("file dell'emittente (Xtrackers)"), "date": p["date"], "rows": p["rows"]}
     idx = index_of(a["name"])
     p = get(idx[0]) if idx else None
     if p:
-        return {"method": "index" if synthetic else "estimate", "source": "indice " + idx[2], "date": p["date"],
+        return {"method": "index" if synthetic else "estimate", "source": T("indice {0}", idx[2]), "date": p["date"],
                 "rows": _subset(p["rows"], idx[1]) if idx[1] else p["rows"]}
-    return {"method": "missing", "source": "composizione non disponibile", "date": None,
+    return {"method": "missing", "source": T("composizione non disponibile"), "date": None,
             "rows": [[a["name"], a["isin"] or "", UNKNOWN, NO_SECTOR, 1.0, a["currency"]]]}
 
 

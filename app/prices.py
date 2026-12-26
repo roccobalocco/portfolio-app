@@ -19,6 +19,7 @@ import yfinance as yf
 from fastapi import HTTPException
 
 from . import cloud, countries, db
+from .lang import T
 
 warnings.filterwarnings("ignore")
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
@@ -110,7 +111,7 @@ def spend(symbols):
     shared cache. The threads of _load_quotes have no session, so nothing is counted twice."""
     if db.guest():
         if not all(SYMBOL.fullmatch(s) for s in symbols):
-            raise HTTPException(400, "simbolo non valido: usa solo lettere, numeri e . : ^ = -")
+            raise HTTPException(400, T("simbolo non valido: usa solo lettere, numeri e . : ^ = -"))
         cloud.guest_downloads(len(symbols))
 
 

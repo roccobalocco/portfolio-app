@@ -4,6 +4,7 @@ The statement says how much is held on a given day. Walking back from it through
 gives what was already there at the start of the history: that becomes the opening balance. When older
 transactions are added later the opening balance shrinks by itself, so nothing is counted twice."""
 from . import analytics, db
+from .lang import T
 
 EPS = 1e-6
 DERIVED = ("opening", "adjust")
@@ -56,9 +57,8 @@ def rebuild():
                 cost += cost / qty * q if qty > EPS else amount
                 qty += q
             if qty < -EPS or (qty > EPS and cost <= 0):
-                raise LedgerError(f"{a['name']}: i movimenti fino al {_it(first['date'])} non tornano con i "
-                                  f"{first['qty']:g} pezzi dell'estratto di quel giorno. Controlla quantità, "
-                                  "prezzi e date, oppure carica un estratto più recente.")
+                raise LedgerError(T("{0}: i movimenti fino al {1} non tornano con i {2} pezzi dell'estratto di quel giorno. Controlla quantità, prezzi e date, "
+                                    "oppure carica un estratto più recente.", a["name"], _it(first["date"]), f"{first['qty']:g}"))
         if qty > EPS:
             day = min([start, first["date"]] + [t["date"] for t in real])
             _insert(aid, day, "BUY", qty, cost / (qty * m), "Saldo iniziale (calcolato)", "opening")

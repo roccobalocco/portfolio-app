@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from . import db, insights, prices
+from .lang import T
 
 
 def _f(x, nd=6):
@@ -492,14 +493,21 @@ def spliced(chain, adj, notes=None, own_only=False):
 def no_history(items):
     """The message for instruments that cannot be calculated: [(name, notes of `spliced`)]."""
     def why(refused):
-        return "; ".join(f"{sym} " + (f"è simile solo al {x:.0%}" if x is not None else "non è confrontabile, manca un anno di prezzi in comune") for sym, x in refused)
-    names = ", ".join(f"«{n}»" + (f" ({why(x['refused'])})" if x["refused"] else "") for n, x in items)
-    silent = [x["silent"] for _, x in items if x["silent"]]
-    many = len(items) > 1
+        return "; ".join(T("{0} è simile solo al {1}", sym, f"{x:.0%}") if x is not None else T("{0} non è confrontabile, manca un anno di prezzi in comune", sym) for sym, x in refused)
+    names = ", ".join(T("«{0}» ({1})", n, why(x["refused"])) if x["refused"] else T("«{0}»", n) for n, x in items)
+    silent = ", ".join(x["silent"] for _, x in items if x["silent"])
+    many, least = len(items) > 1, f"{LEAST:.0%}"
     if items[0][1]["own_only"] and not silent:
-        return f"{names} non {'hanno' if many else 'ha'} uno storico dei prezzi. In «Anni senza dati» scegli «riempi con titoli simili», oppure togli {'questi titoli' if many else 'questo titolo'} dal calcolo."
-    return ((f"Yahoo non ha dato prezzi per {', '.join(silent)}: forse basta riprovare tra qualche minuto. Adesso " if silent else "") + f"{names} non {'hanno' if many else 'ha'} né uno storico dei prezzi né un sostituto abbastanza simile (almeno {LEAST:.0%}). "
-            "Apri il titolo e scrivi uno strumento simile in «Proxy storico extra»: per la liquidità in euro, per esempio, XEON.DE.")
+        return (T("{0} non hanno uno storico dei prezzi. In «Anni senza dati» scegli «riempi con titoli simili», oppure togli questi titoli dal calcolo.", names) if many
+                else T("{0} non ha uno storico dei prezzi. In «Anni senza dati» scegli «riempi con titoli simili», oppure togli questo titolo dal calcolo.", names))
+    if silent:
+        silent = T("Yahoo non ha dato prezzi per {0}: forse basta riprovare tra qualche minuto.", silent) + " "
+        what = (T("Adesso {0} non hanno né uno storico dei prezzi né un sostituto abbastanza simile (almeno {1}).", names, least) if many
+                else T("Adesso {0} non ha né uno storico dei prezzi né un sostituto abbastanza simile (almeno {1}).", names, least))
+    else:
+        what = (T("{0} non hanno né uno storico dei prezzi né un sostituto abbastanza simile (almeno {1}).", names, least) if many
+                else T("{0} non ha né uno storico dei prezzi né un sostituto abbastanza simile (almeno {1}).", names, least))
+    return f"{silent}{what} " + T("Apri il titolo e scrivi uno strumento simile in «Proxy storico extra»: per la liquidità in euro, per esempio, XEON.DE.")
 
 
 def used_substitutes(notes, start):
@@ -775,9 +783,9 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
         elif series:
             built.append((p, series, weights))
             begins += starts
-    warnings += [f"Analisi non possibile per {', '.join(names)}. {why}" for why, names in blocked.items()]
+    warnings += [T("Analisi non possibile per {0}. {1}", ", ".join(names), why) for why, names in blocked.items()]
     if not built or all(p.get("is_benchmark") for p, _, _ in built) and warnings:
-        return {"error": " ".join(warnings) or "Nessuno storico disponibile"}
+        return {"error": " ".join(warnings) or T("Nessuno storico disponibile")}
     limit = max(begins, key=lambda x: x[0])
     common = max(s.first_valid_index() for _, ser, _ in built for s in ser.values())
     notes = [x for p, _, _ in built if not p.get("is_benchmark") for x in p["_notes"]]
@@ -785,7 +793,7 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
                "limit": {"date": limit[0].strftime("%Y-%m-%d"), "label": limit[1]}}
     st = max(pd.Timestamp(start), common) if start else common
     if start and pd.Timestamp(start) < common:
-        warnings.append(f"Storico comune disponibile solo dal {common.strftime('%d/%m/%Y')}")
+        warnings.append(T("Storico comune disponibile solo dal {0}", f"{common:%d/%m/%Y}"))
     en = pd.Timestamp(end) if end else None
 
     results = []
@@ -803,7 +811,7 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
         s, p["_rebalances"] = _index_from(df, w, rebalance, band, band_rel)
         results.append((p, s))
     if not results:
-        return {"error": "Periodo troppo breve", "warnings": warnings}
+        return {"error": T("Periodo troppo breve"), "warnings": warnings}
     # align all on the union of dates, ffill
     allidx = results[0][1].index
     for _, s in results[1:]:
@@ -869,7 +877,7 @@ def correlation(components, start=None, own_only=False):
         else:
             cols[c["label"]] = s
     if lost:  # the shares of risk are of the whole portfolio
-        return {"labels": [], "matrix": [], "months": 0, "error": f"Calcolo non possibile. {no_history(lost)}"}
+        return {"labels": [], "matrix": [], "months": 0, "error": T("Calcolo non possibile. {0}", no_history(lost))}
     df = pd.DataFrame(cols).sort_index().ffill()
     if start:
         df = df[df.index >= pd.Timestamp(start)]
@@ -891,7 +899,7 @@ def correlation(components, start=None, own_only=False):
 # ====================================================================== Monte Carlo
 def montecarlo(components, years=10, initial=None, monthly=0.0, n=5000, method="bootstrap",
                exp_return=None, exp_vol=None, inflation=0.0, block=6, start=None, rebalance="Y", seed=None, own_only=False):
-    bt = backtest([{"name": "Portafoglio", "components": components}], start=start, rebalance=rebalance, only_series=True, own_only=own_only)
+    bt = backtest([{"name": T("Portafoglio"), "components": components}], start=start, rebalance=rebalance, only_series=True, own_only=own_only)
     if "error" in bt:
         return bt
     s = bt["series"]

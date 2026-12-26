@@ -8,7 +8,8 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from . import db
+from . import db, lang
+from .lang import T
 
 DATA = json.loads((Path(__file__).parent / "demo.json").read_text(encoding="utf-8"))
 LOCKED = ("/api/assets", "/api/transactions", "/api/import", "/api/restore")  # payments may be confirmed: they go away with their asset
@@ -44,16 +45,20 @@ def answered():
 
 def guard(method, path):
     if method not in ("GET", "HEAD") and path.startswith(LOCKED) and ids():
-        raise HTTPException(409, "Il portafoglio di esempio non si modifica: eliminalo e poi inserisci i tuoi dati", {"X-Demo": "1"})
+        raise HTTPException(409, T("Il portafoglio di esempio non si modifica: eliminalo e poi inserisci i tuoi dati"), {"X-Demo": "1"})
+
+
+def _strategy():
+    return T("Esempio 60/20/20")
 
 
 def load():
     answered()  # written first: it takes the write lock, so two calls at once cannot both find the account empty
     if not _empty():
-        raise HTTPException(409, "L'esempio si carica solo in un portafoglio senza titoli e movimenti: nessuna modifica")
+        raise HTTPException(409, T("L'esempio si carica solo in un portafoglio senza titoli e movimenti: nessuna modifica"))
     new = []
     for a in DATA["assets"]:
-        a = dict(a)
+        a = {**a, "name": T("{0} (esempio)", a["name"].removesuffix(" (esempio)"))}
         txs = a.pop("transactions")
         new.append(db.execute(f"INSERT INTO assets({','.join(a)}) VALUES ({','.join('?' * len(a))})", tuple(a.values())))
         for t in txs:
@@ -61,7 +66,7 @@ def load():
     _put("demo", new)
     mine = _setting("strategies", [])
     if not mine:
-        _put("strategies", [DATA["strategy"]])
+        _put("strategies", [{**DATA["strategy"], "name": _strategy()}])
 
 
 def remove():
@@ -76,4 +81,4 @@ def remove():
     if skipped:
         _put("income_skip", skipped)
     if _setting("strategies"):
-        _put("strategies", [s for s in _setting("strategies") if s["name"] != DATA["strategy"]["name"]])
+        _put("strategies", [s for s in _setting("strategies") if s["name"] not in lang.each(_strategy)])  # it may have been loaded in another language

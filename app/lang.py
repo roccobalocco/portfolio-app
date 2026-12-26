@@ -1,7 +1,7 @@
 """Language of each request, from Accept-Language. The Italian text is the key: words/<language>.json has the translations, shared with build.mjs."""
 import json
 import re
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from pathlib import Path
 
 
@@ -27,3 +27,13 @@ def pick(header):
 def T(text, *args):
     text = WORDS.get(current.get(), {}).get(text, text)
     return re.sub(r"\{([0-9]+)\}", lambda m: str(args[int(m[1])]) if int(m[1]) < len(args) else m[0], text)
+
+
+def number(x):
+    """With the decimal separator of the language."""
+    return str(x) if current.get() == "en" else str(x).replace(".", ",")
+
+
+def each(f):
+    """What f() gives in every language."""
+    return [(c := copy_context()).run(current.set, code) and c.run(f) for code in LANGS]

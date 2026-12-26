@@ -6,10 +6,10 @@ import csv
 import io
 import math
 
-from . import analytics, readers
+from . import analytics, lang, readers
+from .lang import T
 
-FIELDS = {"name": "Titolo", "isin": "ISIN", "symbol": "Simbolo", "asset_class": "Classe", "area": "Area", "region": "Regione", "instrument": "Strumento"}
-WEIGHT, AMOUNTS = "Peso %", ["Quantità", "Valore €", "Costo €"]  # right after the name: the preview must show them without scrolling
+FIELDS = ("name", "isin", "symbol", "asset_class", "area", "region", "instrument")
 FORMULA = tuple("=+-@＝＋－＠")  # Excel runs a cell that starts like this (tabs and new lines are already gone)
 
 
@@ -18,8 +18,19 @@ def _text(v):
     return "'" + s if s.startswith(FORMULA) else s
 
 
+def _head():  # the amounts come right after the name: the preview must show them without scrolling. share.ts looks for "ISIN"
+    return T("Titolo;Peso %;Quantità;Valore €;Costo €;ISIN;Simbolo;Classe;Area;Regione;Strumento;Avviso").split(";")
+
+
+def text(rows, end="\r\n"):
+    """CSV as Excel wants it in the language of the reader: where the decimals have a comma, the columns have a semicolon."""
+    out = io.StringIO()
+    csv.writer(out, delimiter="," if lang.current.get() == "en" else ";", lineterminator=end).writerows(rows)
+    return out.getvalue()
+
+
 def _num(x, digits):
-    return f"{x:.{digits}f}".replace(".", ",")
+    return lang.number(f"{x:.{digits}f}")
 
 
 def _shares(values, digits):
@@ -43,20 +54,18 @@ def table(amounts=False):
     for w, p in sorted(zip(_shares([p["value"] for p in held], digits), held), key=lambda x: (-x[0], x[1]["name"])):
         notes = []
         if p["no_price"]:
-            notes.append("prezzo mancante: stimato dal costo di acquisto")
+            notes.append(T("prezzo mancante: stimato dal costo di acquisto"))
         if not w:
-            notes.append(f"peso inferiore a {_num(10 ** -digits, digits)}%")
+            notes.append(T("peso inferiore a {0}%", _num(10 ** -digits, digits)))
         name, *codes = [_text(p[k]) for k in FIELDS]
         rows.append([name, _num(w, digits)]
-                    + ([_num(p["qty"], 6).rstrip("0").rstrip(","), _num(p["value"], 2), _num(p["cost"], 2)] if amounts else [])
+                    + ([_num(p["qty"], 6).rstrip("0").rstrip(",."), _num(p["value"], 2), _num(p["cost"], 2)] if amounts else [])
                     + codes + [", ".join(notes)])
-    name, *codes = FIELDS.values()
-    rows.insert(0, [name, WEIGHT, *(AMOUNTS if amounts else []), *codes, "Avviso"])
-    out = io.StringIO()
-    csv.writer(out, delimiter=";").writerows(rows)
+    head = _head()
+    rows.insert(0, head if amounts else head[:2] + head[5:])
     return {"name": "portafoglio-con-importi.csv" if amounts else "composizione-portafoglio.csv",
-            "rows": rows, "csv": "\ufeff" + out.getvalue()}  # the mark tells Excel that the text is UTF-8
+            "rows": rows, "csv": "\ufeff" + text(rows)}  # the mark tells Excel that the text is UTF-8
 
 
 def is_shared(rows):
-    return bool(rows) and {readers.norm(c) for c in (WEIGHT, *FIELDS.values())} <= {readers.norm(c) for c in rows[0]}
+    return bool(rows) and any({readers.norm(c) for c in h[:2] + h[5:-1]} <= {readers.norm(c) for c in rows[0]} for h in lang.each(_head))

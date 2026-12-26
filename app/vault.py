@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import HTTPException
 
 from . import cloud
+from .lang import T
 
 MAX_DOC = 1_000_000  # Firestore: 1 MiB per document
 MAX_RAW = 8_000_000  # before compression: every request expands it again
@@ -111,14 +112,14 @@ def _name(uid, table=None):
     return f"projects/{cloud.PROJECT}/databases/(default)/documents/users/{uid}" + (f"/data/{table}" if table else "")
 
 
-def _post(method, token, body, lost="Archivio non raggiungibile, riprova"):
+def _post(method, token, body, lost=None):
     url = f"https://firestore.googleapis.com/v1/projects/{cloud.PROJECT}/databases/(default)/documents:{method}"
     try:
         r = cloud._http.post(url, headers={"Authorization": f"Bearer {token}"}, json=body)
     except httpx.HTTPError:
-        raise HTTPException(503, lost)
+        raise HTTPException(503, lost or T("Archivio non raggiungibile, riprova"))
     if r.status_code == 403:
-        raise HTTPException(503, "Firestore rifiuta l'accesso: pubblica firestore.rules e crea il documento allowed/<tua email>")
+        raise HTTPException(503, T("Firestore rifiuta l'accesso: pubblica firestore.rules e crea il documento allowed/<tua email>"))
     return r
 
 
@@ -126,7 +127,7 @@ def _get(token, names):
     """Return {name: document} for the documents that exist."""
     r = _post("batchGet", token, {"documents": names})
     if r.status_code != 200:  # a missing document is not an error here, so 404 means the database itself
-        raise HTTPException(503, f"Lettura dall'archivio non riuscita ({r.status_code}): controlla Firestore e le regole")
+        raise HTTPException(503, T("Lettura dall'archivio non riuscita ({0}): controlla Firestore e le regole", r.status_code))
     return {x["found"]["name"]: x["found"] for x in r.json() if "found" in x}
 
 
@@ -162,7 +163,7 @@ def load(uid, token):
             return _read(uid, token)
         except _Mismatch:
             pass
-    raise HTTPException(503, "I dati salvati sono incompleti o non decifrabili: nulla è stato modificato, controlla DATA_KEY e l'archivio")
+    raise HTTPException(503, T("I dati salvati sono incompleti o non decifrabili: nulla è stato modificato, controlla DATA_KEY e l'archivio"))
 
 
 def save(uid, token, tables, state):
@@ -176,7 +177,7 @@ def save(uid, token, tables, state):
         revs[t] = uuid.uuid4().hex
         blobs[t] = _seal(cipher, uid, t, revs[t], raw)
         if len(blobs[t]) > MAX_DOC or len(raw) > MAX_RAW:
-            raise HTTPException(413, "Portafoglio troppo grande per l'archivio gratuito")
+            raise HTTPException(413, T("Portafoglio troppo grande per l'archivio gratuito"))
     if not blobs:
         return
     writes = [{"update": {"name": _name(uid), "fields": {"revs": {"mapValue": {"fields": {t: {"stringValue": r} for t, r in revs.items()}}}}},
@@ -185,9 +186,9 @@ def save(uid, token, tables, state):
     r = _post("commit", token, {"writes": writes})
     if (r.status_code in (409, 412) or (r.status_code == 400 and "FAILED_PRECONDITION" in r.text)
             or (r.status_code == 404 and "the database" not in r.text.lower())):  # 404: the meta document was deleted meanwhile
-        raise HTTPException(409, "I dati sono cambiati da un'altra finestra: ricarica la pagina e riprova")
+        raise HTTPException(409, T("I dati sono cambiati da un'altra finestra: ricarica la pagina e riprova"))
     if r.status_code != 200:
-        raise HTTPException(503, f"Salvataggio non riuscito ({r.status_code}): nessuna modifica registrata")
+        raise HTTPException(503, T("Salvataggio non riuscito ({0}): nessuna modifica registrata", r.status_code))
     for t, b in blobs.items():
         _remember(uid, t, revs[t], b)
 
@@ -198,9 +199,9 @@ def delete(uid, token, tables, also=()):
     stored = meta.get("fields", {}).get("revs", {}).get("mapValue", {}).get("fields", {})
     names = [_name(uid), *(_name(uid, t) for t in sorted({*tables, *stored})), *also]  # deleting a missing document is not an error
     r = _post("commit", token, {"writes": [{"delete": n} for n in names]},
-              "L'archivio non ha risposto: non è certo che i dati siano stati eliminati, riprova")
+              T("L'archivio non ha risposto: non è certo che i dati siano stati eliminati, riprova"))
     if r.status_code != 200:
-        raise HTTPException(503, f"Eliminazione non riuscita ({r.status_code}): nulla è stato eliminato, riprova")
+        raise HTTPException(503, T("Eliminazione non riuscita ({0}): nulla è stato eliminato, riprova", r.status_code))
     with _cache_lock:
         for key in [k for k in _cache if k[0] == uid]:
             del _cache[key]

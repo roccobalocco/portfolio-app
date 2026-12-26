@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from test_cloud import env, h  # noqa: F401
 from test_import import cl  # noqa: F401
 
-from app import main, prices, share
+from app import lang, main, prices, share
 
 CODES = ["ISIN", "Simbolo", "Classe", "Area", "Regione", "Strumento"]
 PRICES = {"AAA.MI": 137.31, "BBB.MI": 58.77, "CCC.MI": 23.19}
@@ -110,6 +110,50 @@ def test_recipient_cannot_import_it(mine, amounts):
     r = mine.post("/api/import", data={"text": text[1:].replace(";", "\t"), "preview": "false"})  # pasted from Excel
     assert r.status_code == 400 and "portafoglio condiviso" in r.json()["detail"]
     assert mine.get("/api/export").json() == before
+
+
+@pytest.fixture
+def four(monkeypatch):
+    """The real words once they are there, or these."""
+    head = {"de": "Wertpapier;Gewicht %;Menge;Wert €;Kosten €;ISIN;Symbol;Klasse;Gebiet;Region;Instrument;Hinweis",
+            "en": "Name;Weight %;Quantity;Value €;Cost €;ISIN;Symbol;Class;Area;Region;Instrument;Note",
+            "es": "Título;Peso %;Cantidad;Valor €;Coste €;ISIN;Símbolo;Clase;Área;Región;Instrumento;Aviso"}
+    moves = {"de": "Datum;Wertpapier;ISIN;Typ;Menge;Kurs;Gebühren;Notiz", "en": "date;security;isin;type;quantity;price;fees;note", "es": "fecha;título;isin;tipo;cantidad;precio;comisiones;nota"}
+    words = {k: {"Titolo;Peso %;Quantità;Valore €;Costo €;ISIN;Simbolo;Classe;Area;Regione;Strumento;Avviso": v,
+                 "data;titolo;isin;tipo;quantita;prezzo;commissioni;note": moves[k], **lang.WORDS.get(k, {})} for k, v in head.items()}
+    monkeypatch.setattr(lang, "LANGS", ("it", *words))
+    monkeypatch.setattr(lang, "WORDS", words)
+    return words
+
+
+@pytest.mark.parametrize("code,sep,dot", [("it", ";", ","), ("de", ";", ","), ("en", ",", "."), ("es", ";", ",")])
+def test_shared_in_each_language(mine, four, code, sep, dot):
+    a = mine.get("/api/assets").json()[0]
+    mine.put(f"/api/assets/{a['id']}", json={**a, "name": "Uno, due; tre"})
+    for amounts in ("false", "true"):
+        r = mine.get("/api/share?amounts=" + amounts, headers={"Accept-Language": code}).json()
+        rows = list(csv.reader(io.StringIO(r["csv"][1:]), delimiter=sep))
+        assert rows == r["rows"] and rows[0][0] == {"it": "Titolo", "de": "Wertpapier", "en": "Name", "es": "Título"}[code] and "ISIN" in rows[0]
+        assert {"Uno, due; tre", "Fondo Beta"} <= {x[0] for x in rows}
+        for reader in four | {"it": {}}:  # refused by the import in any language
+            for data in (r["csv"].encode(), r["csv"][1:].encode("cp1252")):
+                got = mine.post("/api/import", files={"files": ("a.csv", data)}, data={"preview": "false"}, headers={"Accept-Language": reader})
+                assert got.status_code == 400 and got.json()["detail"] == main.lang.each(lambda: share.T("{0}: è un portafoglio condiviso, non un file del broker: nessuna modifica", "a.csv"))[main.lang.LANGS.index(reader)]
+    assert next(x for x in rows if x[0] == "Fondo Beta")[3] == f"3937{dot}59"
+
+
+@pytest.mark.parametrize("code", ["it", "de", "en", "es"])
+def test_exported_transactions_are_read_again(mine, four, code):
+    a = mine.get("/api/assets").json()[0]
+    mine.put(f"/api/assets/{a['id']}", json={**a, "name": "Uno,  due; \"tre\""})
+    for q, p, fee in ((3, 1.25, 2.5), (1.5, 1234.5, 0)):
+        mine.post("/api/transactions", json={"asset_id": a["id"], "date": "2026-04-01", "kind": "BUY", "quantity": q, "price": p, "fees": fee})
+    text = mine.get("/api/transactions.csv", headers={"Accept-Language": code}).text
+    if code == "it":
+        assert text.startswith("data;titolo;isin;tipo;quantita;prezzo;commissioni;note\n2026-04-01;") and "Fondo Beta;IE0000000026;BUY;67.0;49.51;0.0;NOTA-PRIVATA" in text
+    r = mine.post("/api/import", files={"files": ("m.csv", text.encode())}, data={"preview": "true"}, headers={"Accept-Language": code}).json()
+    assert r["files"][0]["error"] is None and len(r["orders"]) == len(mine.get("/api/transactions").json())
+    assert not [o for o in r["orders"] if o["state"] != "dup"]  # the same numbers, dates and securities
 
 
 def test_local_mode_only_from_this_computer(cl):
