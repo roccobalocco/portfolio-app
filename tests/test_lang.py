@@ -1,5 +1,6 @@
 """Language of each visitor, and the build that writes one site per language."""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -7,7 +8,6 @@ from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
-from starlette.staticfiles import StaticFiles
 from starlette.testclient import TestClient
 
 from app import cloud, lang, main
@@ -47,6 +47,12 @@ def test_words(monkeypatch):
         lang.current.reset(token)
 
 
+def test_only_two_small_letters_are_a_language(tmp_path):
+    for name in ("de", "it", "EN", "e1", "labels"):
+        (tmp_path / f"{name}.json").write_text("{}", "utf-8")
+    assert list(lang.read(tmp_path)) == ["de"] and lang.read(tmp_path / "none") == {}
+
+
 # ------------------------------------------------------------------ pages
 @pytest.mark.parametrize("path", PAGES)
 @pytest.mark.parametrize("code", lang.LANGS)
@@ -66,16 +72,19 @@ def test_each_language_has_its_own_etag(env, four, monkeypatch, tmp_path, path, 
     for code in ("it", "en"):
         (tmp_path / code).mkdir()
         for name in PAGES.values():
-            page = (ROOT / "static/it" / name).read_text("utf-8")
-            (tmp_path / code / name).write_text(page.replace('lang="it"', f'lang="{code}" data-test="{code * 2}"' if code == "en" else 'lang="it"'), "utf-8")
+            (tmp_path / code / name).write_text(f'<html lang="{code}"><!-- titolare --><!-- /titolare -->', "utf-8")
+            os.utime(tmp_path / code / name, (1e9, 1e9))  # same size and time: the language alone tells them apart
     monkeypatch.setattr(main, "STATIC", str(tmp_path))
-    monkeypatch.setattr(main, "static", StaticFiles(directory=tmp_path))
     monkeypatch.setattr(cloud, "CONTROLLER", controller)
     cl, _ = env
-    tag = cl.get(path, headers={"Accept-Language": "it"}).headers["etag"]
+    first = cl.get(path, headers={"Accept-Language": "it"}).headers
+    tag = first["etag"]
     other = cl.get(path, headers={"Accept-Language": "fr", "If-None-Match": tag})
     assert other.status_code == 200 and '<html lang="en"' in other.text
-    assert cl.get(path, headers={"Accept-Language": "it", "If-None-Match": tag}).status_code == 304
+    for known in (tag, f"W/{tag}", f'"x", W/{tag}'):
+        assert cl.get(path, headers={"Accept-Language": "it", "If-None-Match": known}).status_code == 304
+    if "last-modified" in first:  # a date says nothing about the language
+        assert cl.get(path, headers={"Accept-Language": "en", "If-Modified-Since": first["last-modified"]}).status_code == 200
 
 
 def test_messages_follow_the_request(env, four, monkeypatch):  # noqa: F811
@@ -140,6 +149,24 @@ def test_build_translates_pages(site):
     assert read("en")[0] == f'<p>First <b>line</b> isn\'t "last"</p><p>{day}24 December 2026</time> version.</p><a title="Say &quot;no&quot; &amp; &lt;go&gt;">x</a>'
 
 
+def test_build_escapes_after_a_raw_bracket(site):
+    build, read = site
+    r = build("", """<a data-x="a > b" title="{{t Di' "no"}}" data-y='>"' aria-label="{{t Ciao}}">{{t L'<b>app</b>}}</a>""", en={"Di' \"no\"": 'Say "no"', "Ciao": 'A "b"', "L'<b>app</b>": 'The "<b>app</b>"'})
+    assert r.returncode == 0, r.stderr
+    assert read("en")[0] == """<a data-x="a > b" title="Say &quot;no&quot;" data-y='>"' aria-label="A &quot;b&quot;">The "<b>app</b>"</a>"""
+
+
+def test_build_knows_the_languages_from_the_files(site, tmp_path):
+    old = ["static/fr", "static/fonts", "static/e1"]
+    for d in old:
+        (tmp_path / d).mkdir(parents=True)
+        (tmp_path / d / "x").write_text("x", "utf-8")
+    (tmp_path / "static/xx").write_text("a file", "utf-8")
+    r = site[0]("t('Uno');", en={"Uno": "One"}, it={"Uno": "no"}, labels={}, e1={})
+    assert r.returncode == 0, r.stderr
+    assert sorted(p.name for p in (tmp_path / "static").iterdir()) == ["dist", "e1", "en", "fonts", "it", "xx"]
+
+
 def test_build_lists_every_missing_text(site):
     build, _ = site
     r = build("t('Uno');\nt('Due {0}', 1); t('Tre');", "{{t Quattro}}", en={"Tre": "Three", "Due {0}": "Two {1}"}, de={"Uno": "Eins", "Due {0}": "Zwei {0}"})
@@ -159,3 +186,14 @@ def test_build_wants_the_import(site, tmp_path):
     (tmp_path / "web/src/other.ts").write_text("const o = {f: (t: (n: number) => number) => t(1)};\nconsole.log(o, t('Ciao'))", "utf-8")
     r = site[0]("import './other';")
     assert r.returncode == 1 and "web/src/other.ts:2" in r.stderr and "other.ts:1" not in r.stderr
+
+
+@pytest.mark.parametrize("source, good", [
+    ("import {t} from \"./lib/lang\";\nconsole.log(t('Ciao'))", True), ("import {t} from \"./lib/lang\";\nconsole.log(t(\"Ciao\"))", False),
+    ("import {t as tr} from './lib/lang';\nconsole.log(tr('Ciao'))", False), ("import * as l from './lib/lang';\nconsole.log(l.t('Ciao'))", False),
+    ("const t = String;\nconsole.log(t(\"Ciao\"))", False)])
+def test_build_never_skips_a_text(site, tmp_path, source, good):
+    (tmp_path / "web/src").mkdir(parents=True)
+    (tmp_path / "web/src/other.ts").write_text(source, "utf-8")
+    r = site[0]("import './other';", en={"Ciao": "Hi"})
+    assert (r.returncode == 0 and site[1]("en")[1] == ["Hi"]) if good else (r.returncode == 1 and "web/src/other.ts:" in r.stderr)

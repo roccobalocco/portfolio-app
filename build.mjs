@@ -5,8 +5,10 @@ import {mkdir, readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {relative} from 'node:path';
 const out = 'static/dist', problems = new Set();
 const words = {it: null}; // null: the text stays as it is
-for (const f of (await readdir('app/words').catch(e => { if (e.code !== 'ENOENT') throw e; return [] })).sort()) if (/^[a-z]{2}\.json$/.test(f)) words[f.slice(0, 2)] = JSON.parse(await readFile('app/words/' + f, 'utf8'));
+for (const f of (await readdir('app/words').catch(e => { if (e.code !== 'ENOENT') throw e; return [] })).sort()) if (/^(?!it)[a-z]{2}\.json$/.test(f)) words[f.slice(0, 2)] = JSON.parse(await readFile('app/words/' + f, 'utf8'));
 await rm(out, {recursive: true, force: true});
+await mkdir('static', {recursive: true});
+for (const d of await readdir('static', {withFileTypes: true})) if (d.isDirectory() && /^[a-z]{2}$/.test(d.name) && !(d.name in words)) await rm('static/' + d.name, {recursive: true}); // a language that is gone
 
 const holes = s => [...new Set(s.match(/\{\{[^{}]*\}\}|\{\d+\}/g))].sort().join();
 const at = (file, source, i) => `${file}:${source.slice(0, i).split('\n').length}`;
@@ -18,8 +20,10 @@ function translation(lang, text, where) {
 }
 const CALL = String.raw`(?<![\w$]|[^.]\.)t\(\s*`; // t( but not .t( or part of a longer name
 function script(source, file, lang) {
-  if (!/import\s*\{[^}]*\bt\b[^}]*\}\s*from\s*'[^']*\/lang'/.test(source)) { // any other t is a local name
-    for (const m of source.matchAll(new RegExp(CALL + "'", 'g'))) problems.add(`${at(file, source, m.index)}: t() is not imported from lib/lang`);
+  const names = source.match(/import\s*([^'"]*?)\s*from\s*['"][^'"]*\/lang['"]/)?.[1] ?? '';
+  if (/\bt\s+as\b|\*/.test(names)) problems.add(`${file}: import t from lib/lang with its own name, or its texts are not translated`);
+  if (!/\bt\b/.test(names)) { // any other t is a local name
+    for (const m of source.matchAll(new RegExp(CALL + '[\'"`]', 'g'))) problems.add(`${at(file, source, m.index)}: t() is not imported from lib/lang`);
     return source;
   }
   return source.replace(new RegExp(`(${CALL})(?:'((?:[^'\\\\\\n]|\\\\.)*)'(?=\\s*[,)]))?`, 'g'), (all, call, raw, i) => {
@@ -29,9 +33,11 @@ function script(source, file, lang) {
   });
 }
 const ATTR = {'&': '&amp;', '"': '&quot;', "'": '&#39;', '<': '&lt;', '>': '&gt;'};
-const markup = (source, file, lang) => source.replace(/\{\{t\s((?:\{\{[^{}]*\}\}|(?!\}\}).)*)\}\}/gs, (_, raw, i) => {
+const TEXT = /\{\{t\s((?:\{\{[^{}]*\}\}|(?!\}\}).)*)\}\}/gs;
+const IN_TAG = /<[a-z][^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*(?:"[^"]*|'[^']*)?$/i; // a tag still open at the end, also with > inside quotes
+const markup = (source, file, lang) => source.replace(TEXT, (_, raw, i) => {
   const s = words[lang] ? translation(lang, raw.trim().replace(/[ \r\n\t]+/g, ' '), at(file, source, i)) : raw;
-  return source.lastIndexOf('<', i) > source.lastIndexOf('>', i) ? s.replace(/&(?!#?\w+;)|["'<>]/g, c => ATTR[c]) : s; // inside a tag it is the value of an attribute
+  return IN_TAG.test(source.slice(0, i).replace(TEXT, '')) ? s.replace(/&(?!#?\w+;)|["'<>]/g, c => ATTR[c]) : s; // inside a tag it is the value of an attribute
 });
 
 const versions = JSON.parse(await readFile('web/versions.json', 'utf8'));

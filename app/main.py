@@ -21,12 +21,13 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, NonNegativeInt, TypeAdapter, ValidationError
 from starlette.formparsers import MultiPartParser
 from starlette.routing import Match
+from starlette.staticfiles import NotModifiedResponse
 
 from . import analytics, cloud, db, demo, exposure, frontier, guest, importer, insights, lang, ledger, prices, readers, share, vault
 
@@ -927,8 +928,12 @@ static = StaticFiles(directory=STATIC)
 app.mount("/static", static, name="static")
 
 
-async def _page(request, name):  # through StaticFiles: it answers 304 when the browser already has the page
-    return await static.get_response(f"{lang.current.get()}/{name}", request.scope)
+async def _page(request, name):
+    path = os.path.join(STATIC, lang.current.get(), name)
+    page = FileResponse(path, stat_result=os.stat(path))
+    page.headers["etag"] = f'"{lang.current.get()}-{page.headers["etag"][1:]}'  # Starlette's is only time and size: two languages may have the same
+    known = "if-none-match" in request.headers and static.is_not_modified(page.headers, request.headers)  # a date alone says nothing about the language
+    return NotModifiedResponse(page.headers) if known else page
 
 
 @app.get("/")

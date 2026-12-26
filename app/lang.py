@@ -4,7 +4,12 @@ import re
 from contextvars import ContextVar
 from pathlib import Path
 
-WORDS = {f.stem: json.loads(f.read_text("utf-8")) for f in sorted((Path(__file__).parent / "words").glob("??.json"))}
+
+def read(folder):  # the same files as build.mjs
+    return {f.stem: json.loads(f.read_text("utf-8")) for f in sorted(folder.glob("*.json")) if re.fullmatch(r"(?!it)[a-z]{2}\.json", f.name)}
+
+
+WORDS = read(Path(__file__).parent / "words")
 LANGS = ("it", *WORDS)
 current = ContextVar("lang", default="it")
 
