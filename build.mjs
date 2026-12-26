@@ -1,10 +1,11 @@
 // npm run build: web/src -> static/dist (hashed names) and the pages, from web/*.html to static/<language>.
-// One site per language: Italian is in the source, the others are in app/words/<language>.json.
+// One site per language: Italian is in the source, the others are in app/words/<language>.json; labels.json lists the values stored in Italian.
 import {build} from 'esbuild';
 import {mkdir, readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {relative} from 'node:path';
 const out = 'static/dist', problems = new Set();
 const words = {it: null}; // null: the text stays as it is
+const labels = JSON.parse(await readFile('app/words/labels.json', 'utf8').catch(e => { if (e.code !== 'ENOENT') throw e; return '[]' }));
 for (const f of (await readdir('app/words').catch(e => { if (e.code !== 'ENOENT') throw e; return [] })).sort()) if (/^(?!it)[a-z]{2}\.json$/.test(f)) words[f.slice(0, 2)] = JSON.parse(await readFile('app/words/' + f, 'utf8'));
 await rm(out, {recursive: true, force: true});
 await mkdir('static', {recursive: true});
@@ -43,9 +44,10 @@ const markup = (source, file, lang) => source.replace(TEXT, (_, raw, i) => {
 const versions = JSON.parse(await readFile('web/versions.json', 'utf8'));
 for (const lang of Object.keys(words)) {
   const locale = lang === 'en' ? 'en-GB' : `${lang}-${lang.toUpperCase()}`;
+  const shown = words[lang] ? Object.fromEntries(labels.map(x => [x, translation(lang, x, 'app/words/labels.json')])) : {};
   const translate = {name: 'translate', setup: b => b.onLoad({filter: /\.ts$/}, async ({path}) => ({loader: 'ts', contents: script(await readFile(path, 'utf8'), relative('.', path).replaceAll('\\', '/'), lang)}))};
   const common = {bundle: true, minify: true, target: 'es2022', outdir: out, metafile: true, entryNames: '[name]-[hash]', chunkNames: '[name]-[hash]', charset: 'utf8', legalComments: 'none',
-    define: {__LANG__: JSON.stringify(lang), __LOCALE__: JSON.stringify(locale)}, plugins: [translate]};
+    define: {__LANG__: JSON.stringify(lang), __LOCALE__: JSON.stringify(locale), __LABELS__: JSON.stringify(shown)}, plugins: [translate]};
   const runs = await Promise.all([
     build({...common, entryPoints: ['web/src/main.ts'], format: 'esm', splitting: true, loader: {'.css': 'file'}, assetNames: '[name]-[hash]', publicPath: '/static/dist'}),
     build({...common, entryPoints: ['web/src/head.ts', 'web/style.css'], format: 'iife', external: ['/static/*']}), // classic script: it must run before the first paint

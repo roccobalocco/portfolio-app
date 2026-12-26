@@ -3,6 +3,7 @@ import re
 import threading
 import time
 
+import httpx
 import pytest
 import uvicorn
 
@@ -52,3 +53,51 @@ def test_every_page_opens(url, code):
         sync.expect(page.locator("#h-value")).to_contain_text("120")
         ids = set(page.evaluate("[...document.querySelectorAll('[id]')].map(e => e.id)"))
     assert not errors and {"dlg-term", "x-map", "b-metrics", "fr-form"} <= ids
+
+
+def test_known_labels_are_translated_only_on_screen(url):
+    def call(method, path, body=None):
+        return httpx.request(method, url + path, json=body, headers={"Accept-Language": "it"}).raise_for_status().json()
+    typed = {"name": "Europa", "price_source": "manual", "manual_price": 10, "region": "Europe", "instrument": "azione mia"}  # words of a person, one equal to a translation
+    first = call("POST", "/api/assets", typed)["id"]
+    for note in ("Esempio", "Europa"):  # the first is written by the app, the second by a person
+        call("POST", "/api/transactions", {"asset_id": first, "date": "2024-01-02", "kind": "BUY", "quantity": 1, "price": 10, "note": note})
+    call("PUT", "/api/strategies", [{"name": "Europa", "targets": {"Europa": 100}}])
+    with sync.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(locale="en-GB")
+        page.route(lambda u: not u.startswith(url), lambda r: r.abort())
+        page.goto(url + "/#movimenti")
+        page.click("#a-new")
+        page.fill("#af-name", "Mine")
+        page.select_option("#af-source", "manual")
+        page.fill("#af-mprice", "12")
+        page.fill("#af-region", " emerging COUNTRIES")
+        page.fill("#af-instr", "Fund")
+        page.click("#af-save")
+        row = page.locator("#a-table tr", has_text="Mine")
+        sync.expect(row).to_contain_text("Stocks · Developed")
+        sync.expect(row).to_contain_text("Emerging countries")
+
+        def saved(i):
+            return [call("GET", "/api/assets")[i][k] for k in ("asset_class", "area", "region", "instrument")]
+        new = next(i for i, a in enumerate(call("GET", "/api/assets")) if a["name"] == "Mine")
+        assert saved(new) == ["Azionario", "Sviluppati", "Paesi emergenti", "Fondo"]
+        for name, i in (("Mine", new), ("Europa", 1 - new)):  # opened and saved again: nothing changes but the name
+            before = saved(i)
+            page.locator("#a-table tr", has=page.locator(f'b[title="{name}"]')).locator("[data-edit]").click()
+            if name == "Mine":
+                assert [page.input_value("#af-" + k) for k in ("class", "area", "region", "instr")] == ["Azionario", "Sviluppati", "Emerging countries", "Fund"]
+            page.fill("#af-name", name + " 2")
+            page.click("#af-save")
+            sync.expect(page.locator("#a-table")).to_contain_text(name + " 2")
+            assert saved(i) == before
+        sync.expect(page.locator("#tx-table")).to_contain_text("Example")
+        page.locator("#tx-table tr", has_text="Example").locator("[data-tx]").click()
+        assert page.input_value("#tx-note") == "Example"
+        page.fill("#tx-price", "11")
+        page.click("#tx-save")
+        sync.expect(page.locator("#tx-table")).to_contain_text("11.0000")
+        assert sorted(x["note"] for x in call("GET", "/api/transactions")) == ["Esempio", "Europa"]
+        sync.expect(page.locator("#tx-table")).to_contain_text("Europa")
+        page.evaluate("location.hash = 'dashboard'")
+        assert page.locator("#st-pick option").all_inner_texts() == ["Europa"] and page.locator("#st-table [data-target]").first.get_attribute("aria-label") == "Target weight Europe"

@@ -3,7 +3,7 @@ import {$, busy, confirmBtn, input, message, select, toast} from '../lib/dom';
 import {amt, esc, eur, fmtDate, nf, num, pct} from '../lib/format';
 import {api} from '../lib/api';
 import {forms} from '../lib/forms';
-import {t} from '../lib/lang';
+import {label, t} from '../lib/lang';
 import {narrow, plot} from '../lib/plot';
 import {blocks, pie, top, type Part} from '../lib/shapes';
 import {C, series} from '../lib/theme';
@@ -52,14 +52,14 @@ async function renderExposure() {
   }
   list.forEach(a => Object.entries(dim === 'sector' ? a.sectors : ops ? a.operations || {ND: 1} : a.countries).forEach(([k, w]) => {
     const c = EX.countries[k] || {name: k, region: k, area: k};
-    const key = dim === 'sector' ? (a.bond ? t('Obbligazioni') : k) : byCountry ? k : c[dim as 'region' | 'area'];
-    const x = g[key] ??= {name: byCountry ? c.name : key, sub: byCountry && c.region !== c.name ? c.region : '', v: 0, by: {}};
+    const key = dim === 'sector' ? (a.bond ? 'Obbligazioni' : k) : byCountry ? k : c[dim as 'region' | 'area'];
+    const x = g[key] ??= {name: label(byCountry ? c.name : key), sub: byCountry && c.region !== c.name ? label(c.region) : '', v: 0, by: {}};
     x.v += w * a.value; const s = a.symbol || a.name; x.by[s] = (x.by[s] || 0) + w * a.value;
   }));
   const rows = Object.entries(g).map(([key, x]) => ({key, ...x})).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
-  const max = rows[0]?.v || 1, bar = ops ? 'hide-sm' : '', label = DIMS.find(d => d[0] === dim)![1]!;
-  $('x-title').textContent = t('{0}: {1} voci, {2}', label, rows.length, eur(total));
-  $('x-table').innerHTML = `<thead><tr><th>${ops ? t('Paese') : label}</th><th class="${bar}" style="width:35%"><span class="hide-sm">${t('Peso')}</span></th><th class="num">%</th>${ops ? `<th class="num" title="${esc(t('Quota per sede legale'))}">${t('Sede')}</th>` : ''}<th class="num">€</th><th class="hide-sm">${t('Viene soprattutto da')}</th></tr></thead><tbody>` + rows.map(x =>
+  const max = rows[0]?.v || 1, bar = ops ? 'hide-sm' : '', title = DIMS.find(d => d[0] === dim)![1]!;
+  $('x-title').textContent = t('{0}: {1} voci, {2}', title, rows.length, eur(total));
+  $('x-table').innerHTML = `<thead><tr><th>${ops ? t('Paese') : title}</th><th class="${bar}" style="width:35%"><span class="hide-sm">${t('Peso')}</span></th><th class="num">%</th>${ops ? `<th class="num" title="${esc(t('Quota per sede legale'))}">${t('Sede')}</th>` : ''}<th class="num">€</th><th class="hide-sm">${t('Viene soprattutto da')}</th></tr></thead><tbody>` + rows.map(x =>
     `<tr><td class="name"><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</td><td class="${bar}"><div class="wbar" style="width:${(x.v / max * 100).toFixed(2)}%;height:12px"></div></td>
       <td class="num"><b>${pct(x.v / total, 2, false)}</b></td>${ops ? `<td class="num muted">${pct((seat[x.key] || 0) / total, 2, false)}</td>` : ''}<td class="num">${amt(x.v)}</td>
       <td class="small muted hide-sm">${Object.entries(x.by).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s, v]) => `${esc(s.replace('BIT:', ''))} ${pct(v / x.v, 0, false)}`).join(' · ')}</td></tr>`).join('') + '</tbody>';
@@ -79,13 +79,13 @@ async function renderCompanies(total: number) {
     if (dim !== 'company') return;
   }
   const f = input('x-find').value.trim().toLowerCase();
-  const name = (r: Holding) => EX.countries[r[2]]!.name;
-  const rows = exCos.rows.map((r, i) => [i + 1, r] as const).filter(([, r]) => !f || (r[0] + ' ' + name(r) + ' ' + r[3] + ' ' + r[1]).toLowerCase().includes(f));
+  const name = (r: Holding) => label(EX.countries[r[2]]!.name);
+  const rows = exCos.rows.map((r, i) => [i + 1, r] as const).filter(([, r]) => !f || (r[0] + ' ' + name(r) + ' ' + label(r[3]) + ' ' + r[1]).toLowerCase().includes(f));
   const s = rows.reduce((a, [, r]) => a + r[4], 0);
   $('x-title').textContent = f ? t('{0} società trovate, {1} del totale', nf(0).format(rows.length), pct(s / total, 2, false)) : t('{0} società, {1}', nf(0).format(rows.length), eur(total));
   $('x-table').dataset.total = String(rows.length);
   $('x-table').innerHTML = `<thead><tr><th class="num">#</th><th>${t('Società')}</th><th>${t('Paese')}</th><th class="hide-sm">${t('Settore')}</th><th class="num">%</th><th class="num">€</th><th class="hide-sm">${t('In')}</th></tr></thead><tbody>` + rows.slice(0, exLimit).map(([i, r]) =>
-    `<tr><td class="num muted">${i}</td><td class="name"><b>${esc(r[0])}</b><small>${esc(r[1])}</small></td><td>${esc(name(r))}</td><td class="hide-sm">${esc(r[3])}</td><td class="num"><b>${pct(r[4] / total, 3, false)}</b></td><td class="num">${amt(r[4])}</td><td class="small muted hide-sm">${esc(r[5].map(x => x.replace('BIT:', '')).join(', '))}</td></tr>`).join('') + '</tbody>';
+    `<tr><td class="num muted">${i}</td><td class="name"><b>${esc(r[0])}</b><small>${esc(r[1])}</small></td><td>${esc(name(r))}</td><td class="hide-sm">${esc(label(r[3]))}</td><td class="num"><b>${pct(r[4] / total, 3, false)}</b></td><td class="num">${amt(r[4])}</td><td class="small muted hide-sm">${esc(r[5].map(x => x.replace('BIT:', '')).join(', '))}</td></tr>`).join('') + '</tbody>';
   $('x-more').hidden = rows.length <= exLimit;
   shapes(rows.map(([, r]) => ({label: r[0], value: r[4], weight: r[4] / total})), true);
 }

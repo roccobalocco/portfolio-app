@@ -8,17 +8,17 @@
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/dist/style-T6B4Y2WV.css">
-<script src="/static/dist/head-SGGGJO6C.js"></script>
-<link rel="modulepreload" href="/static/dist/chunk-3H2T5SZU.js">
-<link rel="modulepreload" href="/static/dist/chunk-UCJ22BSS.js">
-<link rel="modulepreload" href="/static/dist/chunk-XE64WGG4.js">
-<link rel="modulepreload" href="/static/dist/chunk-CMM5BWCH.js">
-<link rel="modulepreload" href="/static/dist/chunk-EPGEBNVG.js">
-<link rel="modulepreload" href="/static/dist/chunk-OGPWD3LS.js">
-<link rel="modulepreload" href="/static/dist/chunk-WZTMVXSU.js">
-<link rel="modulepreload" href="/static/dist/chunk-BR7KZ7G3.js">
-<link rel="modulepreload" href="/static/dist/chunk-QDRHJIJB.js">
-<script type="module" src="/static/dist/main-2MJ3GUYA.js"></script>
+<script src="/static/dist/head-4Z7UIY4G.js"></script>
+<link rel="modulepreload" href="/static/dist/chunk-FKWRH2JB.js">
+<link rel="modulepreload" href="/static/dist/chunk-NNC4D2EU.js">
+<link rel="modulepreload" href="/static/dist/chunk-C42YFCXN.js">
+<link rel="modulepreload" href="/static/dist/chunk-3ULJWT34.js">
+<link rel="modulepreload" href="/static/dist/chunk-5DYXOVLH.js">
+<link rel="modulepreload" href="/static/dist/chunk-CY2Q7AXI.js">
+<link rel="modulepreload" href="/static/dist/chunk-E2VQ2ZCL.js">
+<link rel="modulepreload" href="/static/dist/chunk-XMEDTMYI.js">
+<link rel="modulepreload" href="/static/dist/chunk-NTQ7WWX5.js">
+<script type="module" src="/static/dist/main-JDUTQHAS.js"></script>
 </head>
 <body class="signed-out">
 <div id="login" class="login" hidden>
@@ -113,7 +113,7 @@
     </div>
     <div class="scroll"><table id="st-table"></table></div>
     <div class="controls" style="margin:10px 0 0"><button id="st-save" class="primary">Save</button><span class="small" id="st-sum" aria-live="polite"></span></div>
-    <p class="note">Weights are by region: two ETFs from the same region count together. Leave empty what is outside the strategy (e.g. BTPs): it is not part of the calculation. The correction is how much to buy (+) or sell (−) to reach the target weight with your current capital; with two ETFs, the quantity is the one to trade in just one of the two. Every target, copies included, can be compared in "Analysis".</p>
+    <p class="note">Weights are by region: two ETFs from the same region count together. Leave empty what is outside the strategy (e.g. BTPs): it is not part of the calculation. The adjustment is how much to buy (+) or sell (−) to reach the target weight with your current capital; with two ETFs, the quantity is the one to trade in just one of the two. Every target, copies included, can be compared in "Analysis".</p>
   </article>
   <article class="card" data-card="area" data-title="By area"><h3>By area</h3><div class="hbars" id="al-area"></div></article>
   <article class="card" data-card="region" data-title="By region" data-extra><h3>By region</h3><div class="hbars" id="al-region"></div></article>
@@ -141,7 +141,7 @@
     <div id="x-ops" hidden>
       <p class="note"><span id="x-ops-rep"></span></p>
       <details class="note fold"><summary>How it is calculated</summary>
-        <p>Where the financial statements are not enough, sales are estimated from the company's sector and the size of the economies. Areas given in general terms, such as "Europe", are split between countries by GDP. The "Head office" column is the share by registered office, for comparison.</p>
+        <p>Where the financial statements are not enough, sales are estimated from the company's sector and the size of the economies. Areas given in general terms, such as "Europe", are split between countries by GDP. The "Domicile" column is the share by legal domicile, for comparison.</p>
         <p>Sources: <a href="https://doi.org/10.5281/zenodo.24744818" target="_blank" rel="noopener">MetricsHour, SEC EDGAR Geographic Revenue</a> (MIT licence) and <a href="https://data.worldbank.org" target="_blank" rel="noopener">World Bank</a> (CC BY 4.0).</p>
       </details>
     </div>
@@ -231,7 +231,7 @@
     <h3 id="t-title">Rolling growth</h3>
     <div class="controls"><label>Length of the investment<select id="t-h"></select></label>
       <label>Line<select id="t-line" data-keep><option value="mean">average of the starting dates</option><option value="median">median (typical case)</option></select></label>
-      <label>Band covering<select id="t-band"></select></label></div>
+      <label>Band of<select id="t-band"></select></label></div>
     <div class="plot tall" id="t-plot"></div>
   </article>
   <article class="card" data-card="metrics" data-title="Risk and return metrics" data-wide>
@@ -263,7 +263,7 @@
   </article>
   </div>
   <p class="note">Targets use the securities you hold today: if you have more than one in a region, the weight is split in proportion to their current value. They do not contain the bonds you left out, so the like-for-like comparison is with "Current without bonds".</p>
-  <p class="note">The backtest uses current weights and prices adjusted for dividends. When a security's history is not long enough, the app looks for a substitute: for BTPs an ordinary BTP with a similar maturity and then the IITB ETF, for ETFs a long-standing ETF on the same region, for gold, silver and bitcoin their own price; further back, US funds on the same markets converted into euros and the MSCI World index with estimated dividends. It is used only if, in the period they share, at least one year, it moved like the security by at least 75%: the list with the percentages is above the chart. Without a valid substitute the analysis starts from the security's first price, and if there is not even that, it cannot be done. For bonds the return includes the accrued coupon. Results before the listing date are therefore approximate.</p>
+  <p class="note">The backtest uses current weights and prices adjusted for dividends. When a security's history is not long enough, the app looks for a substitute: for BTPs an ordinary BTP with a similar maturity and then the IITB ETF, for ETFs a long-standing ETF on the same region, for gold, silver and bitcoin their own price; further back, US funds on the same markets converted into euros and the MSCI World index with estimated dividends. It is used only if, over the period they share (at least one year), its moves were at least 75% similar to those of the security: the list with the percentages is above the chart. Without a valid substitute the analysis starts from the security's first price, and if there is not even that, it cannot be done. For bonds the return includes the accrued coupon. Results before the listing date are therefore approximate.</p>
 </section>
 
 <!-- ============================================================ SIMULAZIONI -->
@@ -345,7 +345,7 @@
       <p><b id="fr-at"></b></p>
       <div id="fr-w"><div class="scroll"><table id="fr-weights" class="pin"></table></div></div>
       <div class="plot tall" id="fr-w-plot" hidden></div>
-      <p class="note" id="fr-range-note">"8 simulations out of 10" tells you between which weights the result varies when other pieces of the same past are used: if the range is wide, that weight is very uncertain.</p>
+      <p class="note" id="fr-range-note">"8 out of 10 simulations" tells you between which weights the result varies when other pieces of the same past are used: if the range is wide, that weight is very uncertain.</p>
     </div>
     <details class="note" id="fr-notes"></details>
   </div>

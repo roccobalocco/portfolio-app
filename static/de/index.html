@@ -8,17 +8,17 @@
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/dist/style-T6B4Y2WV.css">
-<script src="/static/dist/head-WXBTASFS.js"></script>
-<link rel="modulepreload" href="/static/dist/chunk-XKIYH3IY.js">
-<link rel="modulepreload" href="/static/dist/chunk-UCJ22BSS.js">
-<link rel="modulepreload" href="/static/dist/chunk-6MFAS7DO.js">
-<link rel="modulepreload" href="/static/dist/chunk-NZ7VWUNP.js">
-<link rel="modulepreload" href="/static/dist/chunk-T7YTLXC3.js">
-<link rel="modulepreload" href="/static/dist/chunk-OGPWD3LS.js">
-<link rel="modulepreload" href="/static/dist/chunk-VEVEFWAW.js">
-<link rel="modulepreload" href="/static/dist/chunk-QEEC6WJ4.js">
-<link rel="modulepreload" href="/static/dist/chunk-OTSL3SYY.js">
-<script type="module" src="/static/dist/main-B4HELVAL.js"></script>
+<script src="/static/dist/head-I7XI7MT5.js"></script>
+<link rel="modulepreload" href="/static/dist/chunk-ZNEA6BGS.js">
+<link rel="modulepreload" href="/static/dist/chunk-NNC4D2EU.js">
+<link rel="modulepreload" href="/static/dist/chunk-QBSU3VG7.js">
+<link rel="modulepreload" href="/static/dist/chunk-GFIMXV67.js">
+<link rel="modulepreload" href="/static/dist/chunk-5O3YRZOW.js">
+<link rel="modulepreload" href="/static/dist/chunk-CY2Q7AXI.js">
+<link rel="modulepreload" href="/static/dist/chunk-JLS23A6H.js">
+<link rel="modulepreload" href="/static/dist/chunk-3N3AI7HC.js">
+<link rel="modulepreload" href="/static/dist/chunk-N2JXLT7C.js">
+<script type="module" src="/static/dist/main-U4VCAV4D.js"></script>
 </head>
 <body class="signed-out">
 <div id="login" class="login" hidden>
@@ -132,7 +132,7 @@
   </div>
   <div id="x-warn"></div>
   <div class="cards">
-  <article class="card" data-card="map" data-title="Karte" data-wide id="x-map-card"><h3>Karte</h3><div class="plot" id="x-map"></div><p class="note" id="x-map-note" hidden>Die Karte erscheint, wenn du nach Land oder nach Absatzmarkt gruppierst.</p></article>
+  <article class="card" data-card="map" data-title="Karte" data-wide id="x-map-card"><h3>Karte</h3><div class="plot" id="x-map"></div><p class="note" id="x-map-note" hidden>Die Karte erscheint, wenn du nach Land oder nach Absatzländern gruppierst.</p></article>
   <article class="card" data-card="list" data-title="Liste" data-wide>
     <h3 id="x-title"></h3>
     <div id="x-shape"></div>
@@ -206,7 +206,7 @@
     <label class="band" hidden>Schwelle, %-Punkte<input type="number" id="b-band" value="5" min="0" step="0.5" data-keep inputmode="decimal"></label>
     <label class="band" hidden>Schwelle, % des Gewichts<input type="number" id="b-bandr" value="25" min="0" step="5" data-keep inputmode="decimal"></label>
     <label>Jahre ohne Daten<select data-past><option value="">mit ähnlichen Wertpapieren füllen</option><option value="own">nur Daten meiner Wertpapiere nutzen</option></select></label>
-    <label>Eigener Benchmark<input id="b-custom" list="bench-list" placeholder="z. B. VWCE.DE" data-keep></label>
+    <label>Eigene Benchmark<input id="b-custom" list="bench-list" placeholder="z. B. VWCE.DE" data-keep></label>
     <button id="b-go" class="primary">Berechnen</button>
   </div>
   <details class="opts"><summary>Kapital, Einzahlungen, Inflation und Zins</summary>
@@ -231,7 +231,7 @@
     <h3 id="t-title">Rollierendes Wachstum</h3>
     <div class="controls"><label>Anlagedauer<select id="t-h"></select></label>
       <label>Linie<select id="t-line" data-keep><option value="mean">Durchschnitt der Startzeitpunkte</option><option value="median">Median (typischer Fall)</option></select></label>
-      <label>Bereich mit<select id="t-band"></select></label></div>
+      <label>Bereich von<select id="t-band"></select></label></div>
     <div class="plot tall" id="t-plot"></div>
   </article>
   <article class="card" data-card="metrics" data-title="Kennzahlen zu Risiko und Rendite" data-wide>

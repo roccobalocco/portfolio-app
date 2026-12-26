@@ -2,7 +2,7 @@
 import {$} from './dom';
 import {esc} from './format';
 import {fit, narrow, plot, type Drawn, type Layout, type Trace} from './plot';
-import {C, FILL, colorFor} from './theme';
+import {C, FILL, colorFor, shown} from './theme';
 /** How to read this form, then the values for screen readers. No text for the usual form: its help is enough. */
 function caption(id: string, text: string, values: string[] = []) {
   let c = document.querySelector<HTMLElement>(`[data-caption="${id}"]`);
@@ -40,6 +40,7 @@ export interface Pane { name: string; note: string; traces: Trace[] }
 /** One strip for each portfolio on the same x axis: name on the left, its numbers on the right. */
 export function strips(id: string, text: string, panes: Pane[], each: number, x: Layout['xaxis'], y: Layout['yaxis'], more: Layout = {}) {
   const n = panes.length, H = n * each, cut = narrow() ? 22 : 60, notes: object[] = [], axes: Layout = {};
+  panes = panes.map(p => ({...p, name: shown(p.name)}));
   panes.forEach((p, i) => {
     const top = 1 - i / n, text = (at: number, t: string, color: string) => notes.push({xref: 'paper', yref: 'paper', x: at, y: top, xanchor: at ? 'right' : 'left', yanchor: 'top', showarrow: false, borderpad: 0, text: t, font: {size: 12, color}});
     text(0, `<b>${esc(p.name.length > cut ? p.name.slice(0, cut - 1) + '…' : p.name)}</b>`, C.ink); text(1, p.note, C.muted);
@@ -50,6 +51,6 @@ export function strips(id: string, text: string, panes: Pane[], each: number, x:
 }
 /** Columns of the calendar years. `fill` = pattern of each portfolio. */
 export const yearColumns = (id: string, text: string, results: {name: string; yearly: {year: number; return: number}[]}[], fill: (name: string, i: number) => number) =>
-  chart(id, text, results.map((s, i) => ({x: s.yearly.map(y => String(y.year)), y: s.yearly.map(y => y.return), name: s.name, type: 'bar',
+  chart(id, text, results.map((s, i) => ({x: s.yearly.map(y => String(y.year)), y: s.yearly.map(y => y.return), name: shown(s.name), type: 'bar',
     marker: {color: colorFor(s.name), pattern: {shape: FILL[fill(s.name, i)], size: 5, solidity: 0.45}, line: {color: C.panel, width: 1}}, hovertemplate: '%{y:+.1%}'})),
     {barmode: 'group', bargap: 0.25, bargroupgap: 0.08, yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}, xaxis: {type: 'category', gridcolor: 'rgba(0,0,0,0)'}});

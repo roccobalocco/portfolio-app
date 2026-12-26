@@ -3,11 +3,11 @@ import {$, busy, input, message, select} from '../lib/dom';
 import {MASK, esc, eur, fmtDate, nf, num, pct, sgn} from '../lib/format';
 import {api} from '../lib/api';
 import {forms} from '../lib/forms';
-import {t} from '../lib/lang';
+import {label, t} from '../lib/lang';
 import {bars, chart, heat, instead, strips, yearColumns} from '../lib/panes';
 import {S} from '../lib/state';
 import {mark} from '../lib/terms';
-import {C, CUR, CUR_EQ, DASH, colorFor, soft, swatch, variant} from '../lib/theme';
+import {C, CUR, CUR_EQ, DASH, colorFor, shown, soft, swatch, variant} from '../lib/theme';
 import {strategyPortfolio} from '../lib/portfolios';
 import {limited, substitutes, ownOnly, initPast} from '../lib/substitutes';
 import * as UI from '../ui';
@@ -16,7 +16,7 @@ import {renderRolling} from './rolling';
 import type {Backtest, Component, Correlation, DateMetric, Failed, Metric, Owned, Report} from '../lib/types';
 let lastBT: Report | null = null;
 function initBenchChecks() {
-  const box = (value: string, name: string, on: boolean) => `<label><input type="checkbox" value="${esc(value)}" ${UI.p.ctl['b:' + value] ?? on ? 'checked' : ''}>${swatch(name)}${esc(name)}</label>`;
+  const box = (value: string, name: string, on: boolean) => `<label><input type="checkbox" value="${esc(value)}" ${UI.p.ctl['b:' + value] ?? on ? 'checked' : ''}>${swatch(name)}${esc(shown(name))}</label>`;
   const bonds = (S.pf?.positions || []).some(p => p.qty > 0 && p.asset_class === 'Obbligazionario');
   $('b-strats').innerHTML = (bonds ? box('eq', CUR_EQ, true) : '') + S.strats.map(s => box('s:' + s.name, s.name, true)).join('');
   $('b-benchs').innerHTML = S.bench.map(b => box(b.id, b.name, ['world', '6040'].includes(b.id))).join('');
@@ -26,7 +26,7 @@ async function run() {
   const v = $('v-analisi'); busy(v, true); $('b-warn').innerHTML = '';
   try {
     S.comps = await api<Owned[]>('/api/components');
-    const ports: {name: string; components: Component[]; is_benchmark?: boolean}[] = [{name: 'Attuale', components: S.comps.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))}];
+    const ports: {name: string; components: Component[]; is_benchmark?: boolean}[] = [{name: CUR, components: S.comps.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))}];
     const warn: string[] = [], mine = [...$('b-strats').querySelectorAll<HTMLInputElement>('input:checked')].map(i => i.value);
     if (mine.includes('eq')) ports.push({name: CUR_EQ, components: S.comps.filter(c => c.class !== 'Obbligazionario').map(c => ({chain: c.chain, weight: c.weight, label: c.label}))});
     S.strats.filter(s => mine.includes('s:' + s.name)).forEach(s => { const p = strategyPortfolio(s, warn); if (p.components.length) ports.push(p) });
@@ -58,7 +58,7 @@ function renderBacktest(r: Report) {
   $('b-warn').innerHTML = r.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('') + substitutes(r, true) + histNote(r);
   const log = input('b-log').checked;
   // a new array each time: Plotly leaves the axes alone when it gets the same one
-  const lines = (key: 'wealth' | 'drawdown', fmt: string) => r.results.map(s => ({x: r.dates, y: [...s[key]], name: s.name, type: 'scatter', mode: 'lines',
+  const lines = (key: 'wealth' | 'drawdown', fmt: string) => r.results.map(s => ({x: r.dates, y: [...s[key]], name: shown(s.name), type: 'scatter', mode: 'lines',
     line: {color: colorFor(s.name), dash: DASH[variant(s.name)], width: s.name === CUR ? 2.5 : 2}, hovertemplate: fmt}));
   const own = r.money.initial !== 10000 || r.money.monthly, lost = UI.p.hide && own;
   const title = t('Crescita di {0}', r.money.monthly ? t('{0} più {1} al mese', eur(r.money.initial, 0), eur(r.money.monthly, 0)) : eur(r.money.initial, 0));
@@ -68,7 +68,7 @@ function renderBacktest(r: Report) {
     if (f === 'linee') return void chart('b-growth', '', lines('wealth', lost ? MASK : '%{y:,.0f} €'), {yaxis: {type: log ? 'log' : 'linear', gridcolor: C.line, tickformat: ',.0f', showticklabels: !lost}});
     const end = r.results.map(s => ({name: s.name, v: s.wealth.findLast(v => v != null) ?? 0, paid: s.metrics.invested})).sort((a, b) => b.v - a.v), paid = r.money.inflation ? null : end[0]!.paid; // paid is not in euros of the first day
     instead('b-growth', t('Quanto vale ogni portafoglio il {0}, dal più alto.', fmtDate(r.end)) + (paid ? ' ' + t('La tacca è il totale versato.') : ''),
-      bars(end.map(s => ({head: swatch(s.name) + esc(s.name), value: (lost ? MASK : nf(0).format(s.v)) + ' €', to: s.v, color: colorFor(s.name), ...(paid && {mark: [paid, paid] as [number, number]})})), Math.max(end[0]!.v, paid ?? 0)));
+      bars(end.map(s => ({head: swatch(s.name) + esc(shown(s.name)), value: (lost ? MASK : nf(0).format(s.v)) + ' €', to: s.v, color: colorFor(s.name), ...(paid && {mark: [paid, paid] as [number, number]})})), Math.max(end[0]!.v, paid ?? 0)));
   });
   forms('b-dd', ['linee', 'area'], f => {
     if (f === 'linee') return void chart('b-dd', '', lines('drawdown', '%{y:.1%}'), {yaxis: {gridcolor: C.line, tickformat: '.0%', zerolinecolor: C.muted}});
@@ -84,19 +84,19 @@ function renderBacktest(r: Report) {
   });
   const M = (UI.keys('rows-metrics') as (Metric | DateMetric)[]).map(k => { const [l, f] = METRICS[k]; return [l, k, f as (v: unknown) => string] as const });
   const signed = new Set<string>(['total', 'cagr', 'irr', 'max_dd', 'best_month', 'worst_month', 'best_year', 'worst_year', 'excess_cagr']);
-  $('b-metrics').innerHTML = `<thead><tr><th>${t('Metrica')}</th>${r.results.map(s => `<th class="num">${swatch(s.name)}${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
+  $('b-metrics').innerHTML = `<thead><tr><th>${t('Metrica')}</th>${r.results.map(s => `<th class="num">${swatch(s.name)}${esc(shown(s.name))}</th>`).join('')}</tr></thead><tbody>` +
     M.map(([l, k, f]) => `<tr><td>${esc(l)}</td>${r.results.map(s => `<td class="num ${signed.has(k) ? sgn(s.metrics[k] as number | null) : ''}">${esc(s.metrics[k] == null && k !== 'dd_recovery' ? '–' : f(s.metrics[k]))}</td>`).join('')}</tr>`).join('') + '</tbody>';
   const vs = r.results.find(s => s.vs)?.vs;
-  $('b-note').textContent = t('Periodo {0} – {1}.', fmtDate(r.start), fmtDate(r.end)) + ' ' + (vs ? t('Beta, correlazione, tracking error ed extra rendimento sono calcolati rispetto a {0}, su rendimenti settimanali.', vs) : t('Seleziona un benchmark per avere beta e correlazione.'));
+  $('b-note').textContent = t('Periodo {0} – {1}.', fmtDate(r.start), fmtDate(r.end)) + ' ' + (vs ? t('Beta, correlazione, tracking error ed extra rendimento sono calcolati rispetto a {0}, su rendimenti settimanali.', shown(vs)) : t('Seleziona un benchmark per avere beta e correlazione.'));
   const sc = r.results[0]!.scenarios;
-  $('b-scen').innerHTML = `<thead><tr><th>${t('Scenario')}</th>${r.results.map(s => `<th class="num">${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
-    sc.map((x, i) => `<tr><td><b>${esc(x.name)}</b><br><small class="muted">${fmtDate(x.from)} – ${fmtDate(x.to)}</small></td>${r.results.map(s => { const v = s.scenarios[i]!.return; return `<td class="num ${sgn(v)}">${v == null ? t('n.d.') : pct(v, 1)}</td>` }).join('')}</tr>`).join('') + '</tbody>';
+  $('b-scen').innerHTML = `<thead><tr><th>${t('Scenario')}</th>${r.results.map(s => `<th class="num">${esc(shown(s.name))}</th>`).join('')}</tr></thead><tbody>` +
+    sc.map((x, i) => `<tr><td><b>${esc(label(x.name))}</b><br><small class="muted">${fmtDate(x.from)} – ${fmtDate(x.to)}</small></td>${r.results.map(s => { const v = s.scenarios[i]!.return; return `<td class="num ${sgn(v)}">${v == null ? t('n.d.') : pct(v, 1)}</td>` }).join('')}</tr>`).join('') + '</tbody>';
   mark($('v-analisi'));
 }
 function yearTable(r: Report) {
   const of = r.results.map(s => new Map(s.yearly.map(y => [y.year, y.return]))), years = [...new Set(of.flatMap(m => [...m.keys()]))].sort((a, b) => b - a);
   instead('b-years', t('Una riga per anno, dal più recente. Blu guadagno, rosso perdita, colore pieno da 25% in su.'),
-    `<div class="scroll"><table class="heat pin"><thead><tr><th>${t('Anno')}</th>${r.results.map(s => `<th class="num">${swatch(s.name)}${esc(s.name)}</th>`).join('')}</tr></thead><tbody>${years.map(y =>
+    `<div class="scroll"><table class="heat pin"><thead><tr><th>${t('Anno')}</th>${r.results.map(s => `<th class="num">${swatch(s.name)}${esc(shown(s.name))}</th>`).join('')}</tr></thead><tbody>${years.map(y =>
       `<tr><td><b>${y}</b></td>${of.map(m => heat(m.get(y), .25, pct(m.get(y), 1))).join('')}</tr>`).join('')}</tbody></table></div>`);
 }
 function yearDots(r: Report) {

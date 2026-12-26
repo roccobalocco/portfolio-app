@@ -2,7 +2,7 @@
 import {$, confirmBtn, dialog, input, message, select, toast} from '../lib/dom';
 import {esc, fmtDate, localISO, num} from '../lib/format';
 import {api, auth} from '../lib/api';
-import {t} from '../lib/lang';
+import {label, stored, t} from '../lib/lang';
 import {app} from '../lib/state';
 import {bindReport, reportBtn, unquoted} from './report';
 import type {Asset} from '../lib/types';
@@ -12,7 +12,7 @@ const mine = new Set<string>(); // fields the person wrote: never filled in for 
 let asked = 0;
 /** Fills a new instrument; of one that exists only the empty fields. */
 function fill(d: Details) {
-  const all: [string, string | number | null | undefined, string][] = [['name', d.name, ''], ['instr', d.instrument, 'ETF'], ['class', d.asset_class, 'Azionario'], ['area', d.area, 'Sviluppati'], ['region', d.region, ''], ['ter', d.ter, '']];
+  const all: [string, string | number | null | undefined, string][] = [['name', d.name, ''], ['instr', d.instrument && label(d.instrument), 'ETF'], ['class', d.asset_class, 'Azionario'], ['area', d.area, 'Sviluppati'], ['region', d.region && label(d.region), ''], ['ter', d.ter, '']];
   for (const [k, v, empty] of all) { const x = input('af-' + k); if (!mine.has(x.id) && !(editingAsset && x.value)) x.value = String(v ?? (editingAsset ? '' : empty)) }
 }
 async function autofill(symbol: string) {
@@ -59,7 +59,7 @@ export async function openAsset(a: Asset | null) {
   const f: Record<string, keyof Asset> = {name: 'name', isin: 'isin', symbol: 'symbol', proxy: 'proxy_symbol', source: 'price_source', mult: 'price_mult', mprice: 'manual_price',
              accrued: 'accrued', class: 'asset_class', area: 'area', region: 'region', instr: 'instrument', cur: 'currency', notes: 'notes', repl: 'replication', ter: 'ter', tax: 'tax_rate', coupon: 'coupon', freq: 'coupon_freq'};
   const d: Partial<Asset> = a || {price_source: 'yahoo', price_mult: 1, asset_class: 'Azionario', area: 'Sviluppati', instrument: 'ETF', currency: 'EUR', accrued: 0, coupon_freq: 2};
-  Object.entries(f).forEach(([k, v]) => input('af-' + k).value = String(d[v] ?? ''));
+  Object.entries(f).forEach(([k, v]) => { const x = String(d[v] ?? ''); input('af-' + k).value = k === 'region' || k === 'instr' ? label(x) : x });
   select('af-mult').value = String(d.price_mult ?? 1);
   input('af-search').value = a?.isin || ''; $('af-cands').innerHTML = ''; drawFx();
   $('af-del').style.display = a ? '' : 'none';
@@ -95,7 +95,7 @@ export function initAssetDialog() {
       $('af-cands').querySelectorAll('button').forEach(b => b.onclick = () => { input('af-symbol').value = b.dataset.s!; input('af-cur').value = b.dataset.c!; select('af-source').value = 'yahoo'; drawAssetReport(); drawFx();
         if (!b.dataset.b) { if (!editingAsset) select('af-mult').value = '1'; autofill(b.dataset.s!) } else {
           asked++; $('af-auto').textContent = ''; fill({name: b.title.replace(/ \(Borsa Italiana\)$/, ''), instrument: 'Obbligazione', region: b.dataset.s!.startsWith('BIT:IT000') ? 'Italia (governativo)' : null});
-          select('af-mult').value = '0.01'; select('af-class').value = 'Obbligazionario'; select('af-area').value = 'Obbligazioni'; input('af-instr').value = input('af-instr').value || 'Obbligazione' } });
+          select('af-mult').value = '0.01'; select('af-class').value = 'Obbligazionario'; select('af-area').value = 'Obbligazioni'; input('af-instr').value = input('af-instr').value || label('Obbligazione') } });
     } catch (e) { $('af-cands').innerHTML = `<span class="err small">${esc(message(e))}</span>` }
   };
   $('asset-form').onsubmit = async e => {
@@ -103,7 +103,7 @@ export function initAssetDialog() {
     const body = {name: input('af-name').value, isin: input('af-isin').value.trim().toUpperCase(), symbol: input('af-symbol').value.trim().toUpperCase(),
       proxy_symbol: input('af-proxy').value.replace(/\s/g, '').toUpperCase(), price_source: select('af-source').value, price_mult: +select('af-mult').value,
       manual_price: input('af-mprice').value === '' ? null : +input('af-mprice').value, accrued: +input('af-accrued').value || 0,
-      asset_class: select('af-class').value, area: select('af-area').value, region: input('af-region').value, instrument: input('af-instr').value,
+      asset_class: select('af-class').value, area: select('af-area').value, region: stored(input('af-region').value, editingAsset?.region ?? ''), instrument: stored(input('af-instr').value, editingAsset?.instrument ?? ''),
       currency: input('af-cur').value || 'EUR', notes: input('af-notes').value, replication: select('af-repl').value,
       ter: input('af-ter').value === '' ? null : +input('af-ter').value, tax_rate: input('af-tax').value === '' ? null : +input('af-tax').value, coupon: input('af-coupon').value.trim(), coupon_freq: +select('af-freq').value || 2};
     try {

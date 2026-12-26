@@ -10,7 +10,7 @@ import {loadComponents, riskFree} from '../lib/portfolios';
 import {limited, substitutes, ownOnly} from '../lib/substitutes';
 import {LAB_KEY, S} from '../lib/state';
 import {mark} from '../lib/terms';
-import {C, colorFor, series, soft} from '../lib/theme';
+import {C, CUR, LAB, colorFor, series, shown, soft} from '../lib/theme';
 import type {Backtest, Component, Failed, LabRow, Metric, MonteCarlo} from '../lib/types';
 import * as frontier from './frontier';
 let lab: LabRow[] = [];
@@ -36,7 +36,7 @@ export async function load() {
 }
 const total = () => lab.reduce((a, b) => a + (b.w || 0), 0);
 function render() {
-  $('lab-table').innerHTML = `<thead><tr><th>${t('Titolo')}</th><th class="num">Attuale</th><th class="num">${t('Nuovo %')}</th><th></th></tr></thead><tbody>` +
+  $('lab-table').innerHTML = `<thead><tr><th>${t('Titolo')}</th><th class="num">${t('Attuale')}</th><th class="num">${t('Nuovo %')}</th><th></th></tr></thead><tbody>` +
     lab.map((r, i) => `<tr><td class="name"><b title="${esc(r.label)}">${esc(r.label)}</b><small>${esc(r.chain.map(x => x.replace('+', '')).join(' → ') || t('senza storico'))}</small></td><td class="num">${r.cur == null ? '–' : num(r.cur, 1)}</td>
       <td class="num"><input type="number" inputmode="decimal" step="0.5" min="0" data-i="${i}" value="${r.w}" style="width:90px" aria-label="${esc(t('Peso {0}', r.label))}"></td>
       <td><button class="ghost danger" data-del="${i}" title="${esc(t('Rimuovi'))}" aria-label="${esc(t('Rimuovi'))}">✕</button></td></tr>`).join('') + '</tbody>';
@@ -51,12 +51,12 @@ async function runLab() {
   const card = $('lab-plot').parentElement; busy(card, true);
   try {
     const r = await api<Backtest | Failed>('/api/backtest', {method: 'POST', body: {portfolios: [
-      {name: 'Attuale', components: S.comps.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))},
-      {name: 'Laboratorio', components: components()}], rebalance: 'Y', rf: riskFree(), rolls: false, own_only: ownOnly()}});
+      {name: CUR, components: S.comps.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))},
+      {name: LAB, components: components()}], rebalance: 'Y', rf: riskFree(), rolls: false, own_only: ownOnly()}});
     if (r.error !== undefined) throw new Error(r.error);
     forms('lab-plot', ['linee', 'colonne', 'area'], f => f === 'colonne' ? yearColumns('lab-plot', t('Il rendimento di ogni anno solare: a sinistra i pesi attuali, a destra, a righe, il laboratorio.'), r.results, (_, i) => i) : f === 'area' ? drawGap(r) :
-      chart('lab-plot', '', r.results.map(s => ({x: r.dates, y: s.index.map(v => (v ?? 0) * 10000), name: s.name, type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), width: 2}, hovertemplate: '%{y:,.0f} €'})), {margin: {l: 56, r: 16, t: 8, b: 30}}));
-    $('lab-metrics').innerHTML = `<thead><tr><th></th>${r.results.map(s => `<th class="num"><span class="sw" style="background:${colorFor(s.name)}"></span>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>` +
+      chart('lab-plot', '', r.results.map(s => ({x: r.dates, y: s.index.map(v => (v ?? 0) * 10000), name: shown(s.name), type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), width: 2}, hovertemplate: '%{y:,.0f} €'})), {margin: {l: 56, r: 16, t: 8, b: 30}}));
+    $('lab-metrics').innerHTML = `<thead><tr><th></th>${r.results.map(s => `<th class="num"><span class="sw" style="background:${colorFor(s.name)}"></span>${esc(shown(s.name))}</th>`).join('')}</tr></thead><tbody>` +
       METRICS.map(([l, k, f]) => `<tr><td>${l}</td>${r.results.map(s => `<td class="num">${esc(f(s.metrics[k]))}</td>`).join('')}</tr>`).join('') +
       `<tr><td colspan="${r.results.length + 1}" class="small muted">${t('Dal {0}, ribilanciamento annuale', fmtDate(r.start))}${r.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('') || '<br>'}${limited(r)}${substitutes(r)}</td></tr></tbody>`; mark($('lab-metrics'));
   } catch (e) { $('lab-metrics').innerHTML = `<tr><td class="err">${esc(message(e))}</td></tr>` } finally { busy(card, false) }
@@ -87,7 +87,7 @@ function drawMC(r: MonteCarlo) {
   forms('mc-fan', ['area', 'tabella'], f => f === 'tabella' ? fanTable(r) : chart('mc-fan', '', [
     line(b['95'], edge), line(b['5'], {fill: 'tonexty', fillcolor: fill(0.15), name: t('5–95° percentile')}),
     line(b['75'], edge), line(b['25'], {fill: 'tonexty', fillcolor: fill(0.3), name: t('25–75° percentile')}),
-    line(b['50'], {line: {color: band, width: 2.5}, name: 'Mediana'}), line(r.invested, {line: {color: C.muted, width: 2, dash: 'dot'}, name: t('Versato')}),
+    line(b['50'], {line: {color: band, width: 2.5}, name: t('Mediana')}), line(r.invested, {line: {color: C.muted, width: 2, dash: 'dot'}, name: t('Versato')}),
     line(b['95'], {name: t('95°'), showlegend: false}),
   ], {}));
   const paid = r.invested.at(-1), e = r.histogram.edges, mids = e.slice(0, -1).map((x, i) => (x + e[i + 1]!) / 2);
@@ -111,8 +111,8 @@ function drawMC(r: MonteCarlo) {
     (r.inflation ? ' ' + t('Valori in euro di oggi, al netto di un\'inflazione del {0}%.', num(r.inflation * 100, 1)) : '') + ' ' + t('Il passato non garantisce i rendimenti futuri.'); $('mc-note').insertAdjacentHTML('beforeend', `<br>${limited(r)}${substitutes(r)}`); mark($('mc-note').parentElement!);
 }
 function fanTable(r: MonteCarlo) {
-  const last = r.months / 12, at = [1, 2, 3, 5, 10, 15, 20, 25, 30, 35].filter(y => y < last).concat(last), cols: [string, (i: number) => Num][] = [[t('Versato'), i => r.invested[i]], [t('Sfavorevole (5%)'), i => r.bands['5'][i]], ['25%', i => r.bands['25'][i]], ['Mediana', i => r.bands['50'][i]], ['75%', i => r.bands['75'][i]], [t('Favorevole (95%)'), i => r.bands['95'][i]]];
+  const MEDIAN = t('Mediana'), last = r.months / 12, at = [1, 2, 3, 5, 10, 15, 20, 25, 30, 35].filter(y => y < last).concat(last), cols: [string, (i: number) => Num][] = [[t('Versato'), i => r.invested[i]], [t('Sfavorevole (5%)'), i => r.bands['5'][i]], ['25%', i => r.bands['25'][i]], [MEDIAN, i => r.bands['50'][i]], ['75%', i => r.bands['75'][i]], [t('Favorevole (95%)'), i => r.bands['95'][i]]];
   instead('mc-fan', t('Quanto potresti avere dopo un certo numero di anni. La percentuale dice quante simulazioni finiscono sotto quella cifra.'),
     `<div class="scroll"><table class="pin"><thead><tr><th>${t('Dopo')}</th>${cols.map(c => `<th class="num">${c[0]}</th>`).join('')}</tr></thead><tbody>${at.map(y =>
-      `<tr><td class="nowrap">${y === 1 ? t('1 anno') : t('{0} anni', num(y, 0))}</td>${cols.map(([l, v]) => `<td class="num">${l === 'Mediana' ? `<b>${eur(v(y * 12), 0)}</b>` : eur(v(y * 12), 0)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+      `<tr><td class="nowrap">${y === 1 ? t('1 anno') : t('{0} anni', num(y, 0))}</td>${cols.map(([l, v]) => `<td class="num">${l === MEDIAN ? `<b>${eur(v(y * 12), 0)}</b>` : eur(v(y * 12), 0)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
 }

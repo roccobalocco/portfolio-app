@@ -1,6 +1,6 @@
 // The cards of the story: what each one says and how it is drawn
 import {nf} from '../lib/format';
-import {LANG, LOCALE, t} from '../lib/lang';
+import {LANG, LOCALE, label, t} from '../lib/lang';
 import {p} from '../lib/prefs';
 import type {Exposure, Holding, Performance, Portfolio, Transaction} from '../lib/types';
 import {FAINT, M, SOFT, SOLID, W, ends, type Pen, type Tone} from './pen';
@@ -38,7 +38,7 @@ export function build(d: Data, period: Period, {money, names}: {money: boolean; 
 
   // ---- cover: the strip of "Riepilogo", standing
   const big = pf.allocation.region.filter(x => x.weight >= .07 && x.label !== 'n/d'), left = 1 - big.reduce((a, x) => a + x.weight, 0);
-  const regions = open.length ? [...big.map((x): Slice => [x.label, x.weight]), ...(left > .0005 ? [[big.length ? t('Altro') : t('Senza regione'), left] as Slice] : [])].map(([n, w]): Slice => [n, coarse(w)]) : [], whole = regions.reduce((a, x) => a + x[1], 0);
+  const regions = open.length ? [...big.map((x): Slice => [label(x.label), x.weight]), ...(left > .0005 ? [[big.length ? t('Altro') : t('Senza regione'), left] as Slice] : [])].map(([n, w]): Slice => [n, coarse(w)]) : [], whole = regions.reduce((a, x) => a + x[1], 0);
   add('copertina', `${title}. ${when} ${regions.length ? t('I pesi di oggi: {0}.', regions.map(x => `${x[0]} ${share(x[1])}`).join(', ')) : ''}`, p => {
     const top = p.para(title, 130, 126, {lead: 1.02}) + 70, bottom = p.note(when + (regions.length ? ' ' + t('I blocchi sono i pesi di oggi, per regione.') : '')), room = bottom - top - 10 * (regions.length - 1);
     let y = top;
@@ -113,8 +113,8 @@ export function build(d: Data, period: Period, {money, names}: {money: boolean; 
     else {
       const won = held.filter(a => a.return > 0).length, all = num(held.length), head = !won ? t('Nessun titolo su {0} in guadagno', all) : won === 1 ? t('{0}\u00a0titolo su {1} in guadagno', num(won), all) : t('{0}\u00a0titoli su {1} in guadagno', num(won), all), best = held[0]!, worst = held[held.length - 1]!;
       const fine = t('Rendimento di ogni titolo nel tempo in cui l\'ho avuto nel periodo, rispetto al capitale che vi era investito. Compresi quelli venduti.');
-      const label = (a: typeof best, w: string) => names ? `${w}: ${a.name}` : w, top = t('Il migliore'), low = t('Il peggiore');
-      add('titoli', `${head}. ${label(best, top)}, ${pct(best.return)}. ${label(worst, low)}, ${pct(worst.return)}. ${when} ${fine}`, p => {
+      const told = (a: typeof best, w: string) => names ? `${w}: ${a.name}` : w, top = t('Il migliore'), low = t('Il peggiore');
+      add('titoli', `${head}. ${told(best, top)}, ${pct(best.return)}. ${told(worst, low)}, ${pct(worst.return)}. ${when} ${fine}`, p => {
         const y = p.para(head, 130, 112) + 56, bottom = p.note(`${when} ${fine}`);
         const one = (a: typeof best, w: string, y0: number) => { p.text(w, M, y0 + 38, 46, {weight: 600}); p.text(pct(a.return), M - 4, y0 + 160, 132); return names ? p.para(a.name, y0 + 192, 54, {weight: 700, rows: 2}) : y0 + 180 };
         const a = one(best, top, y), size = names ? 192 + 54 * 2.08 : 180; one(worst, low, bottom - size);
@@ -166,7 +166,7 @@ export function build(d: Data, period: Period, {money, names}: {money: boolean; 
       : firms.length === 1 ? single ? t('Dentro ci è {0}\u00a0società e {1}\u00a0paese', n, m) : t('Dentro ci è {0}\u00a0società e {1}\u00a0paesi', n, m)
       : single ? t('Dentro ci sono {0}\u00a0società e {1}\u00a0paese', n, m) : t('Dentro ci sono {0}\u00a0società e {1}\u00a0paesi', n, m);
     const top = names && firms.length > 1 ? t('La più grande: {0}, {1} delle azioni', firms[0]![0], share(firms[0]![4] / stock)) : '';
-    const first = lands.length > 8 ? lands.slice(0, 7) : lands, rest = lands.slice(first.length), rows = [...first.map(([c, w]): Slice => [ex.countries[c]!.name, w]), ...(rest.length ? [[t('altri {0} paesi', rest.length), rest.reduce((a, x) => a + x[1], 0)] as Slice] : [])].map(([n, w]): Slice => [n, coarse(w)]);
+    const first = lands.length > 8 ? lands.slice(0, 7) : lands, rest = lands.slice(first.length), rows = [...first.map(([c, w]): Slice => [label(ex.countries[c]!.name), w]), ...(rest.length ? [[t('altri {0} paesi', rest.length), rest.reduce((a, x) => a + x[1], 0)] as Slice] : [])].map(([n, w]): Slice => [n, coarse(w)]);
     const fine = `${t('Composizione di oggi, per sede legale; obbligazioni comprese nei paesi.')}${ex.assets.some(a => ['index', 'estimate'].includes(a.method)) ? ' ' + t('Alcuni ETF sono stimati dall\'indice.') : ''}${unknown >= .005 ? ' ' + t('Non classificato: {0}.', share(unknown)) : ''}${nowhere >= .005 ? ' ' + t('Senza Paese (materie prime, cripto, liquidità): {0}.', share(nowhere)) : ''}`;
     add('mondo', `${head}. ${rows.map(x => `${x[0]} ${share(x[1])}`).join(', ')}. ${top && top + '. '}${fine}`, p => {
       let y = p.para(head, 130, 112) + (top ? 36 : 0); if (top) y = p.para(top, y, 52, {weight: 600, rows: 3}); y += 64;

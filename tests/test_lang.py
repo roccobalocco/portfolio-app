@@ -10,7 +10,7 @@ import pytest
 from fastapi import HTTPException
 from starlette.testclient import TestClient
 
-from app import cloud, lang, main
+from app import analytics, cloud, countries, demo, exposure, lang, main, prices
 from test_cloud import env  # noqa: F401 (fixture)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -51,6 +51,19 @@ def test_only_two_small_letters_are_a_language(tmp_path):
     for name in ("de", "it", "EN", "e1", "labels"):
         (tmp_path / f"{name}.json").write_text("{}", "utf-8")
     assert list(lang.read(tmp_path)) == ["de"] and lang.read(tmp_path / "none") == {}
+
+
+# ------------------------------------------------------------------ labels: values stored in Italian, translated only where they are shown
+def test_every_stored_label_is_translated():
+    html = (ROOT / "web/index.html").read_text("utf-8")
+    fields = "".join(re.search(f'id="af-{k}">(.*?)</select>', html)[1] for k in ("class", "area"))
+    names = {x for c in countries.COUNTRIES.values() for x in c.values()} | {*exposure.SECTORS, exposure.NO_SECTOR, *exposure.NO_COMPANY.values()} \
+        | {x for _, found in prices.FUND_WORDS for x in found} | set(prices.TYPES.values()) - {"ETF"} | {"Altro", "Criptovalute", "Stati Uniti", "Obbligazione"} \
+        | {x[0] for x in analytics.SCENARIOS} | {a[k] for a in demo.DATA["assets"] for k in ("asset_class", "area", "region")} | set(re.findall('value="(.*?)"', fields)) \
+        | {"n/d", "Attuale", "Attuale senza obbligazioni", "Laboratorio"} | {"importato dal broker", "Esempio", "Incasso netto", "Saldo iniziale (calcolato)", "Rettifica da estratto (calcolata)"}
+    labels = json.loads((ROOT / "app/words/labels.json").read_text("utf-8"))
+    assert names - set(labels) == set() and len(labels) == len(set(labels))
+    assert [(code, x) for code, words in lang.WORDS.items() for x in labels if not words.get(x)] == []
 
 
 # ------------------------------------------------------------------ pages
@@ -162,9 +175,22 @@ def test_build_knows_the_languages_from_the_files(site, tmp_path):
         (tmp_path / d).mkdir(parents=True)
         (tmp_path / d / "x").write_text("x", "utf-8")
     (tmp_path / "static/xx").write_text("a file", "utf-8")
-    r = site[0]("t('Uno');", en={"Uno": "One"}, it={"Uno": "no"}, labels={}, e1={})
+    r = site[0]("t('Uno');", en={"Uno": "One"}, it={"Uno": "no"}, labels=[], e1={})
     assert r.returncode == 0, r.stderr
     assert sorted(p.name for p in (tmp_path / "static").iterdir()) == ["dist", "e1", "en", "fonts", "it", "xx"]
+
+
+def test_build_embeds_the_labels_of_one_language(site):
+    build, read = site
+    code = """import {label, stored} from './lib/lang';
+console.log(['Fondo', 'Mio', 'constructor'].map(label).join()); console.log(JSON.stringify([stored(' fund', ''), stored('Mine ', ''), stored('Bonds', ''), stored('Bonds', 'Obbligazionario'), stored('Fund', 'Fund')]));"""
+    words = {"Fondo": "Fund", "Obbligazioni": "Bonds", "Obbligazionario": "Bonds"}
+    r = build(code, en=words, labels=[*words])
+    assert r.returncode == 0, r.stderr
+    assert read("en")[1] == ["Fund,Mio,constructor", '["Fondo","Mine ","Obbligazioni","Obbligazionario","Fund"]']
+    assert read("it")[1] == ["Fondo,Mio,constructor", '[" fund","Mine ","Bonds","Bonds","Fund"]']
+    r = build(code, en={"Fondo": "Fund"}, labels=["Fondo", "Africa"])
+    assert r.returncode == 1 and "en: app/words/labels.json: Africa" in r.stderr
 
 
 def test_build_lists_every_missing_text(site):

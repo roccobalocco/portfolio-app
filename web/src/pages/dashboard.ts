@@ -3,7 +3,7 @@ import {$, facts, message, type Fact} from '../lib/dom';
 import {amt, esc, eur, eurS, num, pct, sgn} from '../lib/format';
 import {api} from '../lib/api';
 import {forms, type Form} from '../lib/forms';
-import {LOCALE, t} from '../lib/lang';
+import {LOCALE, label, t} from '../lib/lang';
 import {narrow} from '../lib/plot';
 import {blocks, pie, table} from '../lib/shapes';
 import {S} from '../lib/state';
@@ -50,7 +50,8 @@ export function renderDashboard() {
       <div class="t" title="${esc(eur(a.value))}"><div class="f" style="width:${(a.weight * 100).toFixed(2)}%;background:${series(0)}"></div></div>
       <span class="num">${pct(a.weight, 1, false)}</span></div>`).join('');
   };
-  const draw = (id: string, arr: Share[], f: Form, head: string) => {
+  const draw = (id: string, list: Share[], f: Form, head: string) => {
+    const arr = list.map(a => ({...a, label: label(a.label)}));
     const parts = arr.filter(a => a.weight > 0).sort((a, b) => b.weight - a.weight); // the server's order, unless a price is negative or missing
     if (f === 'barre' || !parts.length) bars(id, arr); else $(id).innerHTML = f === 'torta' ? pie(parts) : f === 'mappa' ? blocks($(id), parts) : table(arr, head);
   };
@@ -71,11 +72,11 @@ const POS_COLS: Record<string, Column> = { // signed: the value that gives the c
   cost: [t('Carico €'), r => amt(r.cost), t => amt(t.cost)], accrued: [t('Rateo €'), r => r.accrued ? amt(r.accrued, 2) : '', t => amt(t.accrued, 2)],
   tax: [t('Imposte stimate €'), r => amt(r.tax), t => amt(t.tax)], net: [t('Netto stimato €'), r => amt(r.net), t => amt(t.net)],
   ter: ['TER %', r => num(r.ter)], ter_cost: [t('Costo annuo €'), r => amt(r.ter_cost, 2), t => amt(t.ter_cost, 2)],
-  region: [t('Regione'), r => esc(r.region)], isin: ['ISIN', r => esc(r.isin)]};
+  region: [t('Regione'), r => esc(label(r.region))], isin: ['ISIN', r => esc(r.isin)]};
 function renderPosTable() {
   const {pf} = S; if (!pf) return;
   const rows = pf.positions.filter(p => p.qty > 0).sort((a, b) => {
-    const x = a[sortKey as keyof Position], y = b[sortKey as keyof Position];
+    const [x, y] = [a, b].map(p => sortKey === 'region' ? label(p.region) : p[sortKey as keyof Position]);
     return typeof x === 'string' ? sortDir * x.localeCompare(String(y)) : sortDir * (Number(x ?? -1e18) - Number(y ?? -1e18));
   });
   const max = Math.max(...rows.map(r => r.weight), 0.0001), cols = UI.keys('cols-pos'), left: Record<string, string> = {name: 'name', region: '', isin: ''};
