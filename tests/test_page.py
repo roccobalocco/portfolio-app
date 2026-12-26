@@ -46,10 +46,13 @@ def test_every_page_opens(url, code):
         page.fill("#tx-price", "11")
         page.click("#tx-save")
         sync.expect(page.locator("#tx-table tbody tr")).to_have_count(1)
-        for v in ("dashboard", "esposizione", "andamento", "simulazioni", "analisi"):
+        for v in ("dashboard", "esposizione", "andamento", "simulazioni", "analisi", "movimenti"):
             page.evaluate("v => { location.hash = v }", v)
             sync.expect(page.locator(f"#v-{v}")).to_be_visible()
             sync.expect(page.locator(f"#v-{v}")).not_to_have_class(re.compile("loading"), timeout=60_000)
+            for width in (390, 1366):
+                page.set_viewport_size({"width": width, "height": 844})
+                assert page.evaluate("document.documentElement.scrollWidth") <= width, (v, width)
         sync.expect(page.locator("#h-value")).to_contain_text("120")
         page.evaluate("location.hash = 'dashboard'")
         sync.expect(page.locator("#kpis + p")).to_be_visible()  # the rules are Italian: read with the net figures, not folded away
@@ -101,6 +104,20 @@ def test_known_labels_are_translated_only_on_screen(url):
         sync.expect(page.locator("#tx-table")).to_contain_text("11.0000")
         assert sorted(x["note"] for x in call("GET", "/api/transactions")) == ["Esempio", "Europa"]
         sync.expect(page.locator("#tx-table")).to_contain_text("Europa")
+        # a name already in use stays that name, also when it is the translation of a label: "Bonds" is a target, "Europe" the region of an asset
+        call("PUT", "/api/strategies", [{"name": "Europa", "targets": {"Europa": 60, "Bonds": 40}}])
+        call("PUT", f"/api/assets/{first}", {**typed, "instrument": "Bond"})
+        page.reload()
+        for name, region, instrument in (("Third", "Bonds ", "Bond"), ("Fourth", "Europe", "Stock")):
+            page.click("#a-new")
+            page.fill("#af-name", name)
+            page.select_option("#af-source", "manual")
+            page.fill("#af-mprice", "12")
+            page.fill("#af-region", region)
+            page.fill("#af-instr", instrument)
+            page.click("#af-save")
+            sync.expect(page.locator("#a-table")).to_contain_text(name)
+        assert {a["name"]: (a["region"], a["instrument"]) for a in call("GET", "/api/assets") if a["name"] in ("Third", "Fourth")} == {"Third": ("Bonds", "Bond"), "Fourth": ("Europe", "Azione")}
         page.evaluate("location.hash = 'dashboard'")
         assert page.locator("#st-pick option").all_inner_texts() == ["Europa"] and page.locator("#st-table [data-target]").first.get_attribute("aria-label") == "Target weight Europe"
 
