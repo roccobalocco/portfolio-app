@@ -68,6 +68,35 @@ There are never dates, notes, targets, personal pages or account data. "Upload f
 - The amounts are **always hidden** at first (percentages and counts, weights in whole percentages also in the drawing); the security names can be hidden too. The image is drawn in the browser and is identical to the one you see: nothing is uploaded.
 - Browser test with made-up data (needs Playwright): `python tests/browser_wrapped.py .venv/Scripts/python.exe images-folder`.
 
+## How it is built, and why
+
+```
+Browser     pages ready in each language, charts, preferences
+   |        without an account: the portfolio too (IndexedDB)
+   v
+Server      Python (FastAPI): login, limits, broker files, all the main calculations
+   |
+   +-- personal data   on your PC: a SQLite file in data/
+   |                   with an account: Firestore, encrypted for each user
+   |                   without an account: nothing is saved
+   |
+   +-- public data     Yahoo Finance, Borsa Italiana, Xtrackers, FRED,
+                       with a cache shared by everybody
+```
+
+The calculations are the same in all three modes: only the place where the portfolio is kept changes.
+
+| Mode | Where the portfolio is | Why |
+|---|---|---|
+| On your PC | SQLite file | One person, one computer: no login and no service to set up, and the backup is a copy of one file. |
+| With an account | Firestore, one encrypted document per table | The same data on every device. The disk of the free Render plan does not last, so the data must live elsewhere. Only the tables that changed are rewritten, to stay within the free limits. |
+| Without an account | IndexedDB, in the browser | People can try the app without handing over their data to keep. IndexedDB is made for structured data and holds much more than `localStorage`, which keeps only the preferences. |
+
+- **Why the server calculates, also for guests**: there is one version of the calculations to write and test, and the browser stays light. The price is that a guest's portfolio travels to the server at every call: it is used in memory for that answer and then dropped.
+- **Why the server encrypts, and not the browser**: the server needs the readable data to do the calculations. So the encryption protects from whoever reads only Firestore, not from whoever controls the server (see "What the encryption protects").
+- **Why personal and public data are separate**: prices are the same for everybody, so they are downloaded once and shared; portfolios are never shared.
+- **Why one site per language**: each visitor downloads only their own, with no dictionary to load and no text that changes language while the page opens.
+
 ## Data
 
 Locally everything is in `data/`, which is **excluded from git**. The repository contains only the code: no portfolio, no personal data, no key. `.env.example` is a template with fake values; the real values go in `.env.firebase`, which is excluded too.
