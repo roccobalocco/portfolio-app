@@ -68,6 +68,7 @@ def italian(code, lines):
     plain = lambda s: re.sub(r"\s+", " ", html.unescape(s))
     known, letter, found = plain("\n".join(words.values())), "[^\\W\\d_]", set()
     for key in words:
+        # not under 13 characters: words like Area, Data or Capitale are also in other languages, in names and inside longer words
         for piece in map(str.strip, re.split(r"\{\d+\}|\{\{.*?\}\}|<[^>]+>", plain(key))):
             if len(piece) > 12 and piece not in known and piece in text:
                 found.add(piece)

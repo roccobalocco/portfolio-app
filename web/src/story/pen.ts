@@ -16,7 +16,10 @@ export function pen(g: CanvasRenderingContext2D, tone: Tone, grow: number, first
   function text(s: string, x: number, y: number, size: number, {weight = 800, align = 'left', on = false}: TextStyle = {}) {
     font(size, weight); g.fillStyle = on ? bg : fg; g.textAlign = align; g.fillText(s, x, y);
   }
-  const fit = (s: string, size: number, max: number, weight = 800) => Math.min(size, size * max / width(s, size, weight));
+  function fit(s: string, size: number, max: number, weight = 800) {
+    const f = Math.min(size, size * max / width(s, size, weight));
+    return Math.min(f, f * max / width(s, f, weight)); // again: letters are closer only over 60 px
+  }
   function cut(s: string, size: number, max: number, weight: number) { while (s.length > 1 && width(s + '…', size, weight) > max) s = s.slice(0, -1).trimEnd(); return s + '…' }
   function wrap(s: string, size: number, max: number, rows = 9, weight = 800) {
     const out: string[] = [];

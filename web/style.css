@@ -257,7 +257,7 @@ button:disabled { opacity: .4; cursor: default }
   .bar { padding: 4px 12px }
   #nav { position: fixed; inset: auto 0 0; z-index: 20; background: var(--bg); border-top: 1px solid var(--line); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(5, 1fr) }
   #nav a, #more { display: grid; justify-items: center; gap: 2px; padding: 5px 0; font-size: 12px; min-height: 48px; background: none }
-  #nav a.on, #more.on { background: none } #more-now { max-width: 100% } .wide-only, #more .caret, .who { display: none }
+  #nav a.on, #more.on { background: none } #more-now { max-width: calc(100% + 8px) } .wide-only, #more .caret, .who { display: none }
   #more { min-width: 0 } #pages { inset: auto 8px calc(66px + env(safe-area-inset-bottom)) auto; max-height: 70dvh }
   #nav svg { display: block; width: 22px; height: 22px }
   .slab { padding: 16px; border-radius: 14px } .slab .sum > :first-child { flex-basis: 100% }
@@ -405,5 +405,5 @@ ul.subs { margin: 8px 0; padding: 0; list-style: none; font-size: 13px } .subs l
   .rows tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; padding: 10px 0 2px; border-bottom: 1px solid var(--line) } .rows td { padding: 0; border: 0; order: 3 } .rows td.hide-sm { display: none }
   .rows td.name { order: 1; flex: 1 1 calc(100% - 100px); min-width: 0; max-width: none; font-size: 14px } .rows td:last-child { margin-left: auto }
   .rows td.num:not(:empty) + td.num::before { content: "a " } :lang(en) .rows td.num:not(:empty) + td.num::before { content: "at " } :lang(de) .rows td.num:not(:empty) + td.num::before { content: "zu " }
-  #tx-table td:first-child { order: 2; color: var(--muted) } #a-table td:last-child { order: 2 } #a-table td.small { order: 4; flex: 1 0 100%; padding-bottom: 8px } #a-table td.small br { display: none } #a-table td.small .muted::before { content: "\a0· " }
+  #tx-table td:first-child { order: 2; color: var(--muted) } #tx-table td.name { flex-basis: calc(100% - 78px) } :is(:lang(en), :lang(es)) #a-table td.name { flex-basis: calc(100% - 76px) } #a-table td:last-child { order: 2 } #a-table td.small { order: 4; flex: 1 0 100%; padding-bottom: 8px } #a-table td.small br { display: none } #a-table td.small .muted::before { content: "\a0· " }
 }
