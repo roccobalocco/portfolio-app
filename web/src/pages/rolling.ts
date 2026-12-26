@@ -1,6 +1,6 @@
 // Analysis: every start date, for one holding time
 import {$, input, select} from '../lib/dom';
-import {MASK, esc, eur, nf, num, pct, sgn} from '../lib/format';
+import {MASK, esc, eur, fmtMonth, nf, num, pct, sgn} from '../lib/format';
 import {forms} from '../lib/forms';
 import {t} from '../lib/lang';
 import {bars, chart, instead, nothing, strips} from '../lib/panes';
@@ -50,7 +50,7 @@ function drawRolling(r: Report) {
     {xaxis: {title: {text: t('giorno di partenza'), font: {size: 12, color: C.muted}}, gridcolor: C.line, linecolor: C.line}, yaxis: {gridcolor: C.line, tickformat: '+.0%', zerolinecolor: C.muted}, legend: {orientation: 'h', y: -0.25, font: {size: 12}}}) : drawSpread(rows, h));
   const vs = r.results.find(s => s.vs)?.vs, p = (v: number | null) => `<td class="num ${sgn(v)}">${pct(v, 1)}</td>`;
   $('r-table').innerHTML = `<thead><tr><th>${t('Portafoglio')}</th><th class="num">${t('Peggiore')}</th><th>${t('partendo da')}</th><th class="num">${t('10% peggiori sotto')}</th><th class="num">${t('Mediana')}</th><th class="num">${t('10% migliori sopra')}</th><th class="num">${t('Migliore')}</th><th class="num">${t('Partenze in perdita')}</th><th class="num">${t('Prelievo annuo sicuro')}</th><th class="num">${t('Prelievo mediano')}</th><th class="num">${vs ? t('Batte {0}', esc(shown(vs))) : ''}</th></tr></thead><tbody>` +
-    rows.map(s => { const x = s.rolling[h]!; return `<tr><td style="white-space:nowrap">${swatch(s.name)}${esc(shown(s.name))}</td>${p(x.min)}<td>${x.worst_start.slice(5, 7)}/${x.worst_start.slice(0, 4)}</td>${p(x.p10)}${p(x.median)}${p(x.p90)}${p(x.max)}<td class="num">${pct(x.loss, 0, false)}</td><td class="num">${pct(x.swr_min, 1, false)}</td><td class="num">${pct(x.swr_median, 1, false)}</td><td class="num">${x.beats == null ? '' : t('{0} delle volte', pct(x.beats, 0, false))}</td></tr>` }).join('') + '</tbody>'; mark($('r-table').closest<HTMLElement>('.card')!);
+    rows.map(s => { const x = s.rolling[h]!; return `<tr><td style="white-space:nowrap">${swatch(s.name)}${esc(shown(s.name))}</td>${p(x.min)}<td>${fmtMonth(x.worst_start)}</td>${p(x.p10)}${p(x.median)}${p(x.p90)}${p(x.max)}<td class="num">${pct(x.loss, 0, false)}</td><td class="num">${pct(x.swr_min, 1, false)}</td><td class="num">${pct(x.swr_median, 1, false)}</td><td class="num">${x.beats == null ? '' : t('{0} delle volte', pct(x.beats, 0, false))}</td></tr>` }).join('') + '</tbody>'; mark($('r-table').closest<HTMLElement>('.card')!);
   // start year x end year, from the calendar-year returns
   const s = r.results.find(x => x.name === select('r-p').value)!, Y = s.yearly.filter(y => String(y.year) !== r.start.slice(0, 4) || r.start.slice(5) < '01-10');
   const z = Y.map((_, e) => Y.map((_, b) => b > e ? null : Math.pow(Y.slice(b, e + 1).reduce((a, y) => a * (1 + y.return), 1), 1 / (e - b + 1)) - 1));

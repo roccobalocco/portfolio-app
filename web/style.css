@@ -402,6 +402,6 @@ ul.subs { margin: 8px 0; padding: 0; list-style: none; font-size: 13px } .subs l
   .rows, .rows tbody { display: block } .rows thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
   .rows tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; padding: 10px 0 2px; border-bottom: 1px solid var(--line) } .rows td { padding: 0; border: 0; order: 3 } .rows td.hide-sm { display: none }
   .rows td.name { order: 1; flex: 1 1 calc(100% - 100px); min-width: 0; max-width: none; font-size: 14px } .rows td:last-child { margin-left: auto }
-  .rows td.num:not(:empty) + td.num::before { content: "a " }
+  .rows td.num:not(:empty) + td.num::before { content: "a " } :lang(en) .rows td.num:not(:empty) + td.num::before { content: "at " } :lang(de) .rows td.num:not(:empty) + td.num::before { content: "zu " }
   #tx-table td:first-child { order: 2; color: var(--muted) } #a-table td:last-child { order: 2 } #a-table td.small { order: 4; flex: 1 0 100%; padding-bottom: 8px } #a-table td.small br { display: none } #a-table td.small .muted::before { content: "\a0· " }
 }

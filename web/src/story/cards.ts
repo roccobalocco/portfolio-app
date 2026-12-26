@@ -1,5 +1,5 @@
 // The cards of the story: what each one says and how it is drawn
-import {nf} from '../lib/format';
+import {PERCENT, nf} from '../lib/format';
 import {LANG, LOCALE, label, t} from '../lib/lang';
 import {p} from '../lib/prefs';
 import type {Exposure, Holding, Performance, Portfolio, Transaction} from '../lib/types';
@@ -15,7 +15,6 @@ const SHORT = 30; // days: under this the app calls the history "ancora corto"
 const date = (s: string, o: Intl.DateTimeFormatOptions) => new Date(s).toLocaleDateString(LOCALE, {...o, timeZone: 'UTC'});
 const MONTHS = Array.from({length: 12}, (_, i) => date(`2026-${String(i + 1).padStart(2, '0')}-01`, {month: 'long'}));
 
-const PERCENT = LANG === 'de' || LANG === 'es' ? '\u00a0%' : '%'; // as in lib/format
 const num = (x: number, d = 0) => { const s = nf(d).format(Math.abs(x)); return (x < 0 && /[1-9]/.test(s) ? '−' : '') + s };
 const pct = (x: number, d = 1) => { const s = num(x * 100, d); return (x > 0 && /[1-9]/.test(s) ? '+' : '') + s + PERCENT };
 // ETFs are bought in whole pieces at public prices: exact weights, or blocks drawn in exact proportion, could give the amounts away

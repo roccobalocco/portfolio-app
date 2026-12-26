@@ -28,7 +28,7 @@ export function init() {
   });
   input('p-start').value = periodStart(period);
   $('p-go').onclick = () => { chips().forEach(x => x.classList.remove('on')); load() };
-  UI.list('kpis-perf', 'andamento', t('Indicatori'), [['period', t('Periodo')], ['start', t('Valore iniziale')], ['end', t('Valore finale')], ['flows', t('Versato netto')], ['gain', t('Guadagno')], ['twr', 'TWR'], ['irr', 'IRR'], ['ann', t('TWR annualizzato'), false], ['dd', t('Discesa massima')]], () => last && render(last));
+  UI.list('kpis-perf', 'andamento', t('Indicatori'), [['period', t('Periodo')], ['start', t('Valore iniziale')], ['end', t('Valore finale')], ['flows', t('Versato netto')], ['gain', t('Guadagno')], ['twr', 'TWR'], ['irr', t('IRR')], ['ann', t('TWR annualizzato'), false], ['dd', t('Discesa massima')]], () => last && render(last));
 }
 export async function load() {
   const v = $('v-andamento'); busy(v, true);

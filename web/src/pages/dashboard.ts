@@ -77,7 +77,7 @@ function renderPosTable() {
   const {pf} = S; if (!pf) return;
   const rows = pf.positions.filter(p => p.qty > 0).sort((a, b) => {
     const [x, y] = [a, b].map(p => sortKey === 'region' ? label(p.region) : p[sortKey as keyof Position]);
-    return typeof x === 'string' ? sortDir * x.localeCompare(String(y)) : sortDir * (Number(x ?? -1e18) - Number(y ?? -1e18));
+    return typeof x === 'string' ? sortDir * x.localeCompare(String(y), LOCALE) : sortDir * (Number(x ?? -1e18) - Number(y ?? -1e18));
   });
   const max = Math.max(...rows.map(r => r.weight), 0.0001), cols = UI.keys('cols-pos'), left: Record<string, string> = {name: 'name', region: '', isin: ''};
   const td = (k: string, r: Position | Totals, html: string) => { const s = POS_COLS[k]![3]; return `<td class="${left[k] ?? 'num'} ${s ? sgn(r[s]) : ''}">${html}</td>` };

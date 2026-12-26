@@ -1,6 +1,6 @@
 // "Frontiera efficiente" in the simulations page: calculated only on request, it shows and never changes the strategy.
 import {$, busy, input, message, select} from '../lib/dom';
-import {esc, fmtDate, num, pct} from '../lib/format';
+import {esc, fmtDate, fmtMonth, num, pct} from '../lib/format';
 import {api} from '../lib/api';
 import {forms} from '../lib/forms';
 import {label, t} from '../lib/lang';
@@ -65,12 +65,12 @@ async function run(e: Event) {
     input('fr-point').max = String(r.resampled.length - 1); input('fr-point').value = String(near); // start from the risk of today
     const others = r.portfolios.filter(p => p.name !== q.current);
     $('fr-vs').innerHTML = others.map(p => `<option value="${esc(p.name)}">${esc(shown(p.name))}</option>`).join(''); $('fr-vs').parentElement!.hidden = !others.length;
-    msg.textContent = q.choices + ' ' + t('Storico: {0} mesi, da {1} a {2}.', r.history.months, month(r.history.from), month(r.history.to));
+    msg.textContent = q.choices + ' ' + t('Storico: {0} mesi, da {1} a {2}.', r.history.months, fmtMonth(r.history.from), fmtMonth(r.history.to));
     $('fr-out').hidden = false; draw();
   } catch (x) { R = null; $('fr-out').hidden = true; msg.className = 'warn err'; msg.textContent = message(x) }
   finally { b.disabled = false; busy($('fr-out'), false) }
 }
-const month = (s: string) => s.slice(5) + '/' + s.slice(0, 4), year = (x: number) => pct(x, 1, false);
+const year = (x: number) => pct(x, 1, false);
 export const draw = () => { if (R) { drawChart(R); drawList(R); drawWeights(R); drawNotes(R); mark($('fr-out')) } }; // also when the page opens again: colours may have changed
 
 // ---- chart
@@ -162,7 +162,7 @@ function drawWeights(R: Result) {
   });
   $('fr-weights').innerHTML = `<thead><tr><th>${R.body.components.some(c => c.group) ? t('Regione') : t('Titolo')}</th><th class="num">${t('Punto scelto')}</th><th class="num">${t('8 simulazioni su 10')}</th>${cols.map(c => `<th class="num">${esc(shown(c.name))}</th><th class="num">${t('Differenza (punti)')}</th>`).join('')}</tr></thead><tbody>${rows.map(k => {
     const [lo, hi] = p.range?.[k] || [0, 0];
-    return `<tr><td class="name"><b title="${esc(entry(R, k))}">${esc(entry(R, k))}</b></td><td class="num"><b>${year(w(p, k))}</b></td><td class="num muted">${num(lo * 100, 0)}–${num(hi * 100, 0)}%</td>${cols.map(c => `<td class="num">${year(w(c, k))}</td><td class="num">${diff(w(p, k) - w(c, k))}</td>`).join('')}</tr>` }).join('')}</tbody>`;
+    return `<tr><td class="name"><b title="${esc(entry(R, k))}">${esc(entry(R, k))}</b></td><td class="num"><b>${year(w(p, k))}</b></td><td class="num muted">${num(lo * 100, 0)}–${pct(hi, 0, false)}</td>${cols.map(c => `<td class="num">${year(w(c, k))}</td><td class="num">${diff(w(p, k) - w(c, k))}</td>`).join('')}</tr>` }).join('')}</tbody>`;
 }
 // the same weights from the least to the most risk
 const BANDS = 7;
@@ -184,5 +184,5 @@ function drawNotes(R: Result) {
   const n = R.warnings.length;
   $('fr-notes').innerHTML = `<summary>${!n ? t('Avvisi, storico usato e strumenti simili') : n === 1 ? t('Avvisi, storico usato e strumenti simili (1 avviso)') : t('Avvisi, storico usato e strumenti simili ({0} avvisi)', n)}</summary>
     ${n ? `<ul>${R.warnings.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    <p>${t('Rendimenti mensili in euro da {0} a {1}: il periodo parte quando esistono i dati di tutti, e decide {2}.', month(R.history.from), month(R.history.to), esc(R.limit))}</p>`;
+    <p>${t('Rendimenti mensili in euro da {0} a {1}: il periodo parte quando esistono i dati di tutti, e decide {2}.', fmtMonth(R.history.from), fmtMonth(R.history.to), esc(R.limit))}</p>`;
 }
