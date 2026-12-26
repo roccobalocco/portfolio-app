@@ -334,6 +334,7 @@ ul.subs { margin: 8px 0; padding: 0; list-style: none; font-size: 13px } .subs l
 .slab .help { color: inherit } .slab .help > summary:focus-visible { outline-color: var(--slab-ink) }
 #x-map[hidden] + .help, .card:has(> #x-ops:not([hidden])) > .help { display: none }
 .facts + .help { margin: -8px 4px 16px }
+#rules { margin: -8px 4px 18px; max-width: 90ch }
 
 /* technical terms (glossary.js) */
 .term { color: inherit; cursor: help; text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: 3px }
@@ -365,6 +366,7 @@ ul.subs { margin: 8px 0; padding: 0; list-style: none; font-size: 13px } .subs l
 @media (min-width: 761px) { .about section { grid-template-columns: 220px minmax(0, 1fr) } }
 
 .about > .note { margin: 16px 4px 0; max-width: none }
+.translated:lang(it) { display: none }
 
 /* first access and sample portfolio (onboarding.ts) */
 .strip { display: flex; align-items: center; justify-content: center; gap: 4px 16px; padding: 2px 16px; font-size: 14px; font-weight: 600; background: color-mix(in srgb, var(--slab) 30%, var(--bg)) }

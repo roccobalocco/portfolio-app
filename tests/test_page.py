@@ -50,5 +50,16 @@ def test_every_page_opens(url, code):
             sync.expect(page.locator(f"#v-{v}")).to_be_visible()
             sync.expect(page.locator(f"#v-{v}")).not_to_have_class(re.compile("loading"), timeout=60_000)
         sync.expect(page.locator("#h-value")).to_contain_text("120")
+        page.evaluate("location.hash = 'dashboard'")
+        sync.expect(page.locator("#kpis + p")).to_be_visible()  # the rules are Italian: read with the net figures, not folded away
         ids = set(page.evaluate("[...document.querySelectorAll('[id]')].map(e => e.id)"))
     assert not errors and {"dlg-term", "x-map", "b-metrics", "fr-form"} <= ids
+
+
+@pytest.mark.parametrize("path", ["/informazioni", "/condizioni"])
+@pytest.mark.parametrize("code", lang.LANGS)
+def test_only_a_translation_says_it_is_one(url, code, path):
+    with sync.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(locale=code)
+        page.goto(url + path)
+        sync.expect(page.locator(".translated")).to_be_visible(visible=code != "it")

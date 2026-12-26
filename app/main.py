@@ -947,8 +947,8 @@ async def about(request: Request):  # a page of its own: it can be read, and lin
     if not (cloud.enabled() and name and email):
         return await _page(request, "informazioni.html")
     with open(os.path.join(STATIC, lang.current.get(), "informazioni.html"), encoding="utf-8") as f:
-        page = re.sub(r"<!-- titolare -->.*?<!-- /titolare -->", lambda _: f'<p>Il titolare del trattamento è <b>{name}</b>. '
-                      f'Per qualsiasi domanda o richiesta sui tuoi dati scrivi a <a href="mailto:{email}">{email}</a>.</p>', f.read(), flags=re.S)
+        page = re.sub(r"<!-- titolare -->.*?<!-- /titolare -->", lambda _: "<p>" + lang.T(
+            'Il titolare del trattamento è <b>{0}</b>. Per qualsiasi domanda o richiesta sui tuoi dati scrivi a <a href="mailto:{1}">{1}</a>.', name, email) + "</p>", f.read(), flags=re.S)
     tag = f'"{hashlib.sha256(page.encode()).hexdigest()[:32]}"'
     same = tag in request.headers.get("if-none-match", "")
     return Response(status_code=304, headers={"ETag": tag}) if same else HTMLResponse(page, headers={"ETag": tag})

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Informazioni e privacy – Portafoglio</title>
+<title>{{t Informazioni e privacy – Portafoglio}}</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -11,121 +11,124 @@
 <script src="{{head.ts}}"></script>
 </head>
 <body>
-<header><div class="bar"><span class="brand">Portafoglio</span><a class="back" href="/">Torna all'app</a></div></header>
+<header><div class="bar"><span class="brand">{{t Portafoglio}}</span><a class="back" href="/">{{t Torna all'app}}</a></div></header>
 <main class="about">
 <div class="slab">
-  <h1>Informazioni e privacy</h1>
-  <p class="says">Niente pubblicità, niente statistiche su di te, nessun cookie creato dall'app.</p>
+  <h1>{{t Informazioni e privacy}}</h1>
+  <p class="says">{{t Niente pubblicità, niente statistiche su di te, nessun cookie creato dall'app.}}</p>
 </div>
-<p class="note">Versione del {{date privacy}}. Leggi anche le <a href="/condizioni">condizioni d'uso</a>.</p>
+<p class="note translated">{{t Questa è una traduzione: vale il testo italiano.}}</p>
+<p class="note">{{t Versione del {{date privacy}}. Leggi anche le <a href="/condizioni">condizioni d'uso</a>.}}</p>
 
-<section><h2>Cos'è</h2><div>
-  <p>Un'app per seguire un portafoglio di ETF, azioni e obbligazioni: quanto vale, com'è andato, in quali Paesi e società è investito davvero, e cosa può succedere cambiando i pesi.</p>
-  <p>I calcoli descrivono il passato o casi ipotetici. <b>Non è consulenza finanziaria</b>: prima di decidere controlla i dati del tuo broker.</p>
+<section><h2>{{t Cos'è}}</h2><div>
+  <p>{{t Un'app per seguire un portafoglio di ETF, azioni e obbligazioni: quanto vale, com'è andato, in quali Paesi e società è investito davvero, e cosa può succedere cambiando i pesi.}}</p>
+  <p>{{t I calcoli descrivono il passato o casi ipotetici. <b>Non è consulenza finanziaria</b>: prima di decidere controlla i dati del tuo broker.}}</p>
+  <p>{{t Le regole restano quelle italiane in ogni lingua: imposte (26%, 12,5% sui titoli di Stato), formati dei file dei broker e fonti dei prezzi. Se paghi le tasse in un altro Paese, le stime al netto non valgono per te.}}</p>
 </div></section>
 
-<section id="privacy"><h2>Chi tratta i tuoi dati</h2><div>
-  <!-- titolare --><p>Questa copia dell'app non indica un titolare del trattamento: è pensata per l'uso sul proprio computer, dove i dati restano a te.</p><!-- /titolare -->
-  <p>Per errori dell'app o domande sul codice c'è <a href="https://github.com/roccobalocco" target="_blank" rel="noopener">GitHub</a>. È pubblico: non scriverci dati personali.</p>
+<section id="privacy"><h2>{{t Chi tratta i tuoi dati}}</h2><div>
+  <!-- titolare --><p>{{t Questa copia dell'app non indica un titolare del trattamento: è pensata per l'uso sul proprio computer, dove i dati restano a te.}}</p><!-- /titolare -->
+  <p>{{t Per errori dell'app o domande sul codice c'è <a href="https://github.com/roccobalocco" target="_blank" rel="noopener">GitHub</a>. È pubblico: non scriverci dati personali.}}</p>
 </div></section>
 
-<section><h2>Se usi l'app senza account</h2><div>
-  <p>Non ti chiediamo nome, e-mail o password e il login di Google non viene caricato.</p>
+<section><h2>{{t Se usi l'app senza account}}</h2><div>
+  <p>{{t Non ti chiediamo nome, e-mail o password e il login di Google non viene caricato.}}</p>
   <ul>
-    <li><b>Il portafoglio</b> (titoli, movimenti, note, strategie, file caricati) è salvato solo nel tuo browser. A ogni operazione il browser lo manda al server, che fa il calcolo e risponde. Il server lo tiene in memoria solo per quel tempo: non lo salva e non lo scrive nei registri.</li>
-    <li><b>I codici dei titoli</b> restano sul server insieme ai prezzi, senza dire chi li ha chiesti.</li>
-    <li><b>L'indirizzo IP</b> resta nella memoria del server, con il numero di richieste, per fermare chi ne fa troppe. Si perde quando il server si riavvia.</li>
+    <li>{{t <b>Il portafoglio</b> (titoli, movimenti, note, strategie, file caricati) è salvato solo nel tuo browser. A ogni operazione il browser lo manda al server, che fa il calcolo e risponde. Il server lo tiene in memoria solo per quel tempo: non lo salva e non lo scrive nei registri.}}</li>
+    <li>{{t <b>I codici dei titoli</b> restano sul server insieme ai prezzi, senza dire chi li ha chiesti.}}</li>
+    <li>{{t <b>L'indirizzo IP</b> resta nella memoria del server, con il numero di richieste, per fermare chi ne fa troppe. Si perde quando il server si riavvia.}}</li>
   </ul>
-  <p>Se cancelli i dati del browser, usi una finestra in incognito o cambi dispositivo, il portafoglio non c'è più. Safari cancella i dati di un sito dopo 7 giorni senza visite. Per non perderlo scarica il backup.</p>
+  <p>{{t Se cancelli i dati del browser, usi una finestra in incognito o cambi dispositivo, il portafoglio non c'è più. Safari cancella i dati di un sito dopo 7 giorni senza visite. Per non perderlo scarica il backup.}}</p>
 </div></section>
 
-<section><h2>Se usi l'app con un account</h2><div>
-  <p>Entra solo chi è stato invitato. In questo caso conserviamo:</p>
+<section><h2>{{t Se usi l'app con un account}}</h2><div>
+  <p>{{t Entra solo chi è stato invitato. In questo caso conserviamo:}}</p>
   <ul>
-    <li><b>Il portafoglio</b>, cifrato con una chiave diversa per ogni persona, in un archivio di Google nell'Unione europea (Belgio, Paesi Bassi e Finlandia). Gli amministratori non lo vedono dall'app. Il server però deve decifrarlo per fare i calcoli: chi lo gestisce ha la chiave.</li>
-    <li><b>La tua e-mail</b>, in chiaro, nell'elenco di chi può entrare, con ruolo, stato e limite di richieste. La vedono gli amministratori, insieme a quante richieste hai fatto oggi e all'ultimo accesso.</li>
-    <li><b>I dati del login</b>, gestiti da Google Firebase: e-mail, nome e foto del profilo Google, indirizzo IP, tipo di browser.</li>
-    <li><b>I titoli segnalati</b> perché senza prezzo: solo il codice ISIN e le date dei tentativi, senza dire chi l'ha chiesto.</li>
+    <li>{{t <b>Il portafoglio</b>, cifrato con una chiave diversa per ogni persona, in un archivio di Google nell'Unione europea (Belgio, Paesi Bassi e Finlandia). Gli amministratori non lo vedono dall'app. Il server però deve decifrarlo per fare i calcoli: chi lo gestisce ha la chiave.}}</li>
+    <li>{{t <b>La tua e-mail</b>, in chiaro, nell'elenco di chi può entrare, con ruolo, stato e limite di richieste. La vedono gli amministratori, insieme a quante richieste hai fatto oggi e all'ultimo accesso.}}</li>
+    <li>{{t <b>I dati del login</b>, gestiti da Google Firebase: e-mail, nome e foto del profilo Google, indirizzo IP, tipo di browser.}}</li>
+    <li>{{t <b>I titoli segnalati</b> perché senza prezzo: solo il codice ISIN e le date dei tentativi, senza dire chi l'ha chiesto.}}</li>
   </ul>
-  <p>L'indirizzo IP è usato come per chi non ha un account.</p>
+  <p>{{t L'indirizzo IP è usato come per chi non ha un account.}}</p>
 </div></section>
 
-<section><h2>Se usi l'app sul tuo computer</h2><div>
-  <p>Non c'è login e il portafoglio resta in un file su quel computer. Escono solo i codici dei titoli, per chiedere prezzi e composizioni, e la richiesta della libreria dei grafici.</p>
+<section><h2>{{t Se usi l'app sul tuo computer}}</h2><div>
+  <p>{{t Non c'è login e il portafoglio resta in un file su quel computer. Escono solo i codici dei titoli, per chiedere prezzi e composizioni, e la richiesta della libreria dei grafici.}}</p>
 </div></section>
 
-<section><h2>Perché usiamo i dati</h2><div>
+<section><h2>{{t Perché usiamo i dati}}</h2><div>
   <div class="scroll"><table>
-    <thead><tr><th>Scopo</th><th>Dati</th><th>Base giuridica</th></tr></thead>
+    <thead><tr><th>{{t Scopo}}</th><th>{{t Dati}}</th><th>{{t Base giuridica}}</th></tr></thead>
     <tbody>
-      <tr><td>Fare i calcoli che chiedi e mostrarti il portafoglio</td><td>Portafoglio, indirizzo IP</td><td>Il servizio che hai chiesto accettando le condizioni d'uso (art. 6, par. 1, lett. b del GDPR)</td></tr>
-      <tr><td>Farti entrare e conservare i dati del tuo account</td><td>E-mail, dati del login, portafoglio</td><td>Lo stesso servizio (lett. b)</td></tr>
-      <tr><td>Evitare abusi e non superare i limiti dei servizi gratuiti</td><td>Indirizzo IP, numero di richieste, ultimo accesso</td><td>Il nostro interesse a tenere l'app sicura e disponibile (lett. f). Puoi opporti scrivendoci</td></tr>
-      <tr><td>Rispondere a chi scrive e alle richieste sui dati</td><td>Il tuo messaggio e il tuo indirizzo</td><td>Il nostro interesse a rispondere (lett. f) o un obbligo di legge (lett. c)</td></tr>
+      <tr><td>{{t Fare i calcoli che chiedi e mostrarti il portafoglio}}</td><td>{{t Portafoglio, indirizzo IP}}</td><td>{{t Il servizio che hai chiesto accettando le condizioni d'uso (art. 6, par. 1, lett. b del GDPR)}}</td></tr>
+      <tr><td>{{t Farti entrare e conservare i dati del tuo account}}</td><td>{{t E-mail, dati del login, portafoglio}}</td><td>{{t Lo stesso servizio (lett. b)}}</td></tr>
+      <tr><td>{{t Evitare abusi e non superare i limiti dei servizi gratuiti}}</td><td>{{t Indirizzo IP, numero di richieste, ultimo accesso}}</td><td>{{t Il nostro interesse a tenere l'app sicura e disponibile (lett. f). Puoi opporti scrivendoci}}</td></tr>
+      <tr><td>{{t Rispondere a chi scrive e alle richieste sui dati}}</td><td>{{t Il tuo messaggio e il tuo indirizzo}}</td><td>{{t Il nostro interesse a rispondere (lett. f) o un obbligo di legge (lett. c)}}</td></tr>
     </tbody>
   </table></div>
-  <p>Dare i dati è una tua scelta. Senza indirizzo IP nessun sito può risponderti; senza e-mail non puoi avere un account, ma puoi usare l'app senza. Nessuna decisione su di te è presa in automatico e nessun dato è venduto.</p>
+  <p>{{t Dare i dati è una tua scelta. Senza indirizzo IP nessun sito può risponderti; senza e-mail non puoi avere un account, ma puoi usare l'app senza. Nessuna decisione su di te è presa in automatico e nessun dato è venduto.}}</p>
 </div></section>
 
-<section><h2>Chi altro riceve dati</h2><div>
+<section><h2>{{t Chi altro riceve dati}}</h2><div>
   <ul>
-    <li><b>Render</b> (Stati Uniti) esegue il server, in Germania. Passano da lì l'indirizzo IP e tutto ciò che mandi al server (<a href="https://render.com/privacy" target="_blank" rel="noopener">privacy di Render</a>). Render usa anche Cloudflare per proteggere la rete.</li>
-    <li><b>Google Firebase</b>, solo se scegli "Accedi con Google": gestisce il login, che è trattato negli Stati Uniti, e conserva i dati cifrati nell'Unione europea (<a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener">privacy di Firebase</a>).</li>
-    <li><b>Plotly</b> (Canada) riceve il tuo indirizzo IP quando apri il primo grafico, perché la libreria arriva dal suo sito (<a href="https://plotly.com/privacy/" target="_blank" rel="noopener">privacy di Plotly</a>).</li>
-    <li><b>Le fonti dei prezzi</b> ricevono dal nostro server solo i codici dei titoli o le parole che cerchi, mai chi li possiede.</li>
+    <li>{{t <b>Render</b> (Stati Uniti) esegue il server, in Germania. Passano da lì l'indirizzo IP e tutto ciò che mandi al server (<a href="https://render.com/privacy" target="_blank" rel="noopener">privacy di Render</a>). Render usa anche Cloudflare per proteggere la rete.}}</li>
+    <li>{{t <b>Google Firebase</b>, solo se scegli "Accedi con Google": gestisce il login, che è trattato negli Stati Uniti, e conserva i dati cifrati nell'Unione europea (<a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener">privacy di Firebase</a>).}}</li>
+    <li>{{t <b>Plotly</b> (Canada) riceve il tuo indirizzo IP quando apri il primo grafico, perché la libreria arriva dal suo sito (<a href="https://plotly.com/privacy/" target="_blank" rel="noopener">privacy di Plotly</a>).}}</li>
+    <li>{{t <b>Le fonti dei prezzi</b> ricevono dal nostro server solo i codici dei titoli o le parole che cerchi, mai chi li possiede.}}</li>
   </ul>
-  <p>Google e Render dichiarano di aderire all'accordo tra Unione europea e Stati Uniti sulla protezione dei dati (Data Privacy Framework). Per il Canada c'è una decisione della Commissione europea che riconosce una protezione adeguata alle aziende.</p>
+  <p>{{t Google e Render dichiarano di aderire all'accordo tra Unione europea e Stati Uniti sulla protezione dei dati (Data Privacy Framework). Per il Canada c'è una decisione della Commissione europea che riconosce una protezione adeguata alle aziende.}}</p>
 </div></section>
 
-<section><h2>Per quanto tempo</h2><div>
+<section><h2>{{t Per quanto tempo}}</h2><div>
   <ul>
-    <li><b>Portafoglio senza account:</b> sul server solo il tempo del calcolo, nel browser finché lo cancelli.</li>
-    <li><b>Portafoglio e e-mail di un account:</b> finché elimini l'account. Se un amministratore ti toglie l'accesso, il portafoglio cifrato non si cancella da solo: scrivici e lo eliminiamo.</li>
-    <li><b>Dati del login:</b> Google può tenerli nelle sue copie fino a 180 giorni dopo l'eliminazione, e gli indirizzi IP per alcune settimane.</li>
-    <li><b>Indirizzi IP e conteggi:</b> finché il server si riavvia. Render tiene i propri registri tecnici per il tempo che gli serve.</li>
-    <li><b>Messaggi che ci scrivi:</b> il tempo per rispondere e, se serve, per dimostrare di averlo fatto.</li>
+    <li>{{t <b>Portafoglio senza account:</b> sul server solo il tempo del calcolo, nel browser finché lo cancelli.}}</li>
+    <li>{{t <b>Portafoglio e e-mail di un account:</b> finché elimini l'account. Se un amministratore ti toglie l'accesso, il portafoglio cifrato non si cancella da solo: scrivici e lo eliminiamo.}}</li>
+    <li>{{t <b>Dati del login:</b> Google può tenerli nelle sue copie fino a 180 giorni dopo l'eliminazione, e gli indirizzi IP per alcune settimane.}}</li>
+    <li>{{t <b>Indirizzi IP e conteggi:</b> finché il server si riavvia. Render tiene i propri registri tecnici per il tempo che gli serve.}}</li>
+    <li>{{t <b>Messaggi che ci scrivi:</b> il tempo per rispondere e, se serve, per dimostrare di averlo fatto.}}</li>
   </ul>
 </div></section>
 
-<section><h2>Cosa resta nel tuo browser</h2><div>
+<section><h2>{{t Cosa resta nel tuo browser}}</h2><div>
   <div class="scroll"><table>
-    <thead><tr><th>Cosa</th><th>Perché</th><th>Fino a quando</th></tr></thead>
+    <thead><tr><th>{{t Cosa}}</th><th>{{t Perché}}</th><th>{{t Fino a quando}}</th></tr></thead>
     <tbody>
-      <tr><td><b>Portafoglio</b> (solo senza account)</td><td>È l'unico posto in cui è salvato.</td><td>Finché premi "Cancella tutto" in Menu, "I tuoi dati", o lo cancella il browser.</td></tr>
-      <tr><td><b>Testi accettati</b> (solo online)</td><td>Versione, data e modo in cui entri, per non chiederlo ogni volta. Non lo mandiamo al server.</td><td>Finché premi "Cancella tutto" o cancelli i dati del browser.</td></tr>
-      <tr><td><b>Accesso</b> (solo con un account)</td><td>Per non chiederti il login a ogni pagina.</td><td>Finché chiudi la scheda. Se scegli "Resta collegato", finché premi "Esci".</td></tr>
-      <tr><td><b>Le tue scelte</b></td><td>Nome che scegli, tema, colonne, riquadri aperti e i valori che scrivi in Analisi e Simulazioni. Si salvano solo se cambi qualcosa.</td><td>Finché le cancelli. Con un account "Esci" cancella il nome e i valori scritti, non tema e disposizione.</td></tr>
-      <tr><td><b>Pesi del laboratorio</b></td><td>Per ritrovare la prova che stavi facendo.</td><td>Finché premi "Torna ai pesi attuali", cambi titoli o movimenti, o esci.</td></tr>
-      <tr><td><b>Avvisi già mostrati</b> (solo online)</td><td>Per non ripeterli.</td><td>Finché chiudi la scheda.</td></tr>
+      <tr><td>{{t <b>Portafoglio</b> (solo senza account)}}</td><td>{{t È l'unico posto in cui è salvato.}}</td><td>{{t Finché premi "Cancella tutto" in Menu, "I tuoi dati", o lo cancella il browser.}}</td></tr>
+      <tr><td>{{t <b>Testi accettati</b> (solo online)}}</td><td>{{t Versione, data e modo in cui entri, per non chiederlo ogni volta. Non lo mandiamo al server.}}</td><td>{{t Finché premi "Cancella tutto" o cancelli i dati del browser.}}</td></tr>
+      <tr><td>{{t <b>Accesso</b> (solo con un account)}}</td><td>{{t Per non chiederti il login a ogni pagina.}}</td><td>{{t Finché chiudi la scheda. Se scegli "Resta collegato", finché premi "Esci".}}</td></tr>
+      <tr><td>{{t <b>Le tue scelte</b>}}</td><td>{{t Nome che scegli, tema, colonne, riquadri aperti e i valori che scrivi in Analisi e Simulazioni. Si salvano solo se cambi qualcosa.}}</td><td>{{t Finché le cancelli. Con un account "Esci" cancella il nome e i valori scritti, non tema e disposizione.}}</td></tr>
+      <tr><td>{{t <b>Pesi del laboratorio</b>}}</td><td>{{t Per ritrovare la prova che stavi facendo.}}</td><td>{{t Finché premi "Torna ai pesi attuali", cambi titoli o movimenti, o esci.}}</td></tr>
+      <tr><td>{{t <b>Avvisi già mostrati</b> (solo online)}}</td><td>{{t Per non ripeterli.}}</td><td>{{t Finché chiudi la scheda.}}</td></tr>
     </tbody>
   </table></div>
-  <p><button data-forget>Cancella le scelte salvate in questo browser</button></p>
-  <p>Il pulsante cancella le tue scelte e i pesi del laboratorio, non il portafoglio. Nulla di questo serve a seguirti o a farti pubblicità. Sono dati tecnici: il Garante chiede di spiegarli, non di mostrare un banner (<a href="https://www.garanteprivacy.it/home/docweb/-/docweb-display/docweb/9677876" target="_blank" rel="noopener">Linee guida del 10 giugno 2021</a>).</p>
-  <p>Online possono esserci cookie di altri: Cloudflare può metterne uno di sicurezza (<code>__cf_bm</code>, scade dopo 30 minuti senza attività). Google usa i propri nella finestra in cui fai l'accesso.</p>
+  <p><button data-forget>{{t Cancella le scelte salvate in questo browser}}</button></p>
+  <p>{{t Il pulsante cancella le tue scelte e i pesi del laboratorio, non il portafoglio. Nulla di questo serve a seguirti o a farti pubblicità. Sono dati tecnici: il Garante chiede di spiegarli, non di mostrare un banner (<a href="https://www.garanteprivacy.it/home/docweb/-/docweb-display/docweb/9677876" target="_blank" rel="noopener">Linee guida del 10 giugno 2021</a>).}}</p>
+  <p>{{t La lingua del tuo browser serve solo a scegliere la lingua della pagina: non la salviamo.}}</p>
+  <p>{{t Online possono esserci cookie di altri: Cloudflare può metterne uno di sicurezza (<code>__cf_bm</code>, scade dopo 30 minuti senza attività). Google usa i propri nella finestra in cui fai l'accesso.}}</p>
 </div></section>
 
-<section><h2>I tuoi diritti</h2><div>
-  <p>Puoi chiedere una copia dei tuoi dati, farli correggere, cancellare o limitare, riceverli in un formato riutilizzabile e opporti al loro uso. Molte cose le fai da solo:</p>
+<section><h2>{{t I tuoi diritti}}</h2><div>
+  <p>{{t Puoi chiedere una copia dei tuoi dati, farli correggere, cancellare o limitare, riceverli in un formato riutilizzabile e opporti al loro uso. Molte cose le fai da solo:}}</p>
   <ul>
-    <li><b>Scaricare:</b> Menu, "Scarica backup". Il file contiene tutto il portafoglio e non è cifrato.</li>
-    <li><b>Correggere:</b> titoli e movimenti si cambiano dalla pagina Movimenti.</li>
-    <li><b>Eliminare senza account:</b> Menu, "I tuoi dati", "Cancella tutto". Sul server non c'è nulla da eliminare.</li>
-    <li><b>Eliminare con un account:</b> Menu, "Account", "Elimina i miei dati e il mio login". Cancella subito portafoglio, login e permesso di entrare (l'e-mail di un amministratore resta nell'elenco).</li>
+    <li>{{t <b>Scaricare:</b> Menu, "Scarica backup". Il file contiene tutto il portafoglio e non è cifrato.}}</li>
+    <li>{{t <b>Correggere:</b> titoli e movimenti si cambiano dalla pagina Movimenti.}}</li>
+    <li>{{t <b>Eliminare senza account:</b> Menu, "I tuoi dati", "Cancella tutto". Sul server non c'è nulla da eliminare.}}</li>
+    <li>{{t <b>Eliminare con un account:</b> Menu, "Account", "Elimina i miei dati e il mio login". Cancella subito portafoglio, login e permesso di entrare (l'e-mail di un amministratore resta nell'elenco).}}</li>
   </ul>
-  <p>Per il resto scrivi all'indirizzo indicato sopra: rispondiamo entro un mese. Puoi sempre presentare un reclamo al <a href="https://www.garanteprivacy.it" target="_blank" rel="noopener">Garante per la protezione dei dati personali</a>.</p>
+  <p>{{t Per il resto scrivi all'indirizzo indicato sopra: rispondiamo entro un mese. Puoi sempre presentare un reclamo al <a href="https://www.garanteprivacy.it" target="_blank" rel="noopener">Garante per la protezione dei dati personali</a>.}}</p>
 </div></section>
 
-<section><h2>Da dove vengono i dati</h2><div>
+<section><h2>{{t Da dove vengono i dati}}</h2><div>
   <ul>
-    <li><b>Prezzi:</b> Yahoo Finance, gratuiti e non ufficiali, con circa 15 minuti di ritardo; Borsa Italiana per BTP e altri titoli del MOT, e per i titoli di Milano quando Yahoo non risponde. OpenFIGI per trovare un titolo dal suo ISIN.</li>
-    <li><b>Storico più vecchio e tassi:</b> FRED e Yahoo Finance; Simple Tools for Investors per l'elenco dei titoli di Stato.</li>
-    <li><b>Composizione degli ETF:</b> i file giornalieri di Xtrackers e quelli che carichi tu.</li>
-    <li><b>Dove vendono le società:</b> <a href="https://doi.org/10.5281/zenodo.24744818" target="_blank" rel="noopener">MetricsHour, SEC EDGAR Geographic Revenue</a> (licenza MIT) e <a href="https://data.worldbank.org" target="_blank" rel="noopener">Banca Mondiale</a> (CC BY 4.0).</li>
+    <li>{{t <b>Prezzi:</b> Yahoo Finance, gratuiti e non ufficiali, con circa 15 minuti di ritardo; Borsa Italiana per BTP e altri titoli del MOT, e per i titoli di Milano quando Yahoo non risponde. OpenFIGI per trovare un titolo dal suo ISIN.}}</li>
+    <li>{{t <b>Storico più vecchio e tassi:</b> FRED e Yahoo Finance; Simple Tools for Investors per l'elenco dei titoli di Stato.}}</li>
+    <li>{{t <b>Composizione degli ETF:</b> i file giornalieri di Xtrackers e quelli che carichi tu.}}</li>
+    <li>{{t <b>Dove vendono le società:</b> <a href="https://doi.org/10.5281/zenodo.24744818" target="_blank" rel="noopener">MetricsHour, SEC EDGAR Geographic Revenue</a> (licenza MIT) e <a href="https://data.worldbank.org" target="_blank" rel="noopener">Banca Mondiale</a> (CC BY 4.0).}}</li>
   </ul>
 </div></section>
 
-<section><h2>Licenza</h2><div>
-  <p>Il codice ha licenza <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">GNU AGPL 3.0</a>, senza alcuna garanzia. I caratteri <a href="/static/fonts/OFL-Manrope.txt">Manrope</a> e <a href="/static/fonts/OFL-GoogleSans.txt">Google Sans</a> hanno licenza SIL Open Font 1.1. Il logo Google è un marchio di Google.</p>
+<section><h2>{{t Licenza}}</h2><div>
+  <p>{{t Il codice ha licenza <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">GNU AGPL 3.0</a>, senza alcuna garanzia. I caratteri <a href="/static/fonts/OFL-Manrope.txt">Manrope</a> e <a href="/static/fonts/OFL-GoogleSans.txt">Google Sans</a> hanno licenza SIL Open Font 1.1. Il logo Google è un marchio di Google.}}</p>
 </div></section>
 
 </main>
