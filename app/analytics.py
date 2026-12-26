@@ -101,6 +101,13 @@ def portfolio(force=False):
         if no_price:  # fallback: costo medio
             last = prev = p["cost"] / (p["qty"] * m) if p["qty"] else None
         value = p["qty"] * (last or 0) * m
+        day_base = p["qty"] * (prev or 0) * m
+        if a["price_source"] == "yahoo" and qtime and prev:  # what was bought on the day of the quote starts from its own price
+            day = dt.datetime.fromtimestamp(qtime, dt.timezone.utc).date().isoformat()
+            new = [t for t in txs if t["asset_id"] == a["id"] and t["kind"] == "BUY" and t["date"] >= day and t["source"] not in ("opening", "adjust")]
+            bought = sum(t["quantity"] for t in new)
+            if bought:
+                day_base += min(bought, p["qty"]) * (sum(t["quantity"] * t["price"] for t in new) / bought - prev) * m
         rows.append({
             **a,
             "qty": p["qty"],
@@ -111,8 +118,8 @@ def portfolio(force=False):
             "no_price": no_price,
             "quote_time": qtime,
             "value": value,
-            "day_change": p["qty"] * ((last or 0) - (prev or 0)) * m,
-            "day_change_pct": (last / prev - 1) if last and prev else None,
+            "day_change": value - day_base,
+            "day_change_pct": value / day_base - 1 if value and day_base else (last / prev - 1) if last and prev else None,
             "pnl": value - p["cost"] if p["qty"] > 0 else 0,
             "pnl_pct": (value / p["cost"] - 1) if p["cost"] > 0 else None,
             "realized": p["realized"],
@@ -228,8 +235,8 @@ def real_history():
     flows = flows.reindex(columns=values.columns).fillna(0)
     V = values.sum(axis=1)
     F = flows.sum(axis=1)
-    denom = V.shift(1).fillna(0) + F
-    r = np.where(denom > 1e-9, V / denom.where(denom > 1e-9, 1) - 1, 0.0)
+    denom = V.shift(1).fillna(0) + F.clip(lower=0)  # money in works from the start of the day, money out until its end
+    r = np.where(denom > 1e-9, (V - F.clip(upper=0)) / denom.where(denom > 1e-9, 1) - 1, 0.0)
     twr = pd.Series(np.cumprod(1 + r), index=idx)
     invested = paid.fillna(0).sum(axis=1).cumsum()
     return {"open0": open0, "idx": idx, "V": V, "F": F, "twr": twr, "invested": invested, "values": values, "flows": flows, "assets": al}
@@ -278,7 +285,7 @@ def performance(start=None, end=None, benchmark=None):
     }
     # drawdown of TWR in the period
     t_sub = twr.iloc[sub]
-    dd = t_sub / t_sub.cummax() - 1
+    dd = t_sub / t_sub.cummax().clip(lower=twr_s) - 1  # the starting value is a peak too
     series["drawdown"] = [_f(x) for x in dd]
 
     # benchmark comparison on the same window
@@ -796,9 +803,12 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
         warnings.append(T("Storico comune disponibile solo dal {0}", f"{common:%d/%m/%Y}"))
     en = pd.Timestamp(end) if end else None
 
+    # the first day with a price: the same for every line, with the last known price where that market was closed
+    st = min((s.index[s.index >= st][0] for _, ser, _ in built for s in ser.values() if s.index[-1] >= st), default=st)
     results = []
     for p, ser, weights in built:
-        df = pd.DataFrame(ser).sort_index()
+        df = pd.DataFrame(ser)
+        df = df.reindex(df.index.union([st])).ffill()
         df = df[df.index >= st]
         if en is not None:
             df = df[df.index <= en]

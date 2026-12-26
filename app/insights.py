@@ -1,5 +1,6 @@
 """Planning helpers: money-weighted return, Italian tax and cost estimates, expected income, buy-only plan."""
 import datetime as dt
+import math
 import json
 import re
 
@@ -18,14 +19,16 @@ def irr(flows):
         return None
     t0 = min(d for d, _ in flows)
     ts = [((d - t0).days / 365, a) for d, a in flows]
-    f = lambda r: sum(a / (1 + r) ** t for t, a in ts)
-    lo, hi = -0.99, 10.0
-    if f(lo) * f(hi) > 0:
-        return None
+    f = lambda x: sum(a * math.exp(-x * t) for t, a in ts)  # x = log(1 + rate)
+    lo, hi, longest = math.log(.01), math.log(11), max(t for t, _ in ts)
+    while f(lo) * f(hi) > 0:  # a strong move in a few days is a huge yearly rate
+        lo, hi = lo * 2, hi * 2
+        if hi > 80 or -lo * longest > 700:
+            return None
     for _ in range(100):
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if f(lo) * f(mid) > 0 else (lo, mid)
-    return (lo + hi) / 2
+    return math.exp((lo + hi) / 2) - 1
 
 
 # ------------------------------------------------------------------ taxes and costs
@@ -98,7 +101,10 @@ def income(months=12):
                 continue
         else:
             ev = []
-            for d, y in prices.distributions(p["symbol"]) if p["price_source"] == "yahoo" and p["symbol"] else []:
+            paid = prices.distributions(p["symbol"]) if p["price_source"] == "yahoo" and p["symbol"] else []
+            for d, y in paid:
+                if (pd.Timestamp(paid[-1][0]) - pd.Timestamp(d)).days > 350:  # the same payment, a year earlier
+                    continue
                 for n in range(1, months // 12 + 2):
                     nxt = (pd.Timestamp(d) + pd.DateOffset(years=n)).date()
                     if today < nxt <= last:

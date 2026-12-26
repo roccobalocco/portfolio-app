@@ -480,7 +480,7 @@ def quotes(symbols, force=False):
             if fx[fxs]:
                 rate = fx[fxs]["last"]
                 q["last_eur"] = q["last"] * rate * mult
-                q["prev_eur"] = q["prev"] * rate * mult
+                q["prev_eur"] = q["prev"] * fx[fxs]["prev"] * mult
         else:
             q["last_eur"], q["prev_eur"] = q["last"], q["prev"]
         out[s] = q
