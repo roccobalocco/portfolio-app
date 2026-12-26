@@ -30,6 +30,7 @@ from starlette.routing import Match
 from starlette.staticfiles import NotModifiedResponse
 
 from . import analytics, cloud, db, demo, exposure, frontier, guest, importer, insights, lang, ledger, prices, readers, share, vault
+from .lang import T
 
 cloud.check_config()
 if cloud.enabled():
@@ -73,13 +74,12 @@ async def guard(request: Request, call_next):
         origin = request.headers.get("origin")
         if (_hostname(request.headers.get("host", "")) not in LOCAL_HOSTS
                 or (origin and _hostname(urlsplit(origin).netloc) not in LOCAL_HOSTS)):
-            return JSONResponse({"detail": "Modalità locale: accesso solo da questo computer. "
-                                           "Per l'uso online configura Firebase (vedi README)."}, 403)
+            return JSONResponse({"detail": T("Modalità locale: accesso solo da questo computer. Per l'uso online configura Firebase (vedi README).")}, 403)
     path, caller = request.url.path, None
     try:
         size = request.headers.get("content-length", "")
         if "transfer-encoding" in request.headers or (size and not (size.isdigit() and int(size) <= MAX_BODY)):  # browsers always declare the size
-            raise HTTPException(413, "Dati troppo grandi: massimo 12 MB per volta")
+            raise HTTPException(413, T("Dati troppo grandi: massimo 12 MB per volta"))
         if cloud.enabled() and path != "/healthz":  # Render's health check must always pass
             addr = cloud.address(request.headers, request.client and request.client.host)
             if path == "/api/config":
@@ -204,10 +204,10 @@ def me(request: Request):
 def delete_account(request: Request):
     """Delete the caller's data and, unless admin, their entry in `allowed`. The page then deletes the Firebase login."""
     if not cloud.enabled():
-        raise HTTPException(404, "L'account esiste solo nella versione online")
+        raise HTTPException(404, T("L'account esiste solo nella versione online"))
     caller = request.state.caller
     if time.time() - caller.auth_time > cloud.FRESH:
-        raise HTTPException(428, "Per eliminare l'account accedi di nuovo: nulla è stato eliminato")
+        raise HTTPException(428, T("Per eliminare l'account accedi di nuovo: nulla è stato eliminato"))
     # an admin keeps the entry: without any admin nobody could let people in from the app
     mine = [] if caller.role == "admin" else [cloud.entry_name(caller.email)]
     try:
@@ -219,9 +219,9 @@ def delete_account(request: Request):
 
 def _admin(request: Request):
     if not cloud.enabled():
-        raise HTTPException(404, "Gli utenti si gestiscono solo nella versione online")
+        raise HTTPException(404, T("Gli utenti si gestiscono solo nella versione online"))
     if request.state.caller.role != "admin":
-        raise HTTPException(403, "Serve un account amministratore")
+        raise HTTPException(403, T("Serve un account amministratore"))
     return request.state.caller
 
 
@@ -243,7 +243,7 @@ def admin_users(caller=Depends(_admin)):
 def admin_set(email: str, m: Member, caller=Depends(_admin)):
     email = cloud.clean_email(email)
     if email == caller.email and (m.role, m.status) != ("admin", "active"):
-        raise HTTPException(400, "Non puoi bloccare o declassare il tuo account")
+        raise HTTPException(400, T("Non puoi bloccare o declassare il tuo account"))
     return cloud.set_user(caller.token, email, m.model_dump())
 
 
@@ -251,7 +251,7 @@ def admin_set(email: str, m: Member, caller=Depends(_admin)):
 def admin_remove(email: str, caller=Depends(_admin)):
     email = cloud.clean_email(email)
     if email == caller.email:
-        raise HTTPException(400, "Non puoi rimuovere il tuo account")
+        raise HTTPException(400, T("Non puoi rimuovere il tuo account"))
     cloud.remove_user(caller.token, email)
     return {"ok": True}
 
@@ -273,7 +273,7 @@ class TicketSymbol(BaseModel):
 
 def _online(request: Request):
     if not cloud.enabled():
-        raise HTTPException(404, "Le segnalazioni esistono solo nella versione online")
+        raise HTTPException(404, T("Le segnalazioni esistono solo nella versione online"))
     return request.state.caller
 
 
@@ -299,7 +299,7 @@ def admin_set_ticket(isin: str, t: TicketSymbol, caller=Depends(_admin)):
     if symbol is not None:
         symbol = symbol.strip().upper()
         if not re.fullmatch(r"[A-Z0-9.:^=-]{1,20}", symbol) or not prices._load_quote(symbol):
-            raise HTTPException(422, "Nessuna quotazione trovata per questo simbolo: controllalo e riprova")
+            raise HTTPException(422, T("Nessuna quotazione trovata per questo simbolo: controllalo e riprova"))
     return cloud.set_ticket(caller.token, isin, symbol)
 
 
@@ -449,15 +449,15 @@ def list_assets():
 
 def _check_asset(a: Asset):
     if a.price_source not in ("yahoo", "manual", "fixed"):
-        raise HTTPException(400, "fonte prezzo non valida")
+        raise HTTPException(400, T("fonte prezzo non valida"))
     if (a.replication or "") not in ("", "physical", "synthetic"):
-        raise HTTPException(400, "replica non valida")
+        raise HTTPException(400, T("replica non valida"))
     if a.price_source == "fixed" and not (a.manual_price and a.manual_price > 0):
-        raise HTTPException(400, "con il prezzo fisso serve il prezzo (es. 100)")
+        raise HTTPException(400, T("con il prezzo fisso serve il prezzo (es. 100)"))
     try:
         insights.coupon_steps(a.coupon)
     except ValueError:
-        raise HTTPException(400, "cedola non leggibile: scrivi per esempio 2 fino al 15/06/2029; 3")
+        raise HTTPException(400, T("cedola non leggibile: scrivi per esempio 2 fino al 15/06/2029; 3"))
 
 
 @api.post("/api/assets")
@@ -520,14 +520,14 @@ def resolve(q: str, price: Optional[float] = None):
     try:
         return out + prices.resolve(q, strict=not out)
     except prices.NoAnswer:
-        raise HTTPException(502, "Yahoo Finance non risponde, quindi non sappiamo se il titolo esiste. Riprova tra qualche minuto")
+        raise HTTPException(502, T("Yahoo Finance non risponde, quindi non sappiamo se il titolo esiste. Riprova tra qualche minuto"))
 
 
 @api.get("/api/details")
 def details(symbol: str):
     symbol = symbol.strip().upper()
     if not prices.SYMBOL.fullmatch(symbol):
-        raise HTTPException(400, "simbolo non valido")
+        raise HTTPException(400, T("simbolo non valido"))
     return prices.details(symbol)
 
 
@@ -540,15 +540,15 @@ def list_tx():
 
 def _check_tx(t: Tx):
     if not db.one("SELECT 1 AS x FROM assets WHERE id=?", (t.asset_id,)):
-        raise HTTPException(400, "titolo inesistente")
+        raise HTTPException(400, T("titolo inesistente"))
     if t.kind != "DIV" and (t.quantity <= 0 or t.price <= 0):
-        raise HTTPException(400, "quantità e prezzo devono essere maggiori di zero")
+        raise HTTPException(400, T("quantità e prezzo devono essere maggiori di zero"))
     if t.kind not in ("BUY", "SELL", "DIV"):
-        raise HTTPException(400, "kind deve essere BUY, SELL o DIV")
+        raise HTTPException(400, T("kind deve essere BUY, SELL o DIV"))
     try:
         dt.date.fromisoformat(t.date)
     except ValueError:
-        raise HTTPException(400, "data non valida (AAAA-MM-GG)")
+        raise HTTPException(400, T("data non valida (AAAA-MM-GG)"))
 
 
 @api.post("/api/transactions")
@@ -564,7 +564,7 @@ def _own_tx(tid):
     """The transaction; if it is a computed row, from now on it belongs to the user."""
     t = db.one("SELECT * FROM transactions WHERE id=?", (tid,))
     if t is None:
-        raise HTTPException(404, "movimento non trovato: ricarica la pagina")
+        raise HTTPException(404, T("movimento non trovato: ricarica la pagina"))
     if t["source"] in ledger.DERIVED:
         ledger.detach(t["asset_id"])
 
@@ -594,7 +594,7 @@ def _iso(s, default=None):
     try:
         return dt.date.fromisoformat(s).isoformat()
     except ValueError:
-        raise HTTPException(400, "data non valida (AAAA-MM-GG)")
+        raise HTTPException(400, T("data non valida (AAAA-MM-GG)"))
 
 
 @api.get("/api/settings")
@@ -636,18 +636,18 @@ def set_strategies(items: list[Strategy]):
     reserved = {"attuale", "attuale senza obbligazioni", "laboratorio"} | {b["name"].lower() for b in analytics.BENCHMARKS}
     seen = set()
     if len(items) > 6:
-        raise HTTPException(400, "massimo 6 desiderate")
+        raise HTTPException(400, T("massimo 6 desiderate"))
     for s in items:
         s.name = s.name.strip()
         if not 0 < len(s.name) <= 40 or s.name.lower() in reserved | seen:
-            raise HTTPException(400, f"nome vuoto, troppo lungo o già usato: {s.name[:40]!r}")
+            raise HTTPException(400, T("nome vuoto, troppo lungo o già usato: {0}", repr(s.name[:40])))
         seen.add(s.name.lower())
         tot = sum(s.targets.values())
         if any(not 0 <= v <= 100 for v in s.targets.values()) or abs(tot - 100) > 0.05:
-            raise HTTPException(400, f"{s.name}: i pesi devono sommare a 100% (ora {tot:.2f}%)")
+            raise HTTPException(400, T("{0}: i pesi devono sommare a 100% (ora {1}%)", s.name, f"{tot:.2f}"))
         s.proxies = {k: ch for k, ch in (s.proxies or {}).items() if k in s.targets} or None
         if any(not re.fullmatch(r"[A-Z0-9.:^=-]{1,20}", c) for ch in (s.proxies or {}).values() for c in ch):
-            raise HTTPException(400, f"{s.name}: simboli non validi")
+            raise HTTPException(400, T("{0}: simboli non validi", s.name))
     out = [s.model_dump(exclude_none=True) for s in items]
     db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('strategies',?)", (json.dumps(out),))
     db.execute("DELETE FROM settings WHERE key='targets'")
@@ -664,33 +664,33 @@ def import_files(request: Request, files: list[UploadFile] = File(default=[]), t
     for f in files:
         data = f.file.read(MAX_UPLOAD + 1)
         if len(data) > MAX_UPLOAD:
-            raise HTTPException(413, f"{f.filename}: file troppo grande (massimo 5 MB)")
+            raise HTTPException(413, T("{0}: file troppo grande (massimo 5 MB)", f.filename))
         sources.append((f.filename or "file", data))
     if text.strip():
-        sources.append(("testo incollato", text.encode()))
+        sources.append((T("testo incollato"), text.encode()))
     if not sources:
-        raise HTTPException(400, "Scegli almeno un file")
+        raise HTTPException(400, T("Scegli almeno un file"))
     try:
         names = json.loads(mapping)
         assert isinstance(names, dict)
     except (ValueError, AssertionError):
-        raise HTTPException(400, "abbinamenti non validi")
+        raise HTTPException(400, T("abbinamenti non validi"))
     try:
         chosen = TypeAdapter(list[Optional[Columns]]).validate_json(columns)
     except ValidationError:
-        raise HTTPException(400, "colonne non valide")
+        raise HTTPException(400, T("colonne non valide"))
     orders, positions, tables = [], [], []
     for i, (name, data) in enumerate(sources):
         manual = chosen[i].model_dump() if i < len(chosen) and chosen[i] else None
         if share.is_shared(readers.text_rows(readers.decode(data.split(b"\n", 1)[0][:2000]))):  # somebody else's holdings must never enter the user's
-            raise HTTPException(400, f"{name}: è un portafoglio condiviso, non un file del broker: nessuna modifica")
+            raise HTTPException(400, T("{0}: è un portafoglio condiviso, non un file del broker: nessuna modifica", name))
         o, p, table = readers.read_file(name, data, manual)
         if table["error"] and not preview:
             raise HTTPException(400, f"{name}: {table['error']}")
         orders.append(o)
         tables.append(table)
         if p and positions:
-            raise HTTPException(400, "Carica un solo estratto del portafoglio alla volta: ognuno ha la sua data")
+            raise HTTPException(400, T("Carica un solo estratto del portafoglio alla volta: ognuno ha la sua data"))
         positions = positions or p
     db.current().discard = preview
     return _clean({**importer.run(orders, positions, _iso(date, analytics.today()), names, _iso(opening),
@@ -707,26 +707,23 @@ def export():
 @api.post("/api/restore")
 def restore(data: dict):
     if not isinstance(data.get("assets"), list):
-        raise HTTPException(400, "non è un backup di questa app")
+        raise HTTPException(400, T("non è un backup di questa app"))
     try:
         db.load(db.current().conn, data)
         if not all(isinstance(p["cards"], list) for p in get_settings()["pages"]):  # bad settings would lock the owner out at the next start
             raise ValueError
     except (sqlite3.Error, TypeError, AttributeError, ValueError, KeyError, OverflowError):
-        raise HTTPException(400, "backup danneggiato: nessuna modifica")
+        raise HTTPException(400, T("backup danneggiato: nessuna modifica"))
     return {"ok": True}
 
 
 @api.get("/api/transactions.csv", response_class=PlainTextResponse)
 def tx_csv():
-    rows = list_tx()
-    lines = ["data;titolo;isin;tipo;quantita;prezzo;commissioni;note"]
-    for r in rows:
-        a = db.one("SELECT isin FROM assets WHERE id=?", (r["asset_id"],)) or {}
-        lines.append(";".join(str(x).replace(";", ",") for x in
-                              (r["date"], r["asset_name"], a.get("isin", ""), r["kind"], r["quantity"], r["price"],
-                               r["fees"], r["note"] or "")))
-    return PlainTextResponse("\n".join(lines), headers={"Content-Disposition": "attachment; filename=movimenti.csv"})
+    isin = {a["id"]: a["isin"] or "" for a in analytics.assets()}
+    n = str if lang.current.get() == "it" else lang.number  # Italian files keep the dot they always had
+    rows = [T("data;titolo;isin;tipo;quantita;prezzo;commissioni;note").split(";")]
+    rows += [[r["date"], r["asset_name"], isin[r["asset_id"]], r["kind"], n(r["quantity"]), n(r["price"]), n(r["fees"]), " ".join((r["note"] or "").split())] for r in list_tx()]
+    return PlainTextResponse(share.text(rows, "\n").removesuffix("\n"), headers={"Content-Disposition": "attachment; filename=movimenti.csv"})
 
 
 @api.get("/api/share")
@@ -793,16 +790,16 @@ def get_overlap():
 @api.post("/api/assets/{aid}/composition")
 def upload_composition(aid: int, file: UploadFile = File(...)):
     if not db.one("SELECT 1 AS x FROM assets WHERE id=?", (aid,)):
-        raise HTTPException(404, "titolo inesistente")
+        raise HTTPException(404, T("titolo inesistente"))
     data = file.file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, "file troppo grande (massimo 5 MB)")
+        raise HTTPException(413, T("file troppo grande (massimo 5 MB)"))
     try:
         return exposure.upload(aid, file.filename or "file", data)
     except readers.ReadError:
         raise
     except Exception:
-        raise HTTPException(422, "file non leggibile: usa il CSV o l'Excel (.xlsx) dell'emittente")
+        raise HTTPException(422, T("file non leggibile: usa il CSV o l'Excel (.xlsx) dell'emittente"))
 
 
 @api.delete("/api/assets/{aid}/composition")
@@ -832,12 +829,12 @@ def income_confirm(items: list[Payment]):
     """Records only the money received, net of tax: never a purchase."""
     for p in items:
         if p.date > dt.date.today():
-            raise HTTPException(400, "la data dell'incasso è nel futuro")
+            raise HTTPException(400, T("la data dell'incasso è nel futuro"))
         if not db.one("SELECT 1 AS x FROM assets WHERE id=?", (p.asset_id,)):
-            raise HTTPException(400, "titolo inesistente")
+            raise HTTPException(400, T("titolo inesistente"))
         ext = f"inc:{p.key}"
         if db.one("SELECT 1 AS x FROM transactions WHERE asset_id=? AND ext_id=?", (p.asset_id, ext)):
-            raise HTTPException(409, "incasso già registrato: ricarica la pagina")
+            raise HTTPException(409, T("incasso già registrato: ricarica la pagina"))
         db.execute("INSERT INTO transactions(asset_id,date,kind,quantity,price,fees,note,ext_id) VALUES (?,?,'DIV',0,?,0,?,?)",
                    (p.asset_id, p.date.isoformat(), p.net, "Incasso netto", ext))
     return {"added": len(items)}
@@ -947,7 +944,7 @@ async def about(request: Request):  # a page of its own: it can be read, and lin
     if not (cloud.enabled() and name and email):
         return await _page(request, "informazioni.html")
     with open(os.path.join(STATIC, lang.current.get(), "informazioni.html"), encoding="utf-8") as f:
-        page = re.sub(r"<!-- titolare -->.*?<!-- /titolare -->", lambda _: "<p>" + lang.T(
+        page = re.sub(r"<!-- titolare -->.*?<!-- /titolare -->", lambda _: "<p>" + T(
             'Il titolare del trattamento è <b>{0}</b>. Per qualsiasi domanda o richiesta sui tuoi dati scrivi a <a href="mailto:{1}">{1}</a>.', name, email) + "</p>", f.read(), flags=re.S)
     tag = f'"{hashlib.sha256(page.encode()).hexdigest()[:32]}"'
     same = tag in request.headers.get("if-none-match", "")

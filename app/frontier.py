@@ -6,7 +6,7 @@ Returns, everywhere in this module: `ret` = arithmetic, the expected growth in o
 import numpy as np
 import pandas as pd
 
-from . import prices
+from . import lang, prices
 from .analytics import _f, extend, no_history, refused_substitutes, spliced, symbols, used_substitutes
 
 MIN_MONTHS, SHORT_MONTHS = 24, 120
@@ -187,31 +187,30 @@ def monthly_returns(components, start=None, own_only=False):
             if c.get("weight"):
                 lost.append((label, notes))
             else:
-                warnings.append(f"Nessuno storico per {label}: escluso dal calcolo")
+                warnings.append(lang.T("Nessuno storico per {0}: escluso dal calcolo", label))
             continue
         series[i] = s
         groups.setdefault(c.get("group") or label, []).append(i)
         pieces.append((label, notes))
     if lost:
-        raise ValueError(f"Calcolo non possibile. {no_history(lost)}")
+        raise ValueError(lang.T("Calcolo non possibile. {0}", no_history(lost)))
     if len(groups) < 2:
-        raise ValueError("Servono almeno due strumenti (o regioni) con uno storico")
+        raise ValueError(lang.T("Servono almeno due strumenti (o regioni) con uno storico"))
     df = pd.DataFrame(series).sort_index()
     for i, s in series.items():
         if (df.index[-1] - s.index[-1]).days > 45:
-            warnings.append(f"{components[i].get('label') or chains[i][0]}: prezzi fermi al {s.index[-1]:%d/%m/%Y}")
+            warnings.append(lang.T("{0}: prezzi fermi al {1}", components[i].get("label") or chains[i][0], f"{s.index[-1]:%d/%m/%Y}"))
     late = max(series, key=lambda i: series[i].index[0])
     df = df.ffill().dropna()
     if start:
         if pd.Timestamp(start) < df.index[0]:
-            warnings.append(f"Storico comune disponibile solo dal {df.index[0]:%d/%m/%Y} "
-                            f"(limite: {components[late].get('label') or chains[late][0]})")
+            warnings.append(lang.T("Storico comune disponibile solo dal {0} (limite: {1})", f"{df.index[0]:%d/%m/%Y}", components[late].get("label") or chains[late][0]))
         df = df[df.index >= pd.Timestamp(start)]
     if len(df) and (df.index[-1] + pd.offsets.BDay()).month == df.index[-1].month:  # the current month is not over
         df = df[df.index < df.index[-1].replace(day=1)]
     m = df.resample("ME").last().pct_change().dropna()
     if len(m) < MIN_MONTHS:
-        raise ValueError(f"Storico comune troppo breve: {len(m)} mesi, ne servono almeno {MIN_MONTHS}")
+        raise ValueError(lang.T("Storico comune troppo breve: {0} mesi, ne servono almeno {1}", len(m), MIN_MONTHS))
     out = {}
     for g, ids in groups.items():
         w = np.array([max(float(components[i].get("weight") or 0), 0) for i in ids])
@@ -223,15 +222,15 @@ def monthly_returns(components, start=None, own_only=False):
 def _limits(labels, min_w, max_w, limits):
     unknown = set(limits or {}) - set(labels)
     if unknown:
-        raise ValueError(f"Limiti per strumenti non presenti: {', '.join(sorted(unknown))}")
+        raise ValueError(lang.T("Limiti per strumenti non presenti: {0}", ", ".join(sorted(unknown))))
     pairs = [(limits or {}).get(k, (min_w, max_w)) for k in labels]
     lo, hi = np.array(pairs, dtype=float).T
     if not (np.isfinite(lo) & np.isfinite(hi) & (lo >= 0) & (hi <= 1) & (lo <= hi)).all():
-        raise ValueError("Limiti non validi: ogni minimo deve stare tra 0% e il massimo, ogni massimo entro il 100%")
+        raise ValueError(lang.T("Limiti non validi: ogni minimo deve stare tra 0% e il massimo, ogni massimo entro il 100%"))
     if lo.sum() > 1 + 1e-9:
-        raise ValueError(f"Limiti impossibili: i pesi minimi sommano a {lo.sum():.0%}, più del 100%")
+        raise ValueError(lang.T("Limiti impossibili: i pesi minimi sommano a {0}, più del 100%", f"{lo.sum():.0%}"))
     if hi.sum() < 1 - 1e-9:
-        raise ValueError(f"Limiti impossibili: i pesi massimi sommano a {hi.sum():.0%}, meno del 100%")
+        raise ValueError(lang.T("Limiti impossibili: i pesi massimi sommano a {0}, meno del 100%", f"{hi.sum():.0%}"))
     return lo, hi
 
 
@@ -241,17 +240,17 @@ def _weights(p, labels, group_of, warnings):
     lost = 0.0
     for k, v in p["weights"].items():
         if not np.isfinite(v) or v < 0:
-            raise ValueError(f"{p['name']}: peso non valido per {k}")
+            raise ValueError(lang.T("{0}: peso non valido per {1}", p["name"], k))
         g = k if k in labels else group_of.get(k)
         if g in labels:
             w[labels.index(g)] += v
         else:
             lost += v
     if not w.sum():
-        warnings.append(f"{p['name']}: nessuno strumento in comune con la frontiera, non mostrato")
+        warnings.append(lang.T("{0}: nessuno strumento in comune con la frontiera, non mostrato", p["name"]))
         return None
     if lost > 0:
-        warnings.append(f"{p['name']}: {lost / (lost + w.sum()):.1%} fuori dal calcolo, ripartito sul resto")
+        warnings.append(lang.T("{0}: {1} fuori dal calcolo, ripartito sul resto", p["name"], f"{lost / (lost + w.sum()):.1%}"))
     return w / w.sum()
 
 
@@ -261,14 +260,14 @@ def frontier(components, portfolios=None, min_w=0.0, max_w=1.0, limits=None, rf=
     """components: [{chain, label, weight, group?}] as in `backtest`; portfolios: [{name, weights: {label or group: w}}]
     (default: the weights of the components). Limits are shares 0-1, `limits` = {label or group: (min, max)}."""
     if not components:
-        raise ValueError("Nessuno strumento")
+        raise ValueError(lang.T("Nessuno strumento"))
     if not (0 <= n <= 1000 and 2 <= points <= 40 and 1 <= block <= MIN_MONTHS and -0.05 <= rf <= 0.5):
-        raise ValueError("Parametri fuori dai limiti")
+        raise ValueError(lang.T("Parametri fuori dai limiti"))
     df, past, warnings = monthly_returns(components, start, own_only)
     labels, R = list(df.columns), df.values
     T, N = R.shape
     if N > 40:
-        raise ValueError("Massimo 40 strumenti")
+        raise ValueError(lang.T("Massimo 40 strumenti"))
     lo, hi = _limits(labels, min_w, max_w, limits)
     rf_m = (1 + rf) ** (1 / 12) - 1
     (mu,), (cov,), (k_cov,), (k_mu,) = estimate(R[None], shrink)
@@ -344,7 +343,7 @@ def frontier(components, portfolios=None, min_w=0.0, max_w=1.0, limits=None, rf=
     res["references"] = {"min_variance": point(C[0]), "max_sharpe": point(top) if top @ mu > rf_m else None,
                          "equal_weight": placed("Pesi uguali", np.full(N, 1 / N))}
     if top @ mu <= rf_m:
-        warnings.append("Nessuna combinazione rende più del tasso privo di rischio: massimo Sharpe non mostrato")
+        warnings.append(lang.T("Nessuna combinazione rende più del tasso privo di rischio: massimo Sharpe non mostrato"))
     res["assets"] = []
     for i, k in enumerate(labels):
         ret, geo, v = year(mu[i], np.sqrt(cov[i, i]))
@@ -354,14 +353,14 @@ def frontier(components, portfolios=None, min_w=0.0, max_w=1.0, limits=None, rf=
                               "min": _f(lo[i], 4), "max": _f(hi[i], 4)})
 
     if T < SHORT_MONTHS:
-        warnings.append(f"Storico breve ({T} mesi): rendimenti attesi molto incerti")
+        warnings.append(lang.T("Storico breve ({0} mesi): rendimenti attesi molto incerti", T))
     with np.errstate(invalid="ignore", divide="ignore"):
         corr = np.corrcoef(R.T)
     for i, j in zip(*np.where(np.triu(corr, 1) > 0.98)):
-        warnings.append(f"{labels[i]} e {labels[j]} sono quasi identici: la divisione tra i due è arbitraria")
+        warnings.append(lang.T("{0} e {1} sono quasi identici: la divisione tra i due è arbitraria", labels[i], labels[j]))
     if past["proxies"]:
         names = list(dict.fromkeys(p["asset"] for p in past["proxies"]))
-        warnings.append(f"Storico allungato con strumenti simili per: {', '.join(names)}")
+        warnings.append(lang.T("Storico allungato con strumenti simili per: {0}", ", ".join(names)))
     return {**res, "history": {"from": f"{df.index[0]:%Y-%m}", "to": f"{df.index[-1]:%Y-%m}", "months": T},
             "method": {"returns": "shrunk" if shrink else "historical", "mean_shrinkage": _f(k_mu, 3),
                        "cov_shrinkage": _f(k_cov, 3), "resamples": n, "block": block, "rf": rf, "seed": seed},

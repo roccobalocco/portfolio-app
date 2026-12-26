@@ -4,6 +4,7 @@ import os
 from collections import Counter
 
 from . import analytics, db, ledger, prices
+from .lang import T
 from .readers import norm
 
 # Optional LOCAL overrides (gitignored): data/symbols.json
@@ -79,12 +80,16 @@ def _import_positions(positions, date, known):
     out = []
     by_isin = {a["isin"]: a for a in analytics.assets() if a["isin"]}
     for r in positions:
+        if why := r.get("skip") or r.get("warn"):
+            out.append({"isin": r["isin"], "name": r["name"], "action": why})
+        if r.get("skip"):
+            continue
         a = by_isin.get(r["isin"])
         if a is None:
             spec = _guess_asset(r, known)
             a = by_isin[r["isin"]] = {**spec, "id": _insert_asset(spec)}
-            out.append({"isin": r["isin"], "name": r["name"], "action": "nuovo titolo",
-                        "symbol": spec["symbol"] or "prezzo manuale"})
+            out.append({"isin": r["isin"], "name": r["name"], "action": T("nuovo titolo"),
+                        "symbol": spec["symbol"] or "prezzo manuale"})  # Italian: import.ts compares it
         m = a["price_mult"] or 1.0
         cost = r["cost_value"] or r["qty"] * r["avg_price"] * m
         # the first statement replaces nothing: positions typed by hand before it are real transactions
@@ -103,7 +108,7 @@ def _import_positions(positions, date, known):
         for isin, a in by_isin.items():
             if isin not in present and pos.get(a["id"], {}).get("qty", 0) > 0:
                 out.append({"isin": isin, "name": a["name"],
-                            "action": "non presente nell'estratto: nessuna modifica, se l'hai venduto registra la vendita"})
+                            "action": T("non presente nell'estratto: nessuna modifica, se l'hai venduto registra la vendita")})
     return out
 
 
@@ -135,7 +140,7 @@ def _import_orders(files_orders, mapping, known):
             row.update(state="skip", why=o["skip"])
             continue
         if o["ext_id"] in seen:
-            row.update(state="dup", why="già importato")
+            row.update(state="dup", why=T("già importato"))
             continue
         seen.add(o["ext_id"])
         aid = by_isin.get(o["isin"]) or by_name.get(norm(o["name"]))
@@ -151,20 +156,20 @@ def _import_orders(files_orders, mapping, known):
             elif choice.isdigit() and int(choice) in ids:
                 aid = int(choice)
             else:
-                row.update(state="unmatched", why="titolo da abbinare")
+                row.update(state="unmatched", why=T("titolo da abbinare"))
                 continue
         day = o["when"][:10]
         if aid in held and day < start:
-            row.update(state="skip", why="precede l'inizio dello storico: è già nel saldo iniziale")
+            row.update(state="skip", why=T("precede l'inizio dello storico: è già nel saldo iniziale"))
             continue
         key = (aid, day, o["kind"], round(o["qty"], 6), round(o["price"], 4))
         if manual[key]:
             manual[key] -= 1
-            row.update(state="dup", why="uguale a un movimento inserito a mano")
+            row.update(state="dup", why=T("uguale a un movimento inserito a mano"))
             continue
         db.execute("INSERT INTO transactions(asset_id,date,kind,quantity,price,fees,note,ext_id) VALUES (?,?,?,?,?,?,?,?)",
                    (aid, day, o["kind"], o["qty"], o["price"], o["fees"], "importato dal broker", o["ext_id"]))
-        row.update(state="new", why="")
+        row.update(state="new", why=o.get("warn", ""))
     return out
 
 
@@ -177,10 +182,13 @@ def run(files_orders, positions, date, mapping=None, opening=None, known=lambda 
         ledger.set_opening_date(date[:4] + "-01-01")
     actions = _import_positions(positions, date, known)
     orders = _import_orders(files_orders, mapping or {}, known)
-    ledger.rebuild()
+    try:
+        ledger.rebuild()
+    except ledger.LedgerError as e:  # a number read in the wrong way may be the reason
+        raise ledger.LedgerError(" ".join([str(e), *(x["warn"] for part in (positions, *files_orders) for x in part if x.get("warn"))]))
     names = {a["id"]: a for a in analytics.assets()}
     pos = analytics.compute_positions(list(names.values()), analytics.transactions())
     derived = [{"name": names[t["asset_id"]]["name"], "date": t["date"], "source": t["source"], "kind": t["kind"],
                 "qty": t["quantity"], "price": t["price"], "final_qty": pos[t["asset_id"]]["qty"]}
                for t in analytics.transactions() if t["source"]]
-    return {"orders": orders, "positions": len(positions), "actions": actions, "derived": derived}
+    return {"orders": orders, "positions": sum("skip" not in r for r in positions), "actions": actions, "derived": derived}

@@ -15,6 +15,8 @@ import httpx
 import jwt
 from fastapi import HTTPException
 
+from .lang import T
+
 PROJECT = os.environ.get("FIREBASE_PROJECT_ID", "").strip()
 API_KEY = os.environ.get("FIREBASE_API_KEY", "").strip()   # public web identifier, not a secret
 AUTH_DOMAIN = os.environ.get("FIREBASE_AUTH_DOMAIN", "").strip() or f"{PROJECT}.firebaseapp.com"
@@ -89,7 +91,7 @@ def _count(table, who, maximum, seconds):
 
 
 def _too_many(wait, detail=None, headers={}):
-    return HTTPException(429, detail or f"Troppe richieste: riprova tra {wait} secondi", headers={"Retry-After": str(wait), **headers})
+    return HTTPException(429, detail or T("Troppe richieste: riprova tra {0} secondi", wait), headers={"Retry-After": str(wait), **headers})
 
 
 def address(headers, peer):
@@ -124,23 +126,25 @@ def guests_allowed():
 
 def _hours_left():
     wait = int(DAY - time.time() % DAY) + 1
-    return wait, f"riprova tra circa {-(-wait // 3600)} ore"
+    hours = -(-wait // 3600)
+    return wait, T("riprova tra circa {0} ore", hours) if hours > 1 else T("riprova tra circa un'ora")
 
 
 def limit_guest(addr, heavy=False):
     """A call of a guest. The address comes first: one person cannot use up the total for everybody."""
     if not guests_allowed():
-        raise HTTPException(403, "L'uso senza account non è attivo")
-    kind, minute, day, total, what = (("heavy", PER_GUEST_HEAVY, PER_GUEST_HEAVY_DAY, GUESTS_HEAVY_DAY, "finiti i calcoli lunghi (backtest, Monte Carlo e frontiera)")
-                                      if heavy else ("guest", PER_GUEST, PER_GUEST_DAY, GUESTS_DAY, "finite le richieste"))
+        raise HTTPException(403, T("L'uso senza account non è attivo"))
+    kind, minute, day, total = ("heavy", PER_GUEST_HEAVY, PER_GUEST_HEAVY_DAY, GUESTS_HEAVY_DAY) if heavy else ("guest", PER_GUEST, PER_GUEST_DAY, GUESTS_DAY)
     if wait := _count(_by_address, (kind, addr), minute, 60):
         raise _too_many(wait)
     if _count(_by_address, (kind, addr), day, DAY):
         wait, when = _hours_left()
-        raise _too_many(wait, f"Da questa rete per oggi sono {what} senza account: {when}")
+        raise _too_many(wait, T("Da questa rete per oggi sono finiti i calcoli lunghi (backtest, Monte Carlo e frontiera) senza account: {0}", when) if heavy
+                        else T("Da questa rete per oggi sono finite le richieste senza account: {0}", when))
     if _count(_guests, kind, total, DAY):
         wait, when = _hours_left()
-        raise _too_many(wait, f"Per oggi sono {what} per chi usa l'app senza account: {when}")
+        raise _too_many(wait, T("Per oggi sono finiti i calcoli lunghi (backtest, Monte Carlo e frontiera) per chi usa l'app senza account: {0}", when) if heavy
+                        else T("Per oggi sono finite le richieste per chi usa l'app senza account: {0}", when))
 
 
 def guest_downloads(n):
@@ -149,7 +153,7 @@ def guest_downloads(n):
     for _ in range(n):
         if _count(_guests, "downloads", GUESTS_DOWNLOADS, DAY):
             wait, when = _hours_left()
-            raise _too_many(wait, f"Per oggi i nuovi prezzi per chi usa l'app senza account sono finiti: {when}")
+            raise _too_many(wait, T("Per oggi i nuovi prezzi per chi usa l'app senza account sono finiti: {0}", when))
 
 
 def quota(email):
@@ -168,9 +172,8 @@ def quota_headers(email):
 
 
 def _day_over(email):
-    wait = int(DAY - time.time() % DAY) + 1
-    return _too_many(wait, "Limite giornaliero di richieste raggiunto: chiedi all'amministratore di sbloccarti, "
-                           f"oppure riprova tra circa {-(-wait // 3600)} ore", quota_headers(email))
+    wait, when = _hours_left()
+    return _too_many(wait, T("Limite giornaliero di richieste raggiunto: chiedi all'amministratore di sbloccarti, oppure {0}", when), quota_headers(email))
 
 
 def _limit_user(email, control):
@@ -207,7 +210,7 @@ def enter(header, addr, control=False):
     doc = _member(email, token)
     if not doc or doc["status"] != "active" or doc["role"] not in ("user", "admin"):
         limit_stranger(addr)
-        raise HTTPException(403, "Questo account non è autorizzato")
+        raise HTTPException(403, T("Questo account non è autorizzato"))
     used, limit = quota(email)
     if not control and used > limit:  # a lower limit just read
         raise _day_over(email)
@@ -220,21 +223,21 @@ def _verify(header):
     """Return (claims, token) for a valid `Authorization: Bearer <Firebase ID token>` header."""
     scheme, _, token = (header or "").partition(" ")
     if scheme.lower() != "bearer" or not token:
-        raise HTTPException(401, "Accesso richiesto")
+        raise HTTPException(401, T("Accesso richiesto"))
     try:
         key = _jwks.get_signing_key_from_jwt(token).key
         claims = jwt.decode(token, key, algorithms=["RS256"], audience=PROJECT, leeway=10,
                             issuer=f"https://securetoken.google.com/{PROJECT}",
                             options={"require": ["exp", "iat", "sub", "aud", "iss", "auth_time"]})
     except jwt.PyJWKClientConnectionError:
-        raise HTTPException(503, "Servizio di accesso non raggiungibile, riprova")
+        raise HTTPException(503, T("Servizio di accesso non raggiungibile, riprova"))
     except jwt.PyJWTError:
-        raise HTTPException(401, "Sessione non valida o scaduta: accedi di nuovo")
+        raise HTTPException(401, T("Sessione non valida o scaduta: accedi di nuovo"))
     email = claims.get("email")
     if not claims["sub"] or claims.get("email_verified") is not True or not isinstance(email, str) or not EMAIL.fullmatch(email.lower()):
-        raise HTTPException(403, "Questo account non è autorizzato")
+        raise HTTPException(403, T("Questo account non è autorizzato"))
     if not isinstance(claims["auth_time"], int) or not -10 <= time.time() - claims["auth_time"] <= MAX_SESSION:
-        raise HTTPException(401, "Sessione scaduta: accedi di nuovo")
+        raise HTTPException(401, T("Sessione scaduta: accedi di nuovo"))
     return claims, token
 
 
@@ -248,14 +251,14 @@ def _check_account(claims, token):
         r = _http.post("https://identitytoolkit.googleapis.com/v1/accounts:lookup", params={"key": API_KEY}, json={"idToken": token})
         users = r.json().get("users") or [] if r.status_code == 200 else []
     except (httpx.HTTPError, ValueError):
-        raise HTTPException(503, "Servizio di accesso non raggiungibile, riprova")
+        raise HTTPException(503, T("Servizio di accesso non raggiungibile, riprova"))
     if r.status_code == 400 and "API_KEY" not in r.text and "API key" not in r.text:  # TOKEN_EXPIRED, USER_DISABLED, USER_NOT_FOUND...
-        raise HTTPException(401, "Sessione revocata o account disattivato: accedi di nuovo")
+        raise HTTPException(401, T("Sessione revocata o account disattivato: accedi di nuovo"))
     if r.status_code != 200:
-        raise HTTPException(503, f"Controllo dell'accesso non riuscito ({r.status_code}): verifica FIREBASE_API_KEY e le sue restrizioni")
+        raise HTTPException(503, T("Controllo dell'accesso non riuscito ({0}): verifica FIREBASE_API_KEY e le sue restrizioni", r.status_code))
     u = users[0] if users else {}
     if u.get("localId") != uid or u.get("disabled") or claims["auth_time"] < int(u.get("validSince") or 0):
-        raise HTTPException(401, "Sessione revocata o account disattivato: accedi di nuovo")
+        raise HTTPException(401, T("Sessione revocata o account disattivato: accedi di nuovo"))
     _checked[uid] = (token, time.time())
 
 
@@ -272,12 +275,12 @@ def _firestore(method, token, path, **kw):
         if r.status_code == 200:
             return r.json()
     except (httpx.HTTPError, ValueError):
-        raise HTTPException(503, "Archivio non raggiungibile, riprova")
+        raise HTTPException(503, T("Archivio non raggiungibile, riprova"))
     if r.status_code == 403:
-        raise HTTPException(503, "Firestore rifiuta l'accesso: pubblica firestore.rules e controlla la raccolta allowed")
+        raise HTTPException(503, T("Firestore rifiuta l'accesso: pubblica firestore.rules e controlla la raccolta allowed"))
     if r.status_code == 429:
-        raise HTTPException(503, "Limite gratuito dell'archivio esaurito per oggi: riprova domani")
-    raise HTTPException(503, f"Archivio: operazione non riuscita ({r.status_code})")
+        raise HTTPException(503, T("Limite gratuito dell'archivio esaurito per oggi: riprova domani"))
+    raise HTTPException(503, T("Archivio: operazione non riuscita ({0})", r.status_code))
 
 
 def _allowed(method, token, email="", **kw):
@@ -331,7 +334,7 @@ def _member(email, token):
 def clean_email(email):
     email = email.strip().lower()
     if len(email) > 254 or not EMAIL.fullmatch(email):
-        raise HTTPException(400, "email non valida")
+        raise HTTPException(400, T("email non valida"))
     return email
 
 
@@ -391,7 +394,7 @@ def clean_isin(isin):
         digits = "".join(str(int(c, 36)) for c in isin)[::-1]  # Luhn on the letters turned into numbers
         if sum(int(d) for d in digits[::2]) + sum(sum(divmod(2 * int(d), 10)) for d in digits[1::2]) in range(0, 1000, 10):
             return isin
-    raise HTTPException(400, "ISIN non valido: controlla di averlo scritto per intero e senza errori")
+    raise HTTPException(400, T("ISIN non valido: controlla di averlo scritto per intero e senza errori"))
 
 
 def _utc(seconds):
@@ -413,7 +416,7 @@ def get_ticket(token, isin):
 def open_ticket(token, email, isin):
     """The ticket of this ISIN, created if missing; `new` says if this call created it."""
     if wait := _count(_by_user, ("tickets", email), PER_USER_TICKETS, DAY):
-        raise _too_many(wait, f"Puoi segnalare al massimo {PER_USER_TICKETS} titoli al giorno: riprova domani")
+        raise _too_many(wait, T("Puoi segnalare al massimo {0} titoli al giorno: riprova domani", PER_USER_TICKETS))
     ticket = get_ticket(token, isin)
     if ticket:
         return {**ticket, "new": False}
@@ -421,7 +424,7 @@ def open_ticket(token, email, isin):
     d = _firestore("POST", token, "/tickets", params={"documentId": isin}, json={"fields": fields})
     ticket = _ticket(d) if d else get_ticket(token, isin)  # None: somebody else created it meanwhile
     if not ticket:
-        raise HTTPException(503, "Segnalazione non riuscita, riprova")
+        raise HTTPException(503, T("Segnalazione non riuscita, riprova"))
     return {**ticket, "new": bool(d)}
 
 
@@ -468,7 +471,7 @@ def set_ticket(token, isin, symbol):
     ticket = _change_ticket(token, isin, {"status": "done", "symbol": symbol} if symbol
                             else {"status": "open", "symbol": None, "tries": 0, "last_try": None})
     if not ticket:
-        raise HTTPException(404, "Segnalazione non trovata: ricarica la pagina")
+        raise HTTPException(404, T("Segnalazione non trovata: ricarica la pagina"))
     return ticket
 
 

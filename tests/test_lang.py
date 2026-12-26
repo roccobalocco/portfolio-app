@@ -1,17 +1,21 @@
 """Language of each visitor, and the build that writes one site per language."""
+import ast
 import json
 import os
 import re
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
 from starlette.testclient import TestClient
 
-from app import analytics, cloud, countries, demo, exposure, lang, main, prices
+from app import analytics, cloud, countries, demo, exposure, insights, lang, main, prices
 from test_cloud import env  # noqa: F401 (fixture)
+from test_guest import Browser, web  # noqa: F401
+from test_import import cl  # noqa: F401
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = {"/": "index.html", "/informazioni": "informazioni.html", "/condizioni": "condizioni.html"}
@@ -143,6 +147,80 @@ def test_messages_follow_the_request(env, four, monkeypatch):  # noqa: F811
     monkeypatch.setattr(cloud, "limit_address", full)  # called by the middleware
     r = cl.get("/", headers={"Accept-Language": "es"})
     assert r.status_code == 429 and r.json()["detail"] == "Demasiadas" and "Accept-Language" in r.headers["vary"]
+
+
+# ------------------------------------------------------------------ texts of the server
+def _calls():
+    for f in sorted((ROOT / "app").glob("*.py")):
+        for n in ast.walk(ast.parse(f.read_text("utf-8"))):
+            if isinstance(n, ast.Call):
+                yield f"{f.name}:{n.lineno}", getattr(n.func, "id", getattr(n.func, "attr", "")), n.args
+
+
+def _holes(text):
+    return set(re.findall(r"\{\d+\}", text))
+
+
+def test_every_server_text_is_translated():
+    bad, n = [], 0
+    for at, name, args in _calls():
+        if name in ("HTTPException", "ReadError", "Bad", "LedgerError") and any(isinstance(x, ast.Constant) and re.search("[a-z]", str(x.value)) for a in args for x in [a, *getattr(a, "values", [])]):
+            bad.append(f"{at} not in T()")
+        if name != "T":
+            continue
+        n += 1
+        text = args[0].value if args and isinstance(args[0], ast.Constant) else None
+        if not isinstance(text, str) or _holes(text) != {f"{{{i}}}" for i in range(len(args) - 1)}:
+            bad.append(f"{at} wants one literal text and a value for each hole")
+            continue
+        bad += [f"{at} {code}: {text}" for code, words in lang.WORDS.items() if not words.get(text) or _holes(words[text]) != _holes(text)]
+    assert n > 100 and not bad, "\n".join(bad)
+
+
+def test_two_languages_at_once(web, monkeypatch):  # noqa: F811
+    """The same wrong calls, also through the door of the guests and from a calculation in another thread."""
+    texts = {"titolo inesistente": "no such security", "Nessuna modifica: {0}": "Nothing changed: {0}", "un simbolo contiene caratteri non ammessi": "bad symbol",
+             "Calcolo non possibile. {0}": "Cannot calculate. {0}", "Questa funzione richiede un account": "Needs an account"}
+    monkeypatch.setattr(lang, "LANGS", ("it", "en"))
+    monkeypatch.setattr(lang, "WORDS", {"en": texts})
+    monkeypatch.setattr(cloud, "PER_GUEST", 1000)
+    wrong, gate = [], threading.Barrier(4)
+
+    def one(i):
+        code = ("it", "en")[i % 2]
+        b = Browser(address=f"198.51.100.{i}")
+        b.cl.headers["Accept-Language"] = code
+        gate.wait()
+        for _ in range(5):
+            for r, text in ((b.post("/api/transactions", json={"asset_id": 9, "date": "2026-01-02", "kind": "BUY", "quantity": 1, "price": 1}), "titolo inesistente"),
+                            (b.post("/api/assets", json={"name": "x", "symbol": "a b"}), "Nessuna modifica: {0}"), (b.get("/api/me"), "Questa funzione richiede un account"),
+                            (b.post("/api/frontier", json={"components": [{"chain": [], "weight": 1, "label": "x"}]}), "Calcolo non possibile. {0}")):
+                want = texts[text] if code == "en" else text
+                if not r.json()["detail"].startswith(want.split("{")[0]):
+                    wrong.append((code, r.text))
+    ts = [threading.Thread(target=one, args=(i,)) for i in range(4)]
+    [t.start() for t in ts], [t.join() for t in ts]
+    assert not wrong
+
+
+@pytest.mark.parametrize("word", ["fino al", "until", "bis", "hasta", "FINO AL"])
+@pytest.mark.parametrize("day", ["15/06/2029", "15.06.2029", "15-6-2029"])
+def test_coupon_steps(word, day):
+    assert insights.coupon_steps(f"2 {word} {day}; 3") == insights.coupon_steps("2 fino al 15/06/2029; 3") != []
+
+
+def test_sample_in_the_language_of_who_loads_it(cl, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(lang, "LANGS", ("it", "en"))
+    monkeypatch.setattr(lang, "WORDS", {"en": {"{0} (esempio)": "{0} (sample)", "Esempio 60/20/20": "Sample 60/20/20"}})
+    en = {"Accept-Language": "en"}
+    assert cl.post("/api/demo", headers=en).status_code == 200
+    assert [a["name"].endswith("ETF (sample)") or a["name"].endswith("1C (sample)") or a["name"].endswith("1D (sample)") for a in cl.get("/api/assets").json()] == [True] * 3
+    assert [s["name"] for s in cl.get("/api/settings").json()["strategies"]] == ["Sample 60/20/20"]
+    assert {t["note"] for t in cl.get("/api/transactions").json()} == {"Esempio"}
+    assert cl.delete("/api/demo").status_code == 200  # by somebody who reads Italian
+    assert cl.get("/api/settings").json()["strategies"] == []
+    cl.post("/api/demo")
+    assert {a["name"] for a in cl.get("/api/assets").json()} == {a["name"] for a in demo.DATA["assets"]}
 
 
 # ------------------------------------------------------------------ build: build.mjs on a tiny site of its own

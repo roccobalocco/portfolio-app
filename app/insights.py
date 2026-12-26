@@ -6,6 +6,7 @@ import re
 import pandas as pd
 
 from . import analytics, db, prices
+from .lang import T
 
 TAX, TAX_GOV, STAMP = 0.26, 0.125, 0.002  # Italy: capital gains, government bonds, yearly stamp duty
 
@@ -50,15 +51,19 @@ def add_costs(rows, totals):
 
 # ------------------------------------------------------------------ expected income
 def coupon_steps(text):
-    """'2 fino al 15/06/2029; 3' -> [(2.0, date), (3.0, None)]. ValueError if it cannot be read."""
+    """'2 fino al 15/06/2029; 3' -> [(2.0, date), (3.0, None)], in every language: it is stored as written. ValueError if it cannot be read."""
     out = []
     for part in filter(None, (p.strip() for p in (text or "").split(";"))):
-        m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*%?(?:\s+fino al\s+(\d{1,2})/(\d{1,2})/(\d{4}))?", part, re.I)
+        m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*%?(?:\s+(?:fino al|until|bis|hasta)\s+(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}))?", part, re.I)
         if not m or (out and out[-1][1] is None):
             raise ValueError(part)
         until = dt.date(int(m[4]), int(m[3]), int(m[2])) if m[2] else None
         out.append((float(m[1].replace(",", ".")), until))
     return out
+
+
+def _kind(k):
+    return {"cedola": T("cedola"), "rimborso": T("rimborso"), "dividendo": T("dividendo"), "dividendo stimato": T("dividendo stimato")}[k]
 
 
 def _coupons(a, first, last):
@@ -103,6 +108,7 @@ def income(months=12):
                     "net": g if k == "rimborso" else g * (1 - t)} for d, k, g in ev]
     events.sort(key=lambda e: (e["date"], e["name"]))
     paid = [e for e in events if e["kind"] != "rimborso"]
+    events = [{**e, "kind": _kind(e["kind"])} for e in events]
     return {"events": events, "missing": missing, "gross": sum(e["gross"] for e in paid), "net": sum(e["net"] for e in paid)}
 
 
@@ -139,7 +145,7 @@ def due():
             if hit:
                 divs.remove(hit)
             elif f"{a['id']}:{key}" not in skipped:
-                out.append({"asset_id": a["id"], "key": key, "date": d.isoformat(), "name": a["name"], "kind": kind,
+                out.append({"asset_id": a["id"], "key": key, "date": d.isoformat(), "name": a["name"], "kind": _kind(kind),
                             "gross": round(g * qty, 2), "net": round(g * qty * (1 - tax_rate(a)), 2)})
     return {"items": sorted(out, key=lambda e: (e["date"], e["name"])), "skipped": len(skipped)}
 
