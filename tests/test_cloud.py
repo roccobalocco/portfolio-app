@@ -242,7 +242,7 @@ def test_limit_per_address(env, clock, monkeypatch):
     cl, docs = env
     monkeypatch.setattr(cloud, "PER_ADDRESS", 2)
     a = {"CF-Connecting-IP": "203.0.113.1"}
-    for path in ("/", "/static/index.html"):
+    for path in ("/", "/static/it/index.html"):
         assert cl.get(path, headers=a).status_code == 200
     assert _is_429(cl.get("/", headers={**a, "X-Forwarded-For": "198.51.100.9"}), 51)  # a forged entry changes nothing
     assert cl.get("/healthz", headers=a).status_code == 200 and cl.get("/api/config", headers=a).status_code == 429

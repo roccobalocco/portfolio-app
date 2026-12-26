@@ -1,0 +1,161 @@
+"""Language of each visitor, and the build that writes one site per language."""
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from fastapi import HTTPException
+from starlette.staticfiles import StaticFiles
+from starlette.testclient import TestClient
+
+from app import cloud, lang, main
+from test_cloud import env  # noqa: F401 (fixture)
+
+ROOT = Path(__file__).resolve().parent.parent
+PAGES = {"/": "index.html", "/informazioni": "informazioni.html", "/condizioni": "condizioni.html"}
+
+
+@pytest.fixture
+def four(monkeypatch):
+    monkeypatch.setattr(lang, "LANGS", ("it", "de", "en", "es"))
+
+
+# ------------------------------------------------------------------ choice
+@pytest.mark.parametrize("header, want", [
+    ("de-AT,de;q=0.9,en;q=0.8", "de"), ("fr-FR,es;q=0.5,en;q=0.4", "es"), ("en;q=0.5,it;q=0.9", "it"),
+    ("fr", "en"), ("", "en"), (None, "en"), ("*", "en"), ("de;q=0,es", "es"), ("ES-mx", "es"), ("de;q=x,;;", "en"),
+    ("de ; q=0.3 , es; q=0.4", "es"), ("es,de", "es"), ("den,it;q=0.1", "it")])
+def test_pick(four, header, want):
+    assert lang.pick(header) == want
+
+
+def test_italian_until_english_exists(monkeypatch):
+    monkeypatch.setattr(lang, "LANGS", ("it",))
+    assert lang.pick("fr") == lang.pick("en") == lang.pick(None) == "it"
+
+
+def test_words(monkeypatch):
+    monkeypatch.setattr(lang, "WORDS", {"en": {"Riga {0} di {1}": "{1} rows, this is {0}"}})
+    assert lang.T("Riga {0} di {1}", 2, "{0}") == "Riga 2 di {0}"
+    token = lang.current.set("en")
+    try:
+        assert lang.T("Riga {0} di {1}", 2, "{0}") == "{0} rows, this is 2"
+        assert lang.T("Manca {0} {1}", 1) == "Manca 1 {1}"
+    finally:
+        lang.current.reset(token)
+
+
+# ------------------------------------------------------------------ pages
+@pytest.mark.parametrize("path", PAGES)
+@pytest.mark.parametrize("code", lang.LANGS)
+def test_page_follows_browser(path, code):
+    cl = TestClient(main.app, base_url="http://localhost")
+    r = cl.get(path, headers={"Accept-Language": code})
+    assert r.status_code == 200 and f'<html lang="{code}">' in r.text and "set-cookie" not in r.headers
+    again = cl.get(path, headers={"Accept-Language": code, "If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304
+    for x in (r, again):
+        assert sorted(x.headers["vary"].split(", ")) == ["Accept-Encoding", "Accept-Language"]
+
+
+@pytest.mark.parametrize("controller", [("", ""), ("Pinco", "pinco@example.com")])
+@pytest.mark.parametrize("path", PAGES)
+def test_each_language_has_its_own_etag(env, four, monkeypatch, tmp_path, path, controller):  # noqa: F811
+    for code in ("it", "en"):
+        (tmp_path / code).mkdir()
+        for name in PAGES.values():
+            page = (ROOT / "static/it" / name).read_text("utf-8")
+            (tmp_path / code / name).write_text(page.replace('lang="it"', f'lang="{code}" data-test="{code * 2}"' if code == "en" else 'lang="it"'), "utf-8")
+    monkeypatch.setattr(main, "STATIC", str(tmp_path))
+    monkeypatch.setattr(main, "static", StaticFiles(directory=tmp_path))
+    monkeypatch.setattr(cloud, "CONTROLLER", controller)
+    cl, _ = env
+    tag = cl.get(path, headers={"Accept-Language": "it"}).headers["etag"]
+    other = cl.get(path, headers={"Accept-Language": "fr", "If-None-Match": tag})
+    assert other.status_code == 200 and '<html lang="en"' in other.text
+    assert cl.get(path, headers={"Accept-Language": "it", "If-None-Match": tag}).status_code == 304
+
+
+def test_messages_follow_the_request(env, four, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(lang, "WORDS", {"en": {"Troppe": "Too many"}, "es": {"Troppe": "Demasiadas"}})
+    cl, _ = env
+    monkeypatch.setattr(cloud, "guests_allowed", lambda: lang.T("Troppe"))  # called by a sync endpoint, in another thread
+    said = {code: cl.get("/api/config", headers={"Accept-Language": code}).json()["guest"] for code in ("en", "it", "es")}
+    assert said == {"en": "Too many", "it": "Troppe", "es": "Demasiadas"}
+
+    def full(addr):
+        raise HTTPException(429, lang.T("Troppe"))
+    monkeypatch.setattr(cloud, "limit_address", full)  # called by the middleware
+    r = cl.get("/", headers={"Accept-Language": "es"})
+    assert r.status_code == 429 and r.json()["detail"] == "Demasiadas" and "Accept-Language" in r.headers["vary"]
+
+
+# ------------------------------------------------------------------ build: build.mjs on a tiny site of its own
+HEAD = '<!DOCTYPE html>\n<html lang="it">\n<script src="{{head.ts}}"></script>\n<!-- preload -->\n<script src="{{main.ts}}"></script>\n'
+
+
+@pytest.fixture
+def site(tmp_path):
+    if not shutil.which("node") or not (ROOT / "node_modules/esbuild").exists():
+        pytest.skip("needs node and npm ci")
+
+    def build(main_ts, page="", **words):
+        files = {"web/src/main.ts": "import {LANG, LOCALE, t} from './lib/lang';\n" + main_ts, "web/src/head.ts": "", "web/style.css": "", "web/versions.json": '{"terms": "2026-12-24"}',
+                 "web/src/lib/lang.ts": (ROOT / "web/src/lib/lang.ts").read_text("utf-8"), **{"web/" + p: HEAD + page for p in PAGES.values()},
+                 **{f"app/words/{k}.json": json.dumps(w) for k, w in words.items()}}
+        for name, text in files.items():
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name).write_text(text, "utf-8")
+        return subprocess.run(["node", ROOT / "build.mjs"], cwd=tmp_path, capture_output=True, encoding="utf-8")
+
+    def read(code):
+        """(the page, what its script prints)"""
+        page = (tmp_path / f"static/{code}/index.html").read_text("utf-8")
+        script = tmp_path / re.search(r'/(static/dist/main-[^"]+)', page)[1]
+        return page.split("</script>\n")[-1], subprocess.run(["node", script], capture_output=True, encoding="utf-8", check=True).stdout.splitlines()
+    return build, read
+
+
+def test_build_translates_scripts(site):
+    build, read = site
+    r = build(r"""const n = Number('3'), set = (s: string) => s, o = {t: (s: string) => s};
+console.log(t('L\'app "vede" {0} di {1}', n, 'A\\B{0}')); console.log(`<b>${t('Ciao')} ${n > 2 ? `${t('Uno {0}', t('Ciao'))}` : ''}</b>`);
+console.log(t(
+  'Ciao'), set('Ciao'), o.t(set('Ciao')), LANG, LOCALE);""",
+              en={'L\'app "vede" {0} di {1}': 'Of {1}, the app\'s "eye" \\ sees `${0}`', "Ciao": "Hi\n</script>", "Uno {0}": "One {0}"})
+    assert r.returncode == 0, r.stderr
+    assert read("it")[1] == ['L\'app "vede" 3 di A\\B{0}', "<b>Ciao Uno Ciao</b>", "Ciao Ciao Ciao it it-IT"]
+    assert read("en")[1] == ['Of A\\B{0}, the app\'s "eye" \\ sees `$3`', "<b>Hi", "</script> One Hi", "</script></b>", "Hi", "</script> Ciao Ciao en en-GB"]
+
+
+def test_build_translates_pages(site):
+    build, read = site
+    page = '<p>{{t Prima <b>riga</b>\n  e seconda}}</p><p>{{t Versione del {{date terms}}.}}</p><a title="{{t Di\' "no" & basta}}">x</a>'
+    r = build("", page, en={"Prima <b>riga</b> e seconda": "First <b>line</b> isn't \"last\"", "Versione del {{date terms}}.": "{{date terms}} version.", "Di' \"no\" & basta": "Say \"no\" &amp; <go>"})
+    assert r.returncode == 0, r.stderr
+    day = '<time datetime="2026-12-24">'
+    assert read("it")[0] == f'<p>Prima <b>riga</b>\n  e seconda</p><p>Versione del {day}24 dicembre 2026</time>.</p><a title="Di&#39; &quot;no&quot; &amp; basta">x</a>'
+    assert read("en")[0] == f'<p>First <b>line</b> isn\'t "last"</p><p>{day}24 December 2026</time> version.</p><a title="Say &quot;no&quot; &amp; &lt;go&gt;">x</a>'
+
+
+def test_build_lists_every_missing_text(site):
+    build, _ = site
+    r = build("t('Uno');\nt('Due {0}', 1); t('Tre');", "{{t Quattro}}", en={"Tre": "Three", "Due {0}": "Two {1}"}, de={"Uno": "Eins", "Due {0}": "Zwei {0}"})
+    assert r.returncode == 1
+    assert [x for x in ("en: web/src/main.ts:2: Uno", "en: web/src/main.ts:3: Due {0}", "de: web/src/main.ts:3: Tre", "en: web/index.html:6: Quattro", "de: web/condizioni.html:6: Quattro") if x not in r.stderr] == []
+    assert "de: web/src/main.ts:2" not in r.stderr and "en: web/src/main.ts:3: Tre" not in r.stderr
+
+
+@pytest.mark.parametrize("call", ["t(s)", 't("Ciao")', "t(`Ciao`)", "t('Ci' + 'ao')", "t(s ? 'a' : 'b')", "t('\\x41')"])
+def test_build_refuses_a_text_it_cannot_read(site, call):
+    r = site[0](f"const s = String(1);\n{call};")
+    assert r.returncode == 1 and "web/src/main.ts:3" in r.stderr
+
+
+def test_build_wants_the_import(site, tmp_path):
+    (tmp_path / "web/src").mkdir(parents=True)
+    (tmp_path / "web/src/other.ts").write_text("const o = {f: (t: (n: number) => number) => t(1)};\nconsole.log(o, t('Ciao'))", "utf-8")
+    r = site[0]("import './other';")
+    assert r.returncode == 1 and "web/src/other.ts:2" in r.stderr and "other.ts:1" not in r.stderr

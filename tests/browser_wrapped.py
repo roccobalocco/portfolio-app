@@ -133,7 +133,7 @@ def tell(pg):
 
 
 def story(b, kind, w=390, h=844, scheme="light", motion="reduce", init="", **ctx):
-    c = b.new_context(viewport={"width": w, "height": h}, color_scheme=scheme, reduced_motion=motion, accept_downloads=True, **ctx)
+    c = b.new_context(locale="it-IT", viewport={"width": w, "height": h}, color_scheme=scheme, reduced_motion=motion, accept_downloads=True, **ctx)
     pg = c.new_page()
     pg.errors = []
     pg.on("console", lambda m: m.type == "error" and pg.errors.append(m.text))

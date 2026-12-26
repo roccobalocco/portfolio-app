@@ -213,7 +213,7 @@ def test_guest_and_account_do_not_mix(env, monkeypatch):  # noqa: F811
 # ------------------------------------------------------------------ what guests cannot do
 @pytest.mark.parametrize("method,url", [
     ("GET", "/api/me"), ("DELETE", "/api/account"), ("POST", "/api/tickets"), ("GET", "/api/config"), ("POST", "/api/guest"), ("GET", "/healthz"), ("GET", "/"), ("GET", "/api/altro"),
-    ("GET", "//api/me"), ("GET", "/api/assets/../me"), ("GET", "/static/index.html"), ("PATCH", "/api/assets")])
+    ("GET", "//api/me"), ("GET", "/api/assets/../me"), ("GET", "/static/it/index.html"), ("PATCH", "/api/assets")])
 def test_other_addresses_are_closed(web, method, url):
     assert Browser().call(method, url, json={"isin": ISIN}).status_code in (400, 403)
 

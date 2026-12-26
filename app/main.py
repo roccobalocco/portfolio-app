@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field, NonNegativeInt, TypeAdapter, ValidationEr
 from starlette.formparsers import MultiPartParser
 from starlette.routing import Match
 
-from . import analytics, cloud, db, demo, exposure, frontier, guest, importer, insights, ledger, prices, readers, share, vault
+from . import analytics, cloud, db, demo, exposure, frontier, guest, importer, insights, lang, ledger, prices, readers, share, vault
 
 cloud.check_config()
 if cloud.enabled():
@@ -65,6 +65,7 @@ app.add_middleware(guest.Door, may=lambda scope: any(r.matches(scope)[0] is Matc
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
+    lang.current.set(lang.pick(request.headers.get("accept-language")))
     if not cloud.enabled():
         # without a login only this computer may enter: also blocks a deploy with missing settings
         # and other websites open in the same browser
@@ -97,6 +98,8 @@ async def guard(request: Request, call_next):
     resp.headers["Content-Security-Policy"] = CSP
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "same-origin"
+    if not path.startswith("/static/"):
+        resp.headers.add_vary_header("Accept-Language" + (", Accept-Encoding" if resp.status_code == 304 else ""))  # GZip adds its own only with a body
     if caller:
         resp.headers.update(cloud.quota_headers(caller.email))
     if cloud.enabled():
@@ -924,17 +927,21 @@ static = StaticFiles(directory=STATIC)
 app.mount("/static", static, name="static")
 
 
+async def _page(request, name):  # through StaticFiles: it answers 304 when the browser already has the page
+    return await static.get_response(f"{lang.current.get()}/{name}", request.scope)
+
+
 @app.get("/")
-async def index(request: Request):  # through StaticFiles: it answers 304 when the browser already has the page
-    return await static.get_response("index.html", request.scope)
+async def index(request: Request):
+    return await _page(request, "index.html")
 
 
 @app.get("/informazioni")
 async def about(request: Request):  # a page of its own: it can be read, and linked, before the login
     name, email = map(html.escape, cloud.CONTROLLER)
     if not (cloud.enabled() and name and email):
-        return await static.get_response("informazioni.html", request.scope)
-    with open(os.path.join(STATIC, "informazioni.html"), encoding="utf-8") as f:
+        return await _page(request, "informazioni.html")
+    with open(os.path.join(STATIC, lang.current.get(), "informazioni.html"), encoding="utf-8") as f:
         page = re.sub(r"<!-- titolare -->.*?<!-- /titolare -->", lambda _: f'<p>Il titolare del trattamento è <b>{name}</b>. '
                       f'Per qualsiasi domanda o richiesta sui tuoi dati scrivi a <a href="mailto:{email}">{email}</a>.</p>', f.read(), flags=re.S)
     tag = f'"{hashlib.sha256(page.encode()).hexdigest()[:32]}"'
@@ -944,4 +951,4 @@ async def about(request: Request):  # a page of its own: it can be read, and lin
 
 @app.get("/condizioni")
 async def terms(request: Request):
-    return await static.get_response("condizioni.html", request.scope)
+    return await _page(request, "condizioni.html")

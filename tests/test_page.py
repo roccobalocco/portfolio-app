@@ -6,13 +6,15 @@ import time
 import pytest
 import uvicorn
 
-from app import db, main
+from app import db, lang, main
 
 sync = pytest.importorskip("playwright.sync_api")
 
 
 @pytest.fixture
-def url():
+def url(monkeypatch, tmp_path):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "p.db"))  # an empty one for each language
+    db.init()
     server = uvicorn.Server(uvicorn.Config(main.app, host="127.0.0.1", port=0, log_level="warning"))
     t = threading.Thread(target=server.run, daemon=True)
     t.start()
@@ -23,10 +25,11 @@ def url():
     t.join(10)
 
 
-def test_every_page_opens(url):
+@pytest.mark.parametrize("code", lang.LANGS)
+def test_every_page_opens(url, code):
     ids = set()
     with sync.sync_playwright() as p, p.chromium.launch() as browser:
-        page, errors = browser.new_page(), []
+        page, errors = browser.new_page(locale=code), []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if "Content Security Policy" in m.text else None)
         page.route(lambda u: not u.startswith(url), lambda r: r.abort())  # no charts and fonts: the test must not depend on other sites

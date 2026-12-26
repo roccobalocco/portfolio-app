@@ -1,18 +1,58 @@
-// npm run build: web/src -> static/dist (hashed names) and the pages, from web/*.html
+// npm run build: web/src -> static/dist (hashed names) and the pages, from web/*.html to static/<language>.
+// One site per language: Italian is in the source, the others are in app/words/<language>.json.
 import {build} from 'esbuild';
-import {readFile, rm, writeFile} from 'node:fs/promises';
-const out = 'static/dist';
+import {mkdir, readdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {relative} from 'node:path';
+const out = 'static/dist', problems = new Set();
+const words = {it: null}; // null: the text stays as it is
+for (const f of (await readdir('app/words').catch(e => { if (e.code !== 'ENOENT') throw e; return [] })).sort()) if (/^[a-z]{2}\.json$/.test(f)) words[f.slice(0, 2)] = JSON.parse(await readFile('app/words/' + f, 'utf8'));
 await rm(out, {recursive: true, force: true});
-const common = {bundle: true, minify: true, target: 'es2022', outdir: out, metafile: true, entryNames: '[name]-[hash]', chunkNames: '[name]-[hash]', charset: 'utf8', legalComments: 'none'};
-const runs = await Promise.all([
-  build({...common, entryPoints: ['web/src/main.ts'], format: 'esm', splitting: true, loader: {'.css': 'file'}, assetNames: '[name]-[hash]', publicPath: '/static/dist'}),
-  build({...common, entryPoints: ['web/src/head.ts', 'web/style.css'], format: 'iife', external: ['/static/*']}), // classic script: it must run before the first paint
-]);
-const files = {}, versions = JSON.parse(await readFile('web/versions.json', 'utf8'));
-const day = d => `<time datetime="${d}">${new Date(d).toLocaleDateString('it', {dateStyle: 'long', timeZone: 'UTC'})}</time>`; // {{date privacy}}: the version people accept is the date they read
-for (const {metafile} of runs) for (const [path, o] of Object.entries(metafile.outputs)) if (o.entryPoint) files[o.entryPoint.replace(/^web\/(src\/)?/, '')] = {path: '/' + path, imports: o.imports.filter(i => i.kind === 'import-statement').map(i => '/' + i.path)};
-for (const page of ['index.html', 'informazioni.html', 'condizioni.html']) {
-  const html = await readFile('web/' + page, 'utf8');
-  await writeFile('static/' + page, html.replace(/\{\{(.+?)\}\}/g, (_, name) => { if (name.startsWith('date ')) return day(versions[name.slice(5)]); if (!files[name]) throw new Error('unknown file ' + name); return files[name].path })
-    .replace('<!-- preload -->', files['main.ts'].imports.map(p => `<link rel="modulepreload" href="${p}">`).join('\n')));
+
+const holes = s => [...new Set(s.match(/\{\{[^{}]*\}\}|\{\d+\}/g))].sort().join();
+const at = (file, source, i) => `${file}:${source.slice(0, i).split('\n').length}`;
+function translation(lang, text, where) {
+  const s = Object.hasOwn(words[lang], text) ? words[lang][text] : '';
+  if (!s) problems.add(`${lang}: ${where}: ${text}`);
+  else if (holes(s) !== holes(text)) problems.add(`${lang}: ${where}: ${text} (different placeholders: ${s})`);
+  return s;
 }
+const CALL = String.raw`(?<![\w$]|[^.]\.)t\(\s*`; // t( but not .t( or part of a longer name
+function script(source, file, lang) {
+  if (!/import\s*\{[^}]*\bt\b[^}]*\}\s*from\s*'[^']*\/lang'/.test(source)) { // any other t is a local name
+    for (const m of source.matchAll(new RegExp(CALL + "'", 'g'))) problems.add(`${at(file, source, m.index)}: t() is not imported from lib/lang`);
+    return source;
+  }
+  return source.replace(new RegExp(`(${CALL})(?:'((?:[^'\\\\\\n]|\\\\.)*)'(?=\\s*[,)]))?`, 'g'), (all, call, raw, i) => {
+    const where = at(file, source, i); let text;
+    try { text = JSON.parse(`"${raw.replace(/\\.|"/g, c => c === "\\'" ? "'" : c === '"' ? '\\"' : c)}"`) } catch { problems.add(`${where}: t() needs one single-quoted text, with only \\' \\\\ \\n \\u as escapes`); return all }
+    return words[lang] ? call + JSON.stringify(translation(lang, text, where)) : all;
+  });
+}
+const ATTR = {'&': '&amp;', '"': '&quot;', "'": '&#39;', '<': '&lt;', '>': '&gt;'};
+const markup = (source, file, lang) => source.replace(/\{\{t\s((?:\{\{[^{}]*\}\}|(?!\}\}).)*)\}\}/gs, (_, raw, i) => {
+  const s = words[lang] ? translation(lang, raw.trim().replace(/[ \r\n\t]+/g, ' '), at(file, source, i)) : raw;
+  return source.lastIndexOf('<', i) > source.lastIndexOf('>', i) ? s.replace(/&(?!#?\w+;)|["'<>]/g, c => ATTR[c]) : s; // inside a tag it is the value of an attribute
+});
+
+const versions = JSON.parse(await readFile('web/versions.json', 'utf8'));
+for (const lang of Object.keys(words)) {
+  const locale = lang === 'en' ? 'en-GB' : `${lang}-${lang.toUpperCase()}`;
+  const translate = {name: 'translate', setup: b => b.onLoad({filter: /\.ts$/}, async ({path}) => ({loader: 'ts', contents: script(await readFile(path, 'utf8'), relative('.', path).replaceAll('\\', '/'), lang)}))};
+  const common = {bundle: true, minify: true, target: 'es2022', outdir: out, metafile: true, entryNames: '[name]-[hash]', chunkNames: '[name]-[hash]', charset: 'utf8', legalComments: 'none',
+    define: {__LANG__: JSON.stringify(lang), __LOCALE__: JSON.stringify(locale)}, plugins: [translate]};
+  const runs = await Promise.all([
+    build({...common, entryPoints: ['web/src/main.ts'], format: 'esm', splitting: true, loader: {'.css': 'file'}, assetNames: '[name]-[hash]', publicPath: '/static/dist'}),
+    build({...common, entryPoints: ['web/src/head.ts', 'web/style.css'], format: 'iife', external: ['/static/*']}), // classic script: it must run before the first paint
+  ]);
+  const files = {};
+  const day = d => `<time datetime="${d}">${new Date(d).toLocaleDateString(locale, {dateStyle: 'long', timeZone: 'UTC'})}</time>`; // {{date privacy}}: the version people accept is the date they read
+  for (const {metafile} of runs) for (const [path, o] of Object.entries(metafile.outputs)) if (o.entryPoint) files[o.entryPoint.replace(/^web\/(src\/)?/, '')] = {path: '/' + path, imports: o.imports.filter(i => i.kind === 'import-statement').map(i => '/' + i.path)};
+  await mkdir('static/' + lang, {recursive: true});
+  for (const page of ['index.html', 'informazioni.html', 'condizioni.html']) {
+    const html = markup(await readFile('web/' + page, 'utf8'), 'web/' + page, lang);
+    await writeFile(`static/${lang}/${page}`, html.replace(/\{\{(.+?)\}\}/g, (_, name) => { if (name.startsWith('date ')) return day(versions[name.slice(5)]); if (!files[name]) throw new Error('unknown file ' + name); return files[name].path })
+      .replace('<html lang="it">', `<html lang="${lang}">`)
+      .replace('<!-- preload -->', files['main.ts'].imports.map(p => `<link rel="modulepreload" href="${p}">`).join('\n')));
+  }
+}
+if (problems.size) { console.error([...problems].join('\n')); process.exit(1) }

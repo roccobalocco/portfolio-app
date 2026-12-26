@@ -81,7 +81,7 @@ def control(q=""):
 
 
 def open_page(b, w=1366, scheme="light", base=BASE, ctx=None):
-    c = ctx or b.new_context(viewport={"width": w, "height": {1366: 860}.get(w, 844)}, color_scheme=scheme, has_touch=w < 900, accept_downloads=True, reduced_motion="reduce")
+    c = ctx or b.new_context(locale="it-IT", viewport={"width": w, "height": {1366: 860}.get(w, 844)}, color_scheme=scheme, has_touch=w < 900, accept_downloads=True, reduced_motion="reduce")
     pg = c.new_page()
     pg.outside, pg.errors = [], []
     if not ctx:

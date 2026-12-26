@@ -1,0 +1,24 @@
+"""Language of each request, from Accept-Language. The Italian text is the key: words/<language>.json has the translations, shared with build.mjs."""
+import json
+import re
+from contextvars import ContextVar
+from pathlib import Path
+
+WORDS = {f.stem: json.loads(f.read_text("utf-8")) for f in sorted((Path(__file__).parent / "words").glob("??.json"))}
+LANGS = ("it", *WORDS)
+current = ContextVar("lang", default="it")
+
+
+def pick(header):
+    """The language with the highest weight among ours, the first one if equal."""
+    best, top = "en" if "en" in LANGS else "it", 0
+    for part in (header or "").split(","):
+        m = re.fullmatch(r"([a-z]+)(?:-[a-z0-9-]+)?\s*(?:;\s*q=([01](?:\.[0-9]{0,3})?))?", part.strip().lower())
+        if m and m[1] in LANGS and float(m[2] or 1) > top:
+            best, top = m[1], float(m[2] or 1)
+    return best
+
+
+def T(text, *args):
+    text = WORDS.get(current.get(), {}).get(text, text)
+    return re.sub(r"\{([0-9]+)\}", lambda m: str(args[int(m[1])]) if int(m[1]) < len(args) else m[0], text)
