@@ -5,7 +5,7 @@ from collections import Counter
 
 from . import analytics, db, ledger, prices
 from .lang import T
-from .readers import norm
+from .readers import ISIN_RE, norm
 
 # Optional LOCAL overrides (gitignored): data/symbols.json
 #   {"<ISIN>": {"symbol": "...", "proxy": "A,B", "region": "...", "area": "..."}}
@@ -102,11 +102,13 @@ def _import_positions(positions, date, known):
             db.execute("INSERT OR REPLACE INTO manual_prices(asset_id,date,price) VALUES (?,?,?)", (a["id"], date, r["price"]))
             if latest:
                 db.execute("UPDATE assets SET manual_price=? WHERE id=?", (r["price"], a["id"]))
-    present = {r["isin"] for r in positions}
-    if positions:
+    present, refused = {r["isin"] for r in positions}, {norm(r["name"]) for r in positions if r.get("skip")}
+    # with a mistyped ISIN and an unknown name, any of the others may be in the statement
+    lost = {norm(r["name"]) for r in positions if not ISIN_RE.match(r["isin"])} - {norm(a["name"]) for a in by_isin.values()}
+    if positions and not lost:
         pos = analytics.compute_positions(analytics.assets(), analytics.transactions())
         for isin, a in by_isin.items():
-            if isin not in present and pos.get(a["id"], {}).get("qty", 0) > 0:
+            if isin not in present and norm(a["name"]) not in refused and pos.get(a["id"], {}).get("qty", 0) > 0:
                 out.append({"isin": isin, "name": a["name"],
                             "action": T("non presente nell'estratto: nessuna modifica, se l'hai venduto registra la vendita")})
     return out
@@ -185,7 +187,9 @@ def run(files_orders, positions, date, mapping=None, opening=None, known=lambda 
     try:
         ledger.rebuild()
     except ledger.LedgerError as e:  # a number read in the wrong way may be the reason
-        raise ledger.LedgerError(" ".join([str(e), *(x["warn"] for part in (positions, *files_orders) for x in part if x.get("warn"))]))
+        doubts = sorted((x for part in (positions, *files_orders) for x in part if x.get("warn")), key=lambda x: "skip" not in x)
+        raise ledger.LedgerError(" ".join([str(e), ". ".join([x["warn"] for x in doubts[:10]]
+                                                             + ([T("Altre righe da controllare: {0}", len(doubts) - 10)] if len(doubts) > 10 else []))]).strip())
     names = {a["id"]: a for a in analytics.assets()}
     pos = analytics.compute_positions(list(names.values()), analytics.transactions())
     derived = [{"name": names[t["asset_id"]]["name"], "date": t["date"], "source": t["source"], "kind": t["kind"],

@@ -6,7 +6,7 @@ import re
 import unicodedata
 import zipfile
 
-from .lang import T, number
+from .lang import T
 
 ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}\d$")
 
@@ -44,7 +44,9 @@ def blank(v):
     return not str("" if v is None else v).strip(" -–—\u00a0\t")
 
 
-def not_a_number(name, row, column, v):
+def not_a_number(name, row, column, v, pdf=False):
+    if pdf:
+        return T('{0}, riga {1}, colonna "{2}": "{3}" non è un numero. Carica l\'Excel o il CSV al posto del PDF', name, row, column, _cell(v))
     return T('{0}, riga {1}, colonna "{2}": "{3}" non è un numero. Scrivi per esempio 1234,56 oppure 1234.56', name, row, column, _cell(v))
 
 
@@ -128,10 +130,12 @@ def text_rows(text):
     return rows if any(len(r) > 1 for r in rows) and not any(map(_header, commas[:40])) else commas  # two spaces may be inside a name
 
 
-NUM = r"[+-]?[\d.,]+"
-ORDER_LINE = re.compile(rf"^(?P<n>.+?)\s+(?P<st>(?:Parzialmente\s+)?Eseguit[oa])\s+(?P<k>Acquisto|Vendita)\s+{NUM}\s+(?P<q>{NUM})\s+"
-                        rf"\S+\s+(?P<p>{NUM})\s+(?P<m>\S+)\s+(?P<d>\d\d/\d\d/\d{{4}}(?:\s+\d\d:\d\d(?::\d\d)?)?)", re.I)
+ORDER_LINE = re.compile(r"^(?P<n>.+?)\s+(?P<st>(?:Parzialmente\s+)?Eseguit[oa])\s+(?P<k>Acquisto|Vendita)\s+\S+\s+(?P<q>\S+)\s+"  # any text: a wrong number is refused later, with the reason
+                        r"\S+\s+(?P<p>\S+)\s+(?P<m>\S+)\s+(?P<d>\S+(?:\s+\d\d:\d\d(?::\d\d)?)?)", re.I)
 ORDER_HEAD = ["Titolo", "Stato", "Segno", "Q.tà eseguita", "P.zo medio", "Mercato", "Data e ora"]
+POS_HEAD = ["Titolo", "ISIN", "Simbolo", "Mercato", "Strumento", "Valuta", "Quantità", "P.zo medio di carico", "Cambio di carico", "Valore di carico", "P.zo di mercato",
+            *[""] * 5, "Rateo"]
+POS_LINE = [re.compile(rf"^(.+?)\s+({isin})\s+(\S+)\s+(\S+)\s+(.+?)\s+([A-Z]{{3}})\s+(.+)$") for isin in (r"[A-Z]{2}[A-Z0-9]{9}\d", r"(?=\S*\d)[A-Z]{2}[A-Z0-9]{7,13}")]  # the second for a mistyped ISIN
 
 
 def _pdf(data):
@@ -157,15 +161,16 @@ def _pdf(data):
     found = [[m["n"], m["st"], m["k"], m["q"], m["p"], m["m"], m["d"]] for m in map(ORDER_LINE.match, lines) if m]
     if found:
         return [ORDER_HEAD] + found
-    return [r for r in (_position_line(x) for x in lines) if r] or loose or rows
+    found = [r for r in map(_position_line, lines) if r]
+    return [POS_HEAD] + found if found else loose or rows
 
 
 def _position_line(line):
-    m = re.match(r"^(.+?)\s+([A-Z]{2}[A-Z0-9]{9}\d)\s+(\S+)\s+(\S+)\s+(.+?)\s+([A-Z]{3})\s+(.+)$", line)
+    m = POS_LINE[0].match(line) or POS_LINE[1].match(line)
     if not m:
         return None
     nums = m[7].split()
-    return list(m.groups()[:6]) + nums if len(nums) >= 7 and all(num(x) is not None for x in nums) else None
+    return [*m.groups()[:6], *nums] if len(nums) >= 7 and sum(num(x) is not None or blank(x) for x in nums) > len(nums) / 2 else None
 
 
 # ------------------------------------------------------------------ rows -> orders / positions
@@ -174,14 +179,14 @@ COLS = {  # field: accepted headers, best first
     "name": ["titolo", "descrizione", "strumentofinanziario", "nome", "security", "wertpapier", "titulo"],
     "isin": ["isin", "codiceisin"],
     "status": ["stato"],
-    "side": ["segno", "operazione", "tipooperazione", "tipo", "type", "typ"],
+    "side": ["segno", "operazione", "tipooperazione", "tipo", "side", "type", "typ"],
     "qty": ["qtaeseguita", "quantitaeseguita", "quantita", "qta", "quantity", "menge", "cantidad"],
     "price": ["pzomedio", "prezzomedio", "prezzodieseguito", "prezzo", "pzo", "price", "kurs", "precio"],
     "when": ["dataeora", "dataoperazione", "dataesecuzione", "data", "date", "datum", "fecha"],
     "fees": ["commissioni", "commissione", "fees", "gebuhren", "comisiones"],
     "market": ["mercato"],
     # positions
-    "avg_price": ["pzomediodicarico", "prezzomediodicarico", "pzomedcarico"],
+    "avg_price": ["pzomediodicarico", "prezzomediodicarico", "pzomedcarico", "averagepurchaseprice", "durchschnittlicherkaufkurs", "preciomediodecompra"],
     "cost": ["valoredicarico"],
     "last": ["pzodimercato", "prezzodimercato"],
     "broker_symbol": ["simbolo"],
@@ -229,7 +234,14 @@ def _header(row):
 NUMBERS = {"orders": ("qty", "price", "fees"), "positions": ("qty", "avg_price", "cost", "last", "accrued")}
 
 
-def _order(get, value, bad, unclear, signed=False):
+TOTAL = re.compile(r"\W*((sub|grand)[\s-]*)?(tot(al|ale|ali|ales|als)?|gesamt|summe|suma|saldo)\b", re.I)
+
+
+def _refused(why):
+    return {"skip": why, "warn": why}
+
+
+def _order(get, value, bad, missing, unclear, signed=False):
     """signed: there is no buy/sell column, a negative quantity is a sale. bad: what `value` could not read."""
     raw = {"name": str(get("name") or get("isin") or "").strip(), "isin": str(get("isin") or "").strip().upper(),
            "status": str(get("status") or "").strip()}
@@ -240,27 +252,43 @@ def _order(get, value, bad, unclear, signed=False):
     price, fees = value("price"), value("fees")
     if signed and qty:
         kind = "BUY" if qty > 0 else "SELL"
-    if not raw["name"] or (d is None and kind is None):
+    if d is None and (kind is None or signed) and TOTAL.match(raw["name"]):
+        return None
+    if d is None and kind is None:  # a note or the end of a table, unless the cells are there and cannot be read
+        filled = qty and price and not (blank(get("side")) and blank(get("when")))
+        if not raw["name"] or not (filled or bad and re.search(r"\d", f'{get("qty")}{get("price")}')):
+            return None
+    elif not raw["name"] and not (bad or kind and d and qty and price):
         return None
     out = {**raw, "kind": kind, "when": d, "qty": abs(qty or 0), "price": price, "fees": abs(fees or 0)}
-    if not qty and not unread and d and kind:
+    if qty is None and not unread and d and (kind or signed) and (not raw["status"] or re.match(r"(parz\w*)?eseguit", norm(raw["status"]))):
+        out.update(_refused(missing("qty")))
+    elif not qty and not unread and d and kind:
         out["skip"] = T("non eseguito ({0})", raw["status"] or T("quantità zero"))
     elif bad:
-        out["skip"] = ". ".join(bad)
+        out.update(_refused(". ".join(bad)))
+    elif not raw["name"]:
+        out.update(_refused(missing("name")))
     elif not (kind and d and price and price > 0):
-        out["skip"] = unclear([f for f, ok in (("qty" if signed else "side", kind), ("when", d), ("price", price and price > 0)) if not ok])
+        out.update(_refused(unclear([f for f, ok in (("qty" if signed else "side", kind), ("when", d), ("price", price and price > 0)) if not ok])))
     return out
 
 
-def _position(get, value, bad):
-    isin = str(get("isin") or "").strip().upper()
-    if not ISIN_RE.match(isin):
-        return None
-    out = {"name": str(get("name") or "").strip(), "isin": isin}
+def _position(get, value, bad, missing, no_isin, sure):
+    """sure: these are the columns of a statement, so a row that lacks something is a position to check and not another table."""
+    isin, name = str(get("isin") or "").strip().upper(), str(get("name") or "").strip()
+    out = {"name": name, "isin": isin}
     qty, avg, cost, last, accrued = map(value, NUMBERS["positions"])
+    if not ISIN_RE.match(isin):
+        total = TOTAL.match(name or isin) and not re.match(r"[A-Z]{2}\w*\d", isin)  # a fund can be called "Total Return"
+        if not sure or total or not (qty and avg if blank(isin) else qty or avg):
+            return None
+        return {**out, **_refused(missing("isin") if blank(isin) else no_isin(isin))}
     if bad:
-        return {**out, "skip": ". ".join(bad)}
-    if not qty or avg is None:
+        return {**out, **_refused(". ".join(bad))}
+    if qty is None or qty and avg is None:
+        return {**out, **_refused(". ".join(missing(f) for f, v in (("qty", qty), ("avg_price", avg)) if v is None))} if sure else None
+    if not qty:
         return None
     return {**out, "broker_symbol": str(get("broker_symbol") or ""),
             "market": str(get("market") or ""), "instrument": str(get("instrument") or ""),
@@ -273,15 +301,16 @@ POS_FIXED = {k: i for i, k in enumerate(["name", "isin", "broker_symbol", "marke
                                          "avg_price", None, "cost", "last"]) if k} | {"accrued": 16}
 
 
-def _shown(x):
-    """The number written so that it can be read in one way only."""
-    s = number(f"{x:g}")
-    return s + "0" if len(set(readings(s).values())) > 1 else s
+def _written(x, sign):
+    """The number with `sign` for the decimals and in no other way: written in the file, it also explains the other numbers."""
+    s = f"{x:.12g}"
+    s += "" if "." in s else ".00"
+    return (s + "0" if len(set(readings(s).values())) > 1 else s).replace(".", sign)
 
 
-def extract(rows, manual=None, name=""):
+def extract(rows, manual=None, name="", pdf=False):
     """manual: (kind, header row or -1, columns) chosen by the user.
-    A row that cannot be trusted has "skip" with the reason; one that could be read in two ways has "warn"."""
+    A row that cannot be trusted has "skip" with the reason. "warn": what the user should check, also in a row that is used."""
     orders, positions, found, head = [], [], [], manual and (manual[0], manual[2])
     at = manual[1] if manual else -1
     titles = rows[at] if 0 <= at < len(rows) else []
@@ -292,11 +321,10 @@ def extract(rows, manual=None, name=""):
         if h:
             head, titles = h, r
             continue
-        found.append((*(head or ("positions", POS_FIXED)), titles, r, i))
-    ways = [readings(r[col[f]]) for kind, col, _, r, _ in found for f in NUMBERS[kind] if col.get(f, len(r)) < len(r)]
-    decimals = {s for w in ways if len(w) == 1 for s in w}  # what the numbers with one reading say about the others
+        found.append((*(head or ("positions", POS_FIXED)), titles, r, i, bool(head)))
+    signs, sure = {}, False  # signs: (kind, field) -> how its numbers with one reading write the decimals
 
-    for kind, col, titles, r, i in found:
+    def convert(kind, col, titles, r, i, headed):
         bad, doubt = [], []
         file, line = f"{name} ({r.sheet})" if getattr(r, "sheet", "") else name, getattr(r, "at", i)
 
@@ -305,7 +333,7 @@ def extract(rows, manual=None, name=""):
             return r[i] if i is not None and i < len(r) else None
 
         def title(f):
-            return (_cell(titles[col[f]]) if col[f] < len(titles) else "") or fields(kind)[f]
+            return (_cell(titles[col[f]]) if col.get(f, len(titles)) < len(titles) else "") or fields(kind)[f]
 
         def value(f):
             v = get(f)
@@ -313,26 +341,54 @@ def extract(rows, manual=None, name=""):
                 return None
             w = readings(v)
             if not w:
-                return bad.append(not_a_number(file, line, title(f), v))
+                return bad.append(not_a_number(file, line, title(f), v, pdf))
             if len(set(w.values())) == 1:
                 return next(iter(w.values()))
-            if len(decimals) == 1:
-                return w[next(iter(decimals))]
-            comma, dot = _shown(w[","]), _shown(w["."])
-            if decimals:
+            own = signs.get((kind, f))
+            seen = own or set().union(*signs.values())
+            comma, dot = _written(w[","], ","), _written(w["."], ".")
+            column, text = title(f), _cell(v)
+            if len(seen) > 1:
                 return bad.append(T('{0}, riga {1}, colonna "{2}": "{3}" può essere {4} o {5}, e gli altri numeri del file usano sia il punto sia la virgola '
-                                    'per i decimali. Scrivi {4} oppure {5}', file, line, title(f), _cell(v), comma, dot))
-            doubt.append(T('{0}, riga {1}, colonna "{2}": "{3}" può essere {4} o {5}. Ho letto {4}: se non è giusto, scrivi {5} nel file e caricalo di nuovo',
-                           file, line, title(f), _cell(v), comma, dot))
-            return w[","]
+                                    "per i decimali. Carica l'Excel o il CSV al posto del PDF", file, line, column, text, comma, dot) if pdf else
+                                  T('{0}, riga {1}, colonna "{2}": "{3}" può essere {4} o {5}, e gli altri numeri del file usano sia il punto sia la virgola '
+                                    'per i decimali. Scrivi {4} oppure {5}', file, line, column, text, comma, dot))
+            sign = next(iter(seen), ",")
+            used, other = (comma, dot) if sign == "," else (dot, comma)
+            if not seen:
+                doubt.append(T('{0}, riga {1}, colonna "{2}": "{3}" può essere {4} o {5}. Ho letto {4}: se non è giusto, '
+                               "carica l'Excel o il CSV al posto del PDF", file, line, column, text, used, other) if pdf else
+                             T('{0}, riga {1}, colonna "{2}": "{3}" può essere {4} o {5}. Ho letto {4}: se non è giusto, scrivi {5} nel file e caricalo di nuovo',
+                               file, line, column, text, used, other))
+            elif not own:
+                doubt.append(T('{0}, riga {1}, colonna "{2}": "{3}" letto come {4}, perché gli altri numeri del file usano "{5}" per i decimali. Se non è giusto, '
+                               "carica l'Excel o il CSV al posto del PDF", file, line, column, text, used, sign) if pdf else
+                             T('{0}, riga {1}, colonna "{2}": "{3}" letto come {4}, perché gli altri numeri del file usano "{5}" per i decimali. Se non è giusto, '
+                               'scrivi {6} nel file e caricalo di nuovo', file, line, column, text, used, sign, other))
+            return w[sign]
+
+        def missing(f):
+            return T('{0}, riga {1}, colonna "{2}": manca il valore', file, line, title(f))
+
+        def no_isin(v):
+            return T('{0}, riga {1}, colonna "{2}": "{3}" non è un codice ISIN: servono 2 lettere, 9 lettere o cifre e una cifra finale', file, line, title("isin"), _cell(v))
 
         def unclear(missing):
             return T("{0}, riga {1}: riga non leggibile. Controlla {2}", file, line, ", ".join(map(title, missing)))
-        x = _order(get, value, bad, unclear, "side" not in col) if kind == "orders" else _position(get, value, bad)
-        if x:
-            if doubt and "skip" not in x:
-                x["warn"] = ". ".join(doubt)
-            (orders if kind == "orders" else positions).append(x)
+        x = _order(get, value, bad, missing, unclear, "side" not in col) if kind == "orders" else _position(get, value, bad, missing, no_isin, headed or sure)
+        if x and doubt and "skip" not in x:
+            x["warn"] = ". ".join(doubt)
+        return x
+    # only the rows of real orders and positions say how the decimals are written: totals and notes may come from elsewhere
+    good = [f for f in found if (f[-1] or not head) and (x := convert(*f)) and "skip" not in x]
+    sure = not head and bool(good)
+    for kind, col, _, r, _, _ in good:
+        for f in NUMBERS[kind]:
+            if len(w := readings(r[col[f]]) if col.get(f, len(r)) < len(r) else {}) == 1:
+                signs.setdefault((kind, f), set()).update(w)
+    for f in found:
+        if x := convert(*f):
+            (orders if f[0] == "orders" else positions).append(x)
     return orders, positions
 
 
@@ -362,9 +418,9 @@ def _guess(rows):
 def read_file(name, data, manual=None):
     """Returns orders, positions and the table with its columns. A readable table that is not understood
     comes back with an "error", so the user can assign the columns: manual = {kind, head, cols or None}."""
-    error = None
+    error, pdf = None, data[:4] == b"%PDF"
     try:
-        if data[:4] == b"%PDF":
+        if pdf:
             rows = _pdf(data)
         elif data[:4] == b"\xd0\xcf\x11\xe0":
             rows = list(_xls(data))
@@ -381,12 +437,12 @@ def read_file(name, data, manual=None):
             miss = [fields(kind)[f] for f in REQUIRED[kind] if f not in col]
             if kind == "orders" and not {"name", "isin"} & col.keys():
                 miss.insert(0, T("Titolo o ISIN"))
-            orders, positions = ([], []) if miss else extract(rows, (kind, at, col), name)
+            orders, positions = ([], []) if miss else extract(rows, (kind, at, col), name, pdf)
             error = T("colonne da indicare: {0}", ", ".join(miss)) if miss else None
             if not miss and all(x.get("skip") for x in orders + positions):
                 error = T("nessuna riga leggibile con queste colonne")
         else:
-            orders, positions = extract(rows, name=name)
+            orders, positions = extract(rows, name=name, pdf=pdf)
             at = next((i for i, r in enumerate(rows) if _header(r)), -1)
             if at >= 0:
                 kind, col = _header(rows[at])
