@@ -813,7 +813,8 @@ def backtest(portfolios, start=None, end=None, rebalance="none", rf=0.02, raw=Fa
         if en is not None:
             df = df[df.index <= en]
         df = df.ffill().dropna()
-        if len(df) < 3:
+        if len(df) < 3 or any(s.index[-1] < st for s in ser.values()):  # a price that ended before the period is not a flat line
+            warnings.append(T("Analisi non possibile per {0}. {1}", lang.portfolio(p["name"]), T("Periodo troppo breve")))
             continue
         w = np.array([wt for _, wt in weights])
         w = w / w.sum()

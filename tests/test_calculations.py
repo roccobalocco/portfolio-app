@@ -56,6 +56,16 @@ def test_backtest_starts_the_same_day_when_a_market_is_closed(monkeypatch):
         assert got == pytest.approx([w["A1"] * right_a + w.get("B1", 0) * right_b, right_b], abs=1e-4)
 
 
+def test_backtest_leaves_out_what_has_no_price_in_the_period(monkeypatch):
+    d = pd.bdate_range("2022-01-03", "2025-06-30")
+    x = pd.DataFrame({"A1": 100.0, "B1": np.linspace(50, 90, len(d))}, index=d)
+    x.loc["2022-06-01":, "A1"] = np.nan  # delisted
+    monkeypatch.setattr(prices, "closes", lambda s, **k: x.reindex(columns=list(s)))
+    r = analytics.backtest([{"name": "P", "components": [{"chain": [s], "weight": .5} for s in ("A1", "B1")]},
+                            {"name": "B", "components": [{"chain": ["B1"], "weight": 1}], "is_benchmark": True}], start="2024-01-02", rolls=False)
+    assert [s["name"] for s in r["results"]] == ["B"] and any("P" in w and "Periodo troppo breve" in w for w in r["warnings"])
+
+
 def test_today_change_of_a_foreign_currency(monkeypatch):
     q = {"USA": {"last": 110, "prev": 100, "currency": "USD", "time": 0}, "FX": {"last": .99, "prev": .90, "currency": "EUR", "time": 0}}
     monkeypatch.setattr(prices, "_load_quotes", lambda s, *a: {k: q[k] for k in s})
