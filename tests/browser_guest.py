@@ -537,7 +537,7 @@ def check_phone_and_own_history(b):
     pg.wait_for_selector("#b-warn >> text=senza sostituti")
     assert pg.input_value("#v-simulazioni [data-past]") == "own"
     pg.reload()
-    pg.wait_for_selector("#v-analisi", state="visible")
+    pg.wait_for_selector("#v-analisi.on[aria-busy=false]")  # the choice comes back with the code of the page
     assert pg.input_value("#v-analisi [data-past]") == "own"
     pg.context.close()
 

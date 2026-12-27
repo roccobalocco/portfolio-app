@@ -161,6 +161,10 @@ def test_units_to_buy_of_a_bond_are_nominal(url):  # 1,000 at a price of 100 (% 
         page.goto(url)
         sync.expect(page.locator("#st-table tr", has_text="Zona Stato")).to_contain_text("+1,000.0 Stato")
         sync.expect(page.locator("#st-table tr", has_text="Zona Quota")).to_contain_text("-10.0 Quota")
+        for width in (390, 1366):  # 1,000 of 4,000: a quarter of the ribbon, whatever the text needs
+            page.set_viewport_size({"width": width, "height": 844})
+            w = page.evaluate("Object.fromEntries([...document.querySelectorAll('.rib button')].map(b => [b.dataset.r, b.getBoundingClientRect().width]))")
+            assert w["Zona Stato"] / (w["Zona Stato"] + w["Zona Quota"]) == pytest.approx(.25, abs=.005), width
 
 
 @pytest.mark.parametrize("path", ["/informazioni", "/condizioni"])

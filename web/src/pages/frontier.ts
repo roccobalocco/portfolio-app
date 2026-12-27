@@ -65,7 +65,7 @@ async function run(e: Event) {
     input('fr-point').max = String(r.resampled.length - 1); input('fr-point').value = String(near); // start from the risk of today
     const others = r.portfolios.filter(p => p.name !== q.current);
     $('fr-vs').innerHTML = others.map(p => `<option value="${esc(p.name)}">${esc(shown(p.name))}</option>`).join(''); $('fr-vs').parentElement!.hidden = !others.length;
-    msg.textContent = q.choices + ' ' + t('Storico: {0} mesi, da {1} a {2}.', r.history.months, fmtMonth(r.history.from), fmtMonth(r.history.to));
+    msg.textContent = q.choices + ' ' + t('Storico: {0} mesi, da {1} a {2}.', r.history.months, fmtMonth(r.history.from), fmtMonth(r.history.to)) + (r.frontier.length < 2 || r.frontier.at(-1)!.vol - r.frontier[0]!.vol < .0005 ? ' ' + t('La frontiera è un punto solo: la combinazione meno rischiosa è anche quella che rende di più.') : '');
     $('fr-out').hidden = false; draw();
   } catch (x) { R = null; $('fr-out').hidden = true; msg.className = 'warn err'; msg.textContent = message(x) }
   finally { b.disabled = false; busy($('fr-out'), false) }
@@ -84,7 +84,7 @@ const marks = (R: Result): Mark[] => [...R.portfolios.map((p, i) => ({...p, name
 async function drawChart(R: Result) {
   const hue = series(6), assets = R.assets.map(a => ({...a, label: entry(R, a.label)})), pts = marks(R), sel = R.resampled[Number(input('fr-point').value)]!, el = $<Drawn>('fr-plot');
   const xs = [...R.assets, ...pts, ...R.frontier, ...R.resampled].map(p => p.vol), ys = [...R.assets, ...pts, ...R.frontier].map(p => p.ret).concat(R.band.flatMap(b => [b.lo, b.hi]));
-  const span = (v: number[]): Span => { const a = Math.min(...v), b = Math.max(...v), m = (b - a || .01) * .07; return [a - m, b + m] }, X = span(xs), Y = span(ys);
+  const span = (v: number[]): Span => { const a = Math.min(...v), b = Math.max(...v), m = Math.max((b - a) * .07, (.02 - b + a) / 2); return [a - m, b + m] }, X = span(xs), Y = span(ys);
   type P = FrontierPoint & {name?: string; label?: string};
   const line = (list: P[], name: string, color: string, width: number, extra?: Trace): Trace => ({x: list.map(p => p.vol), y: list.map(p => p.ret), name, type: 'scatter', mode: 'lines', line: {color, width}, hovertemplate: t('{0}<br>rischio %{x:.1%}, rendimento %{y:.1%}<extra></extra>', name), ...extra});
   const dots = (list: P[], marker: object, extra?: Trace): Trace => ({x: list.map(p => p.vol), y: list.map(p => p.ret), text: list.map(p => esc(p.name || p.label)), type: 'scatter', mode: 'markers', marker, showlegend: false, hovertemplate: t('{0}<br>rischio %{x:.1%}, rendimento %{y:.1%}<extra></extra>', '%{text}'), ...extra});
@@ -97,8 +97,8 @@ async function drawChart(R: Result) {
     dots([{...sel, name: t('Punto scelto')}], {color: hue, size: 24, symbol: 'circle-open', line: {width: 3}}), // a ring: what is under it stays visible
     dots(pts, {color: pts.map(p => p.color), size: 12, symbol: pts.map(p => p.shape[0]), line: {width: pts.map(p => p.ref ? 2 : 1), color: pts.map(p => p.ref ? p.color : C.panel)}}),
   ], {hovermode: 'closest', uirevision: runs, margin: {l: 60, r: 16, t: 8, b: 52}, legend: {orientation: 'h', y: -.2, font: {size: 12}},
-    xaxis: {range: X, gridcolor: C.line, zeroline: false, tickformat: '.0%', title: {text: t('Rischio (volatilità annua)'), standoff: 8}},
-    yaxis: {range: Y, gridcolor: C.line, zerolinecolor: C.muted, tickformat: '.0%', title: {text: t('Rendimento medio annuo'), standoff: 6}}});
+    xaxis: {range: X, gridcolor: C.line, zeroline: false, tickformat: '.1~%', title: {text: t('Rischio (volatilità annua)'), standoff: 8}},
+    yaxis: {range: Y, gridcolor: C.line, zerolinecolor: C.muted, tickformat: '.1~%', title: {text: t('Rendimento medio annuo'), standoff: 6}}});
   if (!el._fullLayout) return; // charts not downloaded
   annotate(el, labels(R, el._fullLayout._size, X, Y, [...pts, ...assets.map(a => ({...a, name: a.label, small: true}))])); // the room is known only once it is drawn
   if (!el.dataset.on) { // a click on the thick line chooses the point, like the slider

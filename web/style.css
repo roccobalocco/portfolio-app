@@ -93,9 +93,9 @@ section.view.on { display: block }
 .slab .sum b { display: block; font-size: 18px; font-variant-numeric: tabular-nums }
 #ribbon { margin-top: 20px }
 .rib { display: flex; gap: 2px }
-.rib button { flex: 1 1 0; border: 0; border-radius: 3px; min-height: 48px; padding: 0 8px; background: var(--slab-ink); color: var(--slab); font-size: 13px; text-align: left; overflow: hidden; container-type: inline-size }
-.rib button span { display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-@container (min-width: 56px) { .rib button span { display: block } }
+.rib button { flex: 1 1 0; border: 0; border-radius: 3px; min-width: 0; min-height: 48px; padding: 0; background: var(--slab-ink); color: var(--slab); font-size: 13px; text-align: left; overflow: hidden; container-type: inline-size }
+.rib button span { display: none; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+@container (min-width: 72px) { .rib button span { display: block } }
 .rib button:first-child { border-radius: 10px 3px 3px 3px } .rib button:last-child { border-radius: 3px 10px 3px 3px }
 .rib button[aria-pressed=false] { background: color-mix(in srgb, var(--slab-ink) 62%, var(--slab)) }
 .rib button:focus-visible { outline-color: var(--slab-ink) }

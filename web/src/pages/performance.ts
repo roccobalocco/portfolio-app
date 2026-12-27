@@ -72,7 +72,7 @@ function render(r: Performance) {
     r.yearly.toReversed().map(y => `<tr><td>${y.year}</td><td class="num">${eur(y.value)}</td><td class="num">${eurS(y.flows)}</td><td class="num ${sgn(y.gain)}">${eurS(y.gain)}</td><td class="num ${sgn(y.return)}">${pct(y.return)}</td></tr>`).join('') + '</tbody>';
   const signed = (v: Num[]) => ({color: v.map(x => (x ?? 0) < 0 ? C.dneg : C.dpos)}), months = r.monthly.map(m => m.return), years = r.yearly.map(y => y.gain);
   swap('p-heat', {type: 'bar', x: r.monthly.map(m => monthName(m.month)), y: months, marker: signed(months), hovertemplate: '%{y:+.2%}<extra></extra>'}, {xaxis: CATS, yaxis: {...axis, tickformat: '+.1%'}});
-  swap('p-years', {type: 'bar', name: t('Guadagno'), x: r.yearly.map(y => String(y.year)), y: years, marker: signed(years), hovertemplate: t('Guadagno %{y:+,.2f} €<extra></extra>')}, {margin: {l: 76, r: 16, t: 8, b: 36}, xaxis: CATS, yaxis: {...axis, tickformat: ',.0f', title: {text: t('Guadagno €')}}});
+  swap('p-years', {type: 'bar', name: t('Guadagno'), x: r.yearly.map(y => String(y.year)), y: years, marker: signed(years), customdata: years.map(v => eurS(v)), hovertemplate: t('Guadagno {0}', '%{customdata}') + '<extra></extra>'}, {margin: {l: 76, r: 16, t: 8, b: 36}, xaxis: CATS, yaxis: {...axis, tickformat: ',.0f', title: {text: t('Guadagno €')}}});
   mark($('v-andamento'));
 }
 const CATS = {type: 'category', nticks: narrow() ? 4 : 6, tickangle: 0, gridcolor: 'rgba(0,0,0,0)'}, monthName = (m: string) => `${MN[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;

@@ -86,10 +86,10 @@ function drawMC(r: MonteCarlo) {
   const b = r.bands, band = series(0), fill = (a: number) => band.replace('rgb', 'rgba').replace(')', `,${a})`);
   const line = (y: Num[], more: Trace): Trace => ({x: xs, y, type: 'scatter', line: {width: 0}, hovertemplate: '%{y:,.0f} €', ...more}), edge = {hoverinfo: 'skip', hovertemplate: undefined, showlegend: false};
   forms('mc-fan', ['area', 'tabella'], f => f === 'tabella' ? fanTable(r) : chart('mc-fan', '', [
-    line(b['95'], edge), line(b['5'], {fill: 'tonexty', fillcolor: fill(0.15), name: t('5–95° percentile')}),
-    line(b['75'], edge), line(b['25'], {fill: 'tonexty', fillcolor: fill(0.3), name: t('25–75° percentile')}),
-    line(b['50'], {line: {color: band, width: 2.5}, name: t('Mediana')}), line(r.invested, {line: {color: C.muted, width: 2, dash: 'dot'}, name: t('Versato')}),
-    line(b['95'], {name: t('95°'), showlegend: false}),
+    line(b['95'], edge), line(b['5'], {...edge, showlegend: true, fill: 'tonexty', fillcolor: fill(0.15), name: t('5–95° percentile')}),
+    line(b['75'], edge), line(b['25'], {...edge, showlegend: true, fill: 'tonexty', fillcolor: fill(0.3), name: t('25–75° percentile')}),
+    line(b['95'], {name: t('95°'), showlegend: false}), line(b['75'], {name: t('75°'), showlegend: false}), // the tooltip: a row for each edge
+    line(b['50'], {line: {color: band, width: 2.5}, name: t('Mediana')}), line(b['25'], {name: t('25°'), showlegend: false}), line(b['5'], {name: t('5°'), showlegend: false}), line(r.invested, {line: {color: C.muted, width: 2, dash: 'dot'}, name: t('Versato')}),
   ], {}));
   const paid = r.invested.at(-1), e = r.histogram.edges, mids = e.slice(0, -1).map((x, i) => (x + e[i + 1]!) / 2);
   const paidLine = {shapes: [{type: 'line', x0: paid, x1: paid, yref: 'paper', y0: 0, y1: 1, line: {color: C.muted, dash: 'dot', width: 2}}],
