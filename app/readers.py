@@ -44,6 +44,11 @@ def blank(v):
     return not str("" if v is None else v).strip(" -–—\u00a0\t")
 
 
+def absent(v):
+    """Empty, or the "not available" that brokers and issuers write in a cell."""
+    return blank(v) or norm(v) in ("na", "nd", "nan")
+
+
 def not_a_number(name, row, column, v, pdf=False):
     if pdf:
         return T('{0}, riga {1}, colonna "{2}": "{3}" non è un numero. Carica l\'Excel o il CSV al posto del PDF', name, row, column, _cell(v))
@@ -349,6 +354,8 @@ def extract(rows, manual=None, name="", pdf=False):
             head, titles = h, r
             continue
         found.append((*(head or ("positions", POS_FIXED)), titles, r, i, bool(head)))
+    days = [m for kind, col, _, r, _, _ in found if kind == "orders" and col.get("when", len(r)) < len(r) and (m := re.match(r"\s*(\d{1,2})/(\d{1,2})/\d{4}", str(r[col["when"]])))]
+    month_first = any(int(m[2]) > 12 for m in days) and not any(int(m[1]) > 12 for m in days)
     signs, sure = {}, False  # signs: (kind, field) -> how its numbers with one reading write the decimals
 
     def convert(kind, col, titles, r, i, headed):
@@ -364,7 +371,7 @@ def extract(rows, manual=None, name="", pdf=False):
 
         def value(f):
             v = get(f)
-            if blank(v):
+            if absent(v) if f in ("cost", "last", "accrued", "fees") else blank(v):
                 return None
             w = readings(v)
             if not w:
@@ -402,6 +409,8 @@ def extract(rows, manual=None, name="", pdf=False):
 
         def unclear(missing):
             return T("{0}, riga {1}: riga non leggibile. Controlla {2}", file, line, ", ".join(map(title, missing)))
+        if month_first and kind == "orders" and "/" in str(get("when")):
+            bad.append(T('{0}, riga {1}, colonna "{2}": in questo file le date sembrano scritte con il mese prima del giorno ("{3}"). Scrivile come giorno/mese/anno oppure anno-mese-giorno', file, line, title("when"), _cell(get("when"))))
         x = _order(get, value, bad, missing, unclear, "side" not in col) if kind == "orders" else _position(get, value, bad, missing, no_isin, headed or sure)
         if x and doubt and "skip" not in x:
             x["warn"] = ". ".join(doubt)

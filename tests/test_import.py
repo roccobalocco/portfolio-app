@@ -351,6 +351,26 @@ def test_empty_cells_and_footers_are_fine():
     assert o[0]["skip"] == "non eseguito (Revocato)"
 
 
+def test_not_available_is_empty_only_where_a_value_is_optional():
+    for none in ("N/A", "n.d.", "#N/D", "NaN"):
+        o = readers.read_file("a.csv", lines(("2", "110,5", none)))[0][0]
+        assert o["fees"] == 0 and "skip" not in o, none
+        head = "Titolo;ISIN;Quantità;Prezzo medio di carico;Valore di carico;Prezzo di mercato;Rateo\n"
+        p = readers.read_file("a.csv", f"{head}Mondo;IE0000000018;10;100,5;{none};{none};{none}".encode())[1][0]
+        assert (p["qty"], p["avg_price"], p["cost_value"], p["price"], p["accrued"]) == (10, 100.5, None, None, 0) and "skip" not in p, none
+        for q, price in ((none, "110,5"), ("2", none)):
+            assert "non è un numero" in readers.read_file("a.csv", lines((q, price, "")))[0][0]["skip"]
+    assert "non è un numero" in readers.read_file("a.csv", lines(("2", "110,5", "5x")))[0][0]["skip"]
+
+
+def test_dates_with_the_month_first_are_refused_and_never_swapped():
+    head = "Date,Security,Type,Quantity,Price\n"
+    read = lambda *days: [x.get("skip") for x in readers.read_file("a.csv", (head + "\n".join(f"{d},Alpha,Buy,3,12.5" for d in days)).encode())[0]]
+    assert all("mese prima del giorno" in s for s in read("05/12/2026", "05/13/2026"))   # the second says how the first is written
+    assert read("05/12/2026", "13/05/2026") == [None, None] and read("05/12/2026") == [None]
+    assert [bool(s) for s in read("05/12/2026", "13/05/2026", "05/13/2026")] == [False, False, True]
+
+
 def test_unreadable_row_says_where_and_what():
     o = readers.read_file("a.csv", lines(("2", "", "")) + "\nFondo Alfa;Boh;1;2;;15/12/2026\nFondo Alfa;Acquisto;1;2;;ieri".encode())[0]
     assert [x["skip"] for x in o] == [f"a.csv, riga {n}: riga non leggibile. Controlla {c}" for n, c in ((2, "Prezzo"), (3, "Segno"), (4, "Data"))]
