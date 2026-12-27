@@ -13,7 +13,7 @@ const EXP_OPS = `<span class="tag exp" title="${esc(t('Stima: solo una parte del
 const METHOD: Record<string, string> = {real: t('Reale'), upload: t('Reale (caricato)'), index: t('Indice'), estimate: t('Stima da indice'), direct: t('Titolo diretto'), missing: t('Non disponibile'), none: t('Senza società')};
 let EX: Exposure = {assets: [], countries: {}}, dim = 'country', exLimit = 200, exCos: {key: string; rows: Holding[]} = {key: '', rows: []};
 export async function load(keepCompanies = false) {
-  const v = $('v-esposizione'); if (!EX.assets.length) busy(v, true);
+  const v = EX.assets.length ? null : $('v-esposizione'); busy(v, true);
   try { EX = await api<Exposure>('/api/exposure'); if (!keepCompanies) exCos.key = ''; await renderExposure(); renderSources(); api<Overlap>('/api/exposure/overlap').then(renderOverlap).catch(e => { $('x-pairs-note').textContent = t('Errore: {0}', message(e)) }) }
   catch (e) { $('x-warn').innerHTML = `<div class="warn err">${esc(message(e))}</div>` } finally { busy(v, false) }
 }

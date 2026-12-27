@@ -197,6 +197,11 @@ dialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap:
 :is(main, .view, .grid).wait::after, .signed-out:has(> #login[hidden])::after { position: fixed }
 .wait .wait::after { content: none }
 @keyframes late { from { opacity: 0 } }
+.waiting { position: fixed; inset: calc(50% + 46px) 16px auto; z-index: 6; width: fit-content; max-width: 340px; margin: auto; padding: 8px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); text-align: center; font-size: 14px; animation: late .2s .25s backwards }
+.waiting span { display: block; color: var(--muted); font-variant-numeric: tabular-nums }
+.view:not(.on) + .waiting { display: none }
+html:has(.view.on.wait) { overflow: hidden; scrollbar-gutter: stable }
+.starts { margin: 0 0 8px; font-size: 13px; color: var(--muted) } .starts .tag { color: var(--ink) }
 @media (prefers-reduced-motion: reduce) { .wait::after, .signed-out:has(> #login[hidden])::after { background-image: url(/static/icon.svg) } }
 .toast { position: fixed; bottom: 16px; right: 16px; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-weight: 600; opacity: 0; transition: opacity .2s; z-index: 50 }
 .toast.show { opacity: 1 }

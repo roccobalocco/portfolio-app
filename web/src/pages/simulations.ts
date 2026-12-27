@@ -54,6 +54,7 @@ async function runLab() {
       {name: CUR, components: S.comps.map(c => ({chain: c.chain, weight: c.weight, label: c.label}))},
       {name: LAB, components: components()}], rebalance: 'Y', rf: riskFree(), rolls: false, own_only: ownOnly()}});
     if (r.error !== undefined) throw new Error(r.error);
+    $('lab-from').textContent = t('dal {0}', fmtDate(r.start));
     forms('lab-plot', ['linee', 'colonne', 'area'], f => f === 'colonne' ? yearColumns('lab-plot', t('Il rendimento di ogni anno solare: a sinistra i pesi attuali, a destra, a righe, il laboratorio.'), r.results, (_, i) => i) : f === 'area' ? drawGap(r) :
       chart('lab-plot', '', r.results.map(s => ({x: r.dates, y: s.index.map(v => (v ?? 0) * 10000), name: shown(s.name), type: 'scatter', mode: 'lines', line: {color: colorFor(s.name), width: 2}, hovertemplate: '%{y:,.0f} €'})), {margin: {l: 56, r: 16, t: 8, b: 30}}));
     $('lab-metrics').innerHTML = `<thead><tr><th></th>${r.results.map(s => `<th class="num"><span class="sw" style="background:${colorFor(s.name)}"></span>${esc(shown(s.name))}</th>`).join('')}</tr></thead><tbody>` +

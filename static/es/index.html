@@ -7,18 +7,18 @@
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/dist/style-LLY4UHY6.css">
+<link rel="stylesheet" href="/static/dist/style-4WWLBM6X.css">
 <script src="/static/dist/head-J3GPGB7G.js"></script>
-<link rel="modulepreload" href="/static/dist/chunk-FAV7VTV3.js">
+<link rel="modulepreload" href="/static/dist/chunk-W7ZHJ555.js">
 <link rel="modulepreload" href="/static/dist/chunk-NNC4D2EU.js">
 <link rel="modulepreload" href="/static/dist/chunk-2YVAJSL7.js">
-<link rel="modulepreload" href="/static/dist/chunk-WIS42VUK.js">
-<link rel="modulepreload" href="/static/dist/chunk-LKMWMFCS.js">
+<link rel="modulepreload" href="/static/dist/chunk-ASD5K2HX.js">
+<link rel="modulepreload" href="/static/dist/chunk-HT4GCXNR.js">
 <link rel="modulepreload" href="/static/dist/chunk-CY2Q7AXI.js">
 <link rel="modulepreload" href="/static/dist/chunk-MZUUXJFG.js">
-<link rel="modulepreload" href="/static/dist/chunk-6YYUJLWJ.js">
+<link rel="modulepreload" href="/static/dist/chunk-KZMJWCTA.js">
 <link rel="modulepreload" href="/static/dist/chunk-AOWAC5N7.js">
-<script type="module" src="/static/dist/main-G2XDEX4V.js"></script>
+<script type="module" src="/static/dist/main-VDKHAHPH.js"></script>
 </head>
 <body class="signed-out">
 <div id="login" class="login" hidden>
@@ -226,10 +226,12 @@
   <div class="cards">
   <article class="card" data-card="growth" data-title="Crecimiento del capital" data-wide>
     <div class="head"><h3 id="b-growth-title">Crecimiento del capital</h3><label class="tick"><input type="checkbox" id="b-log" data-keep> escala logarítmica</label></div>
+    <p class="starts"><span class="tag">Un solo inicio</span> <span data-from></span></p>
     <div class="plot tall" id="b-growth"></div>
   </article>
   <article class="card" data-card="typical" data-title="Crecimiento en ventanas móviles" data-wide>
     <h3 id="t-title">Crecimiento en ventanas móviles</h3>
+    <p class="starts"><span class="tag">Rolling: todos los inicios</span></p>
     <div class="controls"><label>Duración de la inversión<select id="t-h"></select></label>
       <label>Línea<select id="t-line" data-keep><option value="mean">media de los inicios</option><option value="median">mediana (caso típico)</option></select></label>
       <label>Franja de<select id="t-band"></select></label></div>
@@ -237,19 +239,22 @@
   </article>
   <article class="card" data-card="metrics" data-title="Métricas de riesgo y rentabilidad" data-wide>
     <h3>Métricas de riesgo y rentabilidad</h3>
+    <p class="starts"><span class="tag">Un solo inicio</span> <span data-from></span></p>
     <div class="scroll"><table id="b-metrics" class="pin"></table></div>
     <p class="note" id="b-note"></p>
   </article>
-  <article class="card" data-card="dd" data-title="Drawdown"><h3>Drawdown (pérdida desde el máximo anterior)</h3><div class="plot" id="b-dd"></div></article>
+  <article class="card" data-card="dd" data-title="Drawdown"><h3>Drawdown (pérdida desde el máximo anterior)</h3><p class="starts"><span class="tag">Un solo inicio</span> <span data-from></span></p><div class="plot" id="b-dd"></div></article>
   <article class="card" data-card="years" data-title="Rentabilidad por año"><h3>Rentabilidad por año natural</h3><div class="plot" id="b-years"></div></article>
   <article class="card" data-card="rolling" data-title="Inicios distintos y retirada sostenible" data-extra data-exp="Los periodos se solapan y el historial más antiguo está reconstruido: son indicaciones, no previsiones" data-wide>
     <h3 id="r-title"></h3>
+    <p class="starts"><span class="tag">Rolling: todos los inicios</span></p>
     <div class="controls"><label>Duración de la inversión<select id="r-h"></select></label></div>
     <div class="plot" id="r-plot"></div>
     <div class="scroll"><table id="r-table" class="pin"></table></div>
   </article>
   <article class="card" data-card="grid" data-title="Año de entrada y de salida" data-extra data-wide>
     <h3 id="r-grid-title"></h3>
+    <p class="starts"><span class="tag">Todos los años de entrada</span></p>
     <div class="controls"><label>Cartera<select id="r-p"></select></label></div>
     <div class="plot tall" id="r-grid"></div>
   </article>
@@ -289,6 +294,7 @@
     </div>
     <div class="card">
       <h3>Actual frente a modificado</h3>
+      <p class="starts"><span class="tag">Un solo inicio</span> <span id="lab-from"></span></p>
       <div class="plot short" id="lab-plot"></div>
       <div class="scroll"><table id="lab-metrics"></table></div>
     </div>

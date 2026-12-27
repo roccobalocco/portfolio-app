@@ -218,10 +218,12 @@
   <div class="cards">
   <article class="card" data-card="growth" data-title="{{t Crescita del capitale}}" data-wide>
     <div class="head"><h3 id="b-growth-title">{{t Crescita del capitale}}</h3><label class="tick"><input type="checkbox" id="b-log" data-keep> {{t scala logaritmica}}</label></div>
+    <p class="starts"><span class="tag">{{t Partenza unica}}</span> <span data-from></span></p>
     <div class="plot tall" id="b-growth"></div>
   </article>
   <article class="card" data-card="typical" data-title="{{t Crescita rolling}}" data-wide>
     <h3 id="t-title">{{t Crescita rolling}}</h3>
+    <p class="starts"><span class="tag">{{t Rolling: tutte le partenze}}</span></p>
     <div class="controls"><label>{{t Durata dell'investimento}}<select id="t-h"></select></label>
       <label>{{t Linea}}<select id="t-line" data-keep><option value="mean">{{t media delle partenze}}</option><option value="median">{{t mediana (caso tipico)}}</option></select></label>
       <label>{{t Fascia di}}<select id="t-band"></select></label></div>
@@ -229,19 +231,22 @@
   </article>
   <article class="card" data-card="metrics" data-title="{{t Metriche di rischio e rendimento}}" data-wide>
     <h3>{{t Metriche di rischio e rendimento}}</h3>
+    <p class="starts"><span class="tag">{{t Partenza unica}}</span> <span data-from></span></p>
     <div class="scroll"><table id="b-metrics" class="pin"></table></div>
     <p class="note" id="b-note"></p>
   </article>
-  <article class="card" data-card="dd" data-title="{{t Drawdown}}"><h3>{{t Drawdown (perdita dal massimo precedente)}}</h3><div class="plot" id="b-dd"></div></article>
+  <article class="card" data-card="dd" data-title="{{t Drawdown}}"><h3>{{t Drawdown (perdita dal massimo precedente)}}</h3><p class="starts"><span class="tag">{{t Partenza unica}}</span> <span data-from></span></p><div class="plot" id="b-dd"></div></article>
   <article class="card" data-card="years" data-title="{{t Rendimenti per anno}}"><h3>{{t Rendimenti per anno solare}}</h3><div class="plot" id="b-years"></div></article>
   <article class="card" data-card="rolling" data-title="{{t Partenze diverse e prelievo sostenibile}}" data-extra data-exp="{{t Le partenze si sovrappongono e lo storico più vecchio è ricostruito: sono indicazioni, non previsioni}}" data-wide>
     <h3 id="r-title"></h3>
+    <p class="starts"><span class="tag">{{t Rolling: tutte le partenze}}</span></p>
     <div class="controls"><label>{{t Durata dell'investimento}}<select id="r-h"></select></label></div>
     <div class="plot" id="r-plot"></div>
     <div class="scroll"><table id="r-table" class="pin"></table></div>
   </article>
   <article class="card" data-card="grid" data-title="{{t Anno di entrata e di uscita}}" data-extra data-wide>
     <h3 id="r-grid-title"></h3>
+    <p class="starts"><span class="tag">{{t Tutti gli anni di entrata}}</span></p>
     <div class="controls"><label>{{t Portafoglio}}<select id="r-p"></select></label></div>
     <div class="plot tall" id="r-grid"></div>
   </article>
@@ -281,6 +286,7 @@
     </div>
     <div class="card">
       <h3>{{t Attuale contro modificato}}</h3>
+      <p class="starts"><span class="tag">{{t Partenza unica}}</span> <span id="lab-from"></span></p>
       <div class="plot short" id="lab-plot"></div>
       <div class="scroll"><table id="lab-metrics"></table></div>
     </div>

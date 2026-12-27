@@ -50,8 +50,11 @@ function route() {
   const hash = location.hash.slice(1), v = VIEWS.includes(hash) ? hash : UI.p.start;
   VIEWS.forEach(x => $('v-' + x).classList.toggle('on', x === v));
   document.querySelectorAll<HTMLAnchorElement>('#nav a, #pages a').forEach(a => { const on = a.hash === '#' + v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current') });
-  menuHere(); S.view = v;
-  if (!S.loaded[v]) { S.loaded[v] = true; open(v).catch(e => { S.loaded[v] = false; toast(t('Errore: {0}', message(e))) }) }
+  menuHere(); if (S.view !== v) scrollTo({top: 0, behavior: 'instant'}); S.view = v;
+  if (!S.loaded[v]) {
+    const box = v in PAGES ? $('v-' + v) : null; S.loaded[v] = true; busy(box, true);
+    open(v).catch(e => { S.loaded[v] = false; toast(t('Errore: {0}', message(e))) }).finally(() => busy(box, false));
+  }
   setTimeout(() => UI.fit($('v-' + v)), 30);
 }
 const forgetPages = () => Object.keys(S.loaded).forEach(k => S.loaded[k] = false);

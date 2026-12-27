@@ -122,6 +122,32 @@ def test_known_labels_are_translated_only_on_screen(url):
         assert page.locator("#st-pick option").all_inner_texts() == ["Europa"] and page.locator("#st-table [data-target]").first.get_attribute("aria-label") == "Target weight Europe"
 
 
+def test_a_page_that_loads_is_blocked_and_the_menu_is_not(url):
+    with sync.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(locale="it-IT", viewport={"width": 1366, "height": 500})
+        page.route(lambda u: not u.startswith(url), lambda r: r.abort())
+        page.goto(url + "/#movimenti")
+        sync.expect(page.locator("#v-movimenti")).to_have_attribute("aria-busy", "false")
+        page.keyboard.press("Escape")  # the welcome, when this test runs alone
+        page.evaluate("scrollTo(0, 400)")
+        assert page.evaluate("scrollY") > 100
+        held = []
+        page.route("**/api/performance*", lambda r: held.append(r))
+        page.evaluate("location.hash = 'andamento'")
+        sync.expect(page.locator("#v-andamento + .waiting")).to_contain_text("Di solito circa")
+        assert page.evaluate("[scrollY, document.querySelector('#v-andamento').inert, getComputedStyle(document.documentElement).overflowY]") == [0, True, "hidden"]
+        page.click("#nav a[href='#dashboard']")  # the menu still works, and the other page is free
+        sync.expect(page.locator("#v-dashboard")).to_be_visible()
+        assert page.evaluate("[document.querySelector('#v-dashboard').inert, getComputedStyle(document.documentElement).overflowY]") == [False, "visible"]
+        sync.expect(page.locator(".waiting")).to_be_hidden()
+        page.evaluate("location.hash = 'andamento'")
+        sync.expect(page.locator(".waiting")).to_be_visible()
+        for r in held:
+            r.continue_()
+        sync.expect(page.locator(".waiting")).to_have_count(0)
+        assert page.evaluate("[document.querySelector('#v-andamento').inert, document.querySelector('#v-andamento').className]") == [False, "view on"]
+
+
 def test_units_to_buy_of_a_bond_are_nominal(url):  # 1,000 at a price of 100 (% of the nominal value) is 1,000 of nominal value, not 10
     def call(method, path, body):
         return httpx.request(method, url + path, json=body, headers={"Accept-Language": "it"}).raise_for_status().json()

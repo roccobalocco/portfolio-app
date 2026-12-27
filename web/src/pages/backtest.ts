@@ -56,6 +56,7 @@ const METRICS: Record<Metric, [label: string, show: (v: number) => string]> & Re
   excess_cagr: [t('Extra rendimento annuo'), pct], info_ratio: [t('Information ratio'), v => num(v)]};
 function renderBacktest(r: Report) {
   $('b-warn').innerHTML = r.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('') + substitutes(r, true) + histNote(r);
+  document.querySelectorAll('#v-analisi [data-from]').forEach(x => x.textContent = t('dal {0}', fmtDate(r.start)));
   const log = input('b-log').checked;
   // a new array each time: Plotly leaves the axes alone when it gets the same one
   const lines = (key: 'wealth' | 'drawdown', fmt: string) => r.results.map(s => ({x: r.dates, y: [...s[key]], name: shown(s.name), type: 'scatter', mode: 'lines',

@@ -7,18 +7,18 @@
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/dist/style-LLY4UHY6.css">
+<link rel="stylesheet" href="/static/dist/style-4WWLBM6X.css">
 <script src="/static/dist/head-B7SQ4K5E.js"></script>
-<link rel="modulepreload" href="/static/dist/chunk-4PKMBWWS.js">
+<link rel="modulepreload" href="/static/dist/chunk-SJSO33CI.js">
 <link rel="modulepreload" href="/static/dist/chunk-NNC4D2EU.js">
 <link rel="modulepreload" href="/static/dist/chunk-O3RF46P5.js">
-<link rel="modulepreload" href="/static/dist/chunk-TJ6WMCBB.js">
-<link rel="modulepreload" href="/static/dist/chunk-DILMSYA6.js">
+<link rel="modulepreload" href="/static/dist/chunk-D6PQPLWI.js">
+<link rel="modulepreload" href="/static/dist/chunk-RDPRN2XC.js">
 <link rel="modulepreload" href="/static/dist/chunk-CY2Q7AXI.js">
 <link rel="modulepreload" href="/static/dist/chunk-RSS5RLYJ.js">
-<link rel="modulepreload" href="/static/dist/chunk-DROLYOF6.js">
+<link rel="modulepreload" href="/static/dist/chunk-I6NKQYPY.js">
 <link rel="modulepreload" href="/static/dist/chunk-CICB5QDH.js">
-<script type="module" src="/static/dist/main-EZRJXS4Q.js"></script>
+<script type="module" src="/static/dist/main-EKCZX5XF.js"></script>
 </head>
 <body class="signed-out">
 <div id="login" class="login" hidden>
@@ -226,10 +226,12 @@
   <div class="cards">
   <article class="card" data-card="growth" data-title="Crescita del capitale" data-wide>
     <div class="head"><h3 id="b-growth-title">Crescita del capitale</h3><label class="tick"><input type="checkbox" id="b-log" data-keep> scala logaritmica</label></div>
+    <p class="starts"><span class="tag">Partenza unica</span> <span data-from></span></p>
     <div class="plot tall" id="b-growth"></div>
   </article>
   <article class="card" data-card="typical" data-title="Crescita rolling" data-wide>
     <h3 id="t-title">Crescita rolling</h3>
+    <p class="starts"><span class="tag">Rolling: tutte le partenze</span></p>
     <div class="controls"><label>Durata dell'investimento<select id="t-h"></select></label>
       <label>Linea<select id="t-line" data-keep><option value="mean">media delle partenze</option><option value="median">mediana (caso tipico)</option></select></label>
       <label>Fascia di<select id="t-band"></select></label></div>
@@ -237,19 +239,22 @@
   </article>
   <article class="card" data-card="metrics" data-title="Metriche di rischio e rendimento" data-wide>
     <h3>Metriche di rischio e rendimento</h3>
+    <p class="starts"><span class="tag">Partenza unica</span> <span data-from></span></p>
     <div class="scroll"><table id="b-metrics" class="pin"></table></div>
     <p class="note" id="b-note"></p>
   </article>
-  <article class="card" data-card="dd" data-title="Drawdown"><h3>Drawdown (perdita dal massimo precedente)</h3><div class="plot" id="b-dd"></div></article>
+  <article class="card" data-card="dd" data-title="Drawdown"><h3>Drawdown (perdita dal massimo precedente)</h3><p class="starts"><span class="tag">Partenza unica</span> <span data-from></span></p><div class="plot" id="b-dd"></div></article>
   <article class="card" data-card="years" data-title="Rendimenti per anno"><h3>Rendimenti per anno solare</h3><div class="plot" id="b-years"></div></article>
   <article class="card" data-card="rolling" data-title="Partenze diverse e prelievo sostenibile" data-extra data-exp="Le partenze si sovrappongono e lo storico più vecchio è ricostruito: sono indicazioni, non previsioni" data-wide>
     <h3 id="r-title"></h3>
+    <p class="starts"><span class="tag">Rolling: tutte le partenze</span></p>
     <div class="controls"><label>Durata dell'investimento<select id="r-h"></select></label></div>
     <div class="plot" id="r-plot"></div>
     <div class="scroll"><table id="r-table" class="pin"></table></div>
   </article>
   <article class="card" data-card="grid" data-title="Anno di entrata e di uscita" data-extra data-wide>
     <h3 id="r-grid-title"></h3>
+    <p class="starts"><span class="tag">Tutti gli anni di entrata</span></p>
     <div class="controls"><label>Portafoglio<select id="r-p"></select></label></div>
     <div class="plot tall" id="r-grid"></div>
   </article>
@@ -289,6 +294,7 @@
     </div>
     <div class="card">
       <h3>Attuale contro modificato</h3>
+      <p class="starts"><span class="tag">Partenza unica</span> <span id="lab-from"></span></p>
       <div class="plot short" id="lab-plot"></div>
       <div class="scroll"><table id="lab-metrics"></table></div>
     </div>
