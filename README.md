@@ -63,7 +63,7 @@ While it is loaded, a strip says so on every page, the security names end with "
 
 There are never dates, notes, targets, personal pages or account data. "Upload from your broker" refuses this file, so another person's securities do not end up among your own transactions.
 
-"Open the story", in the same window, tells the story of the current year, the last 12 months or the whole history in at most 8 vertical cards (1080x1920) to save or send one by one: return, comparison with the MSCI World, best and worst months and securities, months with purchases, countries and companies, summary. The numbers are those of "Performance" and "Exposure"; if the data is missing or the history is too short, the card is not there.
+"Story in pictures", in the same window, tells the story of the current year, the last 12 months or the whole history in at most 8 vertical cards (1080x1920) to save or send one by one: return, comparison with the MSCI World, best and worst months and securities, months with purchases, countries and companies, summary. The numbers are those of "Performance" and "Exposure"; if the data is missing or the history is too short, the card is not there.
 
 - The amounts are **always hidden** at first (percentages and counts, weights in whole percentages also in the drawing); the security names can be hidden too. The image is drawn in the browser and is identical to the one you see: nothing is uploaded.
 - Browser test with made-up data (needs Playwright): `python tests/browser_wrapped.py .venv/Scripts/python.exe images-folder`.
@@ -150,7 +150,7 @@ To enable email and password too, set `PASSWORD_LOGIN=1` among the variables and
 1. **Authentication → Sign-in method**: enable **Email/Password**. Leave "Email link" off.
 2. **Authentication → Settings → Password policy**: minimum length 12, "Require" mode, no other requirement. The page already asks for 12 characters, but it is this setting that really enforces them, also on those who choose the password from the link they received.
 3. **Authentication → Settings → User actions**: check that **email enumeration protection** is on (it is in projects created from 15 September 2023). In the same tab keep "one account per email address".
-4. **Authentication → Templates**: Italian language and a recognisable app name, for address verification and password reset.
+4. **Authentication → Templates**: a recognisable app name (the e-mails follow the language of the page), for address verification and password reset.
 5. **Firestore → Rules**: republish `firestore.rules`, otherwise "Delete account" does not work.
 
 Things to know:
