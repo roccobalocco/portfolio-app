@@ -122,6 +122,21 @@ def test_known_labels_are_translated_only_on_screen(url):
         assert page.locator("#st-pick option").all_inner_texts() == ["Europa"] and page.locator("#st-table [data-target]").first.get_attribute("aria-label") == "Target weight Europe"
 
 
+def test_units_to_buy_of_a_bond_are_nominal(url):  # 1,000 at a price of 100 (% of the nominal value) is 1,000 of nominal value, not 10
+    def call(method, path, body):
+        return httpx.request(method, url + path, json=body, headers={"Accept-Language": "it"}).raise_for_status().json()
+    for name, mult, qty in (("Stato", .01, 1000), ("Quota", 1, 30)):  # 1,000 and 3,000 euro: half and half needs +1,000 and -1,000
+        i = call("POST", "/api/assets", {"name": name, "price_source": "manual", "manual_price": 100, "price_mult": mult, "region": "Zona " + name})["id"]
+        call("POST", "/api/transactions", {"asset_id": i, "date": "2024-01-02", "kind": "BUY", "quantity": qty, "price": 100})
+    call("PUT", "/api/strategies", [{"name": "Zone", "targets": {"Zona Stato": 50, "Zona Quota": 50}}])
+    with sync.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(locale="en-GB")
+        page.route(lambda u: not u.startswith(url), lambda r: r.abort())
+        page.goto(url)
+        sync.expect(page.locator("#st-table tr", has_text="Zona Stato")).to_contain_text("+1,000.0 Stato")
+        sync.expect(page.locator("#st-table tr", has_text="Zona Quota")).to_contain_text("-10.0 Quota")
+
+
 @pytest.mark.parametrize("path", ["/informazioni", "/condizioni"])
 @pytest.mark.parametrize("code", lang.LANGS)
 def test_only_a_translation_says_it_is_one(url, code, path):
