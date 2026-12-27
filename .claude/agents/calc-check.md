@@ -30,6 +30,6 @@ You check the numbers of a personal portfolio app. You report; you change no cod
 - Frontier: weights add up to 1, limits respected, minimum variance and maximum Sharpe against a grid.
 - Buy plan and Strategy: whole units, money not exceeded, units of bonds in nominal value.
 - Income: a payment whose date moves, coupons that change. Exposure: totals of 100%, a real issuer file with "N/A" weights.
-- Never checked so far: stock splits, resampled frontier, historical stress scenarios, secondary risk metrics.
+- Known limits, not new errors: stock splits are not handled; a dividend paid after most of the position was sold distorts the TWR. Little checked: scenarios before 2015, real split data, live quotes.
 
 **Report.** A table area / cases tried / verdict. Then each error, most important first: file:line, input, app's number, right number, who sees it, smallest fix, test. Then debatable conventions. Last, what you did not check. If everything matches, say so plainly.
