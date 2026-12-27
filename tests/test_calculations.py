@@ -40,6 +40,22 @@ def test_drawdown_counts_a_fall_on_the_first_day(cl, monkeypatch):
     assert held(cl, monkeypatch, [95, 95, 95], [(0, "BUY", 10, 100)])["kpi"]["max_drawdown"] == pytest.approx(-.05)
 
 
+@pytest.mark.parametrize("closes, price, right", [([100, 99, 99], 99, -.01), ([100, 120, 120], 120, .2)])
+def test_return_of_a_security_sold_on_the_first_day_of_the_period(cl, monkeypatch, closes, price, right):
+    held(cl, monkeypatch, closes, [(0, "BUY", 10, 100), (1, "SELL", 10, price)])
+    day = str(DAYS[-2].date())
+    a = cl.get("/api/performance", params={"start": day, "end": day}).json()["per_asset"][0]
+    assert a["return"] == pytest.approx(right) and a["contribution"] == pytest.approx(right)
+
+
+def test_scenario_of_a_year_is_that_year(monkeypatch):
+    d = pd.bdate_range("2022-12-01", "2024-01-31")
+    x = pd.DataFrame({"A1": np.arange(100., 100 + len(d))}, index=d)
+    monkeypatch.setattr(prices, "closes", lambda s, **k: x.reindex(columns=list(s)))
+    r = analytics.backtest([{"name": "P", "components": [{"chain": ["A1"], "weight": 1}]}], rolls=False)["results"][0]
+    assert next(s["return"] for s in r["scenarios"] if s["name"] == "Anno 2023") == pytest.approx(next(y["return"] for y in r["yearly"] if y["year"] == 2023))
+
+
 def test_backtest_starts_the_same_day_when_a_market_is_closed(monkeypatch):
     d = pd.bdate_range("2025-01-01", "2025-03-31")
     x = pd.DataFrame({"A1": np.linspace(100, 160, len(d)), "B1": np.linspace(50, 60, len(d))}, index=d)
@@ -81,6 +97,11 @@ def test_today_change_of_what_was_bought_today(cl, monkeypatch, bought, change, 
     monkeypatch.setattr(prices, "quotes", lambda s, *a, **k: {"AAA.MI": {"last_eur": 110, "prev_eur": 100, "time": now}})
     p = cl.get("/api/portfolio").json()
     assert p["totals"]["day_change"] == pytest.approx(change) and p["positions"][0]["day_change_pct"] == pytest.approx(pct)
+
+
+def test_a_bond_without_trades_today_keeps_the_day_of_its_price(monkeypatch):  # midnight in Italy is the day before in UTC
+    monkeypatch.setattr(prices, "_bit_series", lambda isin, sample, *a: [] if sample == "1mm" else [("2026-12-22", 99.0), ("2026-12-23", 99.5)])
+    assert dt.datetime.fromtimestamp(prices._bit_quote("IT0001")["time"], dt.timezone.utc).date().isoformat() == "2026-12-23"
 
 
 def test_a_payment_that_moves_is_expected_once(cl, monkeypatch):

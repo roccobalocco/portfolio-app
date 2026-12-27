@@ -370,6 +370,11 @@ def _quote_one(sym):
     return q
 
 
+def _noon(day):
+    """The time of a price that has only its day: the same day in every time zone near ours."""
+    return int(dt.datetime.fromisoformat(day + "T12:00+00:00").timestamp())
+
+
 def _yahoo_quote(sym):
     t = yf.Ticker(sym)
     h = t.history(period="5d", interval="1d", auto_adjust=False, actions=False)
@@ -398,7 +403,7 @@ def _yahoo_quote(sym):
         "last": last,
         "prev": prev,
         "currency": meta.get("currency") or "EUR",
-        "time": ts or int(c.index[-1].timestamp()),
+        "time": ts or _noon(c.index[-1].date().isoformat()),
     }
 
 
@@ -660,7 +665,7 @@ def _bit_quote(isin, market="MOT"):
     else:
         last = daily[-1][1]
         prev = past[-1][1] if past and past[-1][0] != daily[-1][0] else (daily[-2][1] if len(daily) > 1 else last)
-        ts = int(dt.datetime.fromisoformat(daily[-1][0]).timestamp())
+        ts = _noon(daily[-1][0])
     return {"symbol": "BIT:" + isin, "last": last, "prev": prev, "currency": "EUR", "time": ts}
 
 

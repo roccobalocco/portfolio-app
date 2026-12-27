@@ -273,7 +273,8 @@ def performance(start=None, end=None, benchmark=None):
     real = F.iloc[i0:i1 + 1].copy()
     if base_i < 0:
         real.iloc[0] -= open_tot
-    capital = Vs + (real * held).sum()
+    out = 1 / len(held)  # money out works until the end of its day, as in the TWR
+    capital = Vs + (real * held - real.clip(upper=0) * out).sum()
     irr = insights.irr([(idx[max(base_i, 0)], -Vs), *zip(real.index, -real), (idx[i1], Ve)])
 
     sub = slice(max(base_i, 0), i1 + 1)
@@ -312,7 +313,7 @@ def performance(start=None, end=None, benchmark=None):
         day_f = fl[aid].iloc[i0:i1 + 1].copy()
         if base_i < 0:
             day_f.iloc[0] -= open0.get(aid, 0.0)
-        inv = vs + (day_f * held).sum()
+        inv = vs + (day_f * held - day_f.clip(upper=0) * out).sum()
         if abs(vs) < 1e-9 and abs(ve) < 1e-9 and abs(f) < 1e-9:
             continue
         per.append({"id": aid, "name": a["name"], "symbol": a["symbol"], "start_value": vs, "end_value": ve,
@@ -696,11 +697,11 @@ SCENARIOS = [
     ("Crisi finanziaria 2007-09", "2007-10-09", "2009-03-09"),
     ("Crisi del debito euro 2011", "2011-05-02", "2011-11-25"),
     ("Crollo Cina / petrolio 2015-16", "2015-04-15", "2016-02-11"),
-    ("Q4 2018", "2018-10-01", "2018-12-27"),
+    ("Q4 2018", "2018-09-28", "2018-12-27"),
     ("Covid (feb-mar 2020)", "2020-02-19", "2020-03-23"),
     ("Rimbalzo post-Covid", "2020-03-23", "2020-12-31"),
     ("Inflazione e tassi 2022", "2022-01-03", "2022-10-12"),
-    ("Anno 2023", "2023-01-02", "2023-12-29"),
+    ("Anno 2023", "2022-12-30", "2023-12-29"),
     ("Dazi aprile 2025", "2025-02-18", "2025-04-08"),
 ]
 
