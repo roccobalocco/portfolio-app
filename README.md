@@ -61,9 +61,9 @@ While it is loaded, a strip says so on every page, the security names end with "
 - **Composition only** (default): name, ISIN, symbol, class, area, region, instrument and weight. The weights are whole percentages on purpose: ETFs are bought in whole units and have public prices, so with decimals the amounts can often be worked out. With portfolios of a few thousand euros even the whole percentage narrows down the possibilities.
 - **With amounts**: adds quantity, value and cost.
 
-There are never dates, notes, targets, personal pages or account data. "Upload from broker" refuses this file, so another person's securities do not end up among your own transactions.
+There are never dates, notes, targets, personal pages or account data. "Upload from your broker" refuses this file, so another person's securities do not end up among your own transactions.
 
-"Picture story", in the same window, tells the story of the current year, the last 12 months or the whole history in at most 8 vertical cards (1080x1920) to save or send one by one: return, comparison with the MSCI World, best and worst months and securities, months with purchases, countries and companies, summary. The numbers are those of "Performance" and "Exposure"; if the data is missing or the history is too short, the card is not there.
+"Open the story", in the same window, tells the story of the current year, the last 12 months or the whole history in at most 8 vertical cards (1080x1920) to save or send one by one: return, comparison with the MSCI World, best and worst months and securities, months with purchases, countries and companies, summary. The numbers are those of "Performance" and "Exposure"; if the data is missing or the history is too short, the card is not there.
 
 - The amounts are **always hidden** at first (percentages and counts, weights in whole percentages also in the drawing); the security names can be hidden too. The image is drawn in the browser and is identical to the one you see: nothing is uploaded.
 - Browser test with made-up data (needs Playwright): `python tests/browser_wrapped.py .venv/Scripts/python.exe images-folder`.
@@ -157,7 +157,7 @@ Things to know:
 
 - Only those with a **verified** email and an active document in `allowed` get in: signing up is not enough.
 - The page answers in the same way whether an address exists or not. However, somebody who queries Firebase directly can still find out by trying to register it: the protection does not cover registration. They still do not learn who is in `allowed`.
-- **Do not open a confirmation link that you did not ask for**: whoever registered your email with a password of their own could get in as you. If it happened, use "Forgot password?": the new password replaces theirs and closes their sessions. If instead you sign in with Google before confirming, Firebase deletes that password.
+- **Do not open a confirmation link that you did not ask for**: whoever registered your email with a password of their own could get in as you. If it happened, use "Forgot your password?": the new password replaces theirs and closes their sessions. If instead you sign in with Google before confirming, Firebase deletes that password.
 - Google and password lead to the same account and the same data, because the user ID does not change.
 - Changing the password closes the other sessions: the server notices within 5 minutes.
 - The free plan sends at most 150 password reset emails and 1,000 verification emails per day.
@@ -244,7 +244,7 @@ Commit messages follow the semantic-release convention (Conventional Commits): `
 ## Notes
 
 - Bonds (e.g. BTPs, Italian government bonds) have no quotes on Yahoo: they have a manual price (in % of the nominal value) and a proxy ETF (default `IITB.MI`) for the backtest. Without real prices the likeness of the proxy cannot be measured, and the page says so.
-- For recently launched ETFs, the backtest history is extended with a chain of proxies (automatic by region, or set by hand in the "Extra history proxy" field, e.g. `EIMI.MI`). Before about 2008, US funds on the same markets converted to euros are used, and an MSCI World with dividends estimated at 1.5% a year. For gold, silver, platinum and palladium the futures are used (`GC=F`, `SI=F`, `PL=F`, `PA=F`, from 1997-2000), for bitcoin and ethereum products `BTC-EUR` (from 2014) and `ETH-EUR` (from 2017).
+- For recently launched ETFs, the backtest history is extended with a chain of proxies (automatic by region, or set by hand in the "Extra history substitutes" field, e.g. `EIMI.MI`). Before about 2008, US funds on the same markets converted to euros are used, and an MSCI World with dividends estimated at 1.5% a year. For gold, silver, platinum and palladium the futures are used (`GC=F`, `SI=F`, `PL=F`, `PA=F`, from 1997-2000), for bitcoin and ethereum products `BTC-EUR` (from 2014) and `ETH-EUR` (from 2017).
 - Each proxy is compared with the real security: Lin's concordance coefficient on weekly returns in euros, over at least 52 weeks in common. It is like a correlation, but it also drops if the swings are wider or narrower. Below 75% the proxy is not used, from 75 to 85% the page warns that the result changes, from 85 to 95% it is fair, from 95% good. The government bond index computed from 10-year yields (FRED) does not reach 75% today. Without history and without a valid proxy the analysis is not done, and the page says for which security. Price jumps that the reference market does not confirm are corrected and counted on the page.
 - In Analysis and Simulations, "Years without data" lets you choose: extend the history with similar securities, or use only the real prices of your own securities. In the second case the period starts from the youngest security; the benchmarks stay extended.
 - Yahoo Finance data is free and unofficial: it is fine for personal analysis, not for trading.
