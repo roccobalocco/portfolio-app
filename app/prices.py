@@ -232,6 +232,8 @@ def _download_history(todo):
         s, st, full, m = item
         try:
             res = _fetch_one(s, st)
+            if not res[0] and not (m and m["last_date"]):  # yfinance hides most errors behind an empty table
+                return item, None
             if not full and res[0]:
                 # after a dividend the whole adjusted history changes: the few new days are not enough
                 _, day, _, adj = res[0][0]
@@ -343,9 +345,9 @@ def _closes(symbols, adjusted, eur):
                 if fxs not in rates:
                     rates[fxs] = closes([fxs], adjusted=False, eur=False)
                 fx = rates[fxs]
-                if not fx.empty:
-                    f = fx[fxs].reindex(wide.index.union(fx.index)).ffill().reindex(wide.index)
-                    wide[s] = wide[s] * f * mult
+                # without the exchange rate there is no price in euro: never show dollars or pence as if they were
+                f = fx[fxs].reindex(wide.index.union(fx.index)).ffill().reindex(wide.index) if not fx.empty else float("nan")
+                wide[s] = wide[s] * f * mult
     return wide
 
 
