@@ -551,12 +551,19 @@ def _check_tx(t: Tx):
         raise HTTPException(400, T("data non valida (AAAA-MM-GG)"))
 
 
+def _check_held(tid):
+    """After the opening balances are computed. The error also takes back what was written."""
+    if tid in analytics.oversold():
+        raise HTTPException(400, T("in quella data non hai abbastanza pezzi da vendere: controlla data e quantità, oppure registra prima l'acquisto"))
+
+
 @api.post("/api/transactions")
 def create_tx(t: Tx):
     _check_tx(t)
     tid = db.execute("INSERT INTO transactions(asset_id,date,kind,quantity,price,fees,note) VALUES (?,?,?,?,?,?,?)",
                      (t.asset_id, t.date, t.kind, t.quantity, t.price, t.fees, t.note))
     ledger.rebuild()
+    _check_held(tid)
     return db.one("SELECT * FROM transactions WHERE id=?", (tid,))
 
 
@@ -576,6 +583,7 @@ def update_tx(tid: int, t: Tx):
     db.execute("UPDATE transactions SET asset_id=?,date=?,kind=?,quantity=?,price=?,fees=?,note=? WHERE id=?",
                (t.asset_id, t.date, t.kind, t.quantity, t.price, t.fees, t.note, tid))
     ledger.rebuild()
+    _check_held(tid)
     return db.one("SELECT * FROM transactions WHERE id=?", (tid,))
 
 

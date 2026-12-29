@@ -94,7 +94,8 @@ def income(months=12):
     for p in analytics.portfolio()["positions"]:
         if p["qty"] <= 0:
             continue
-        if p["asset_class"] == "Obbligazionario" and "etf" not in (p["instrument"] or "").lower():
+        # "ETF" is also what an asset says when nobody chose: a coupon or the bond market say better
+        if p["asset_class"] == "Obbligazionario" and (p["coupon"] or (p["symbol"] or "").startswith("BIT:") or "etf" not in (p["instrument"] or "").lower()):
             ev = _coupons(p, today, last)
             if ev is None:
                 missing.append({"id": p["id"], "name": p["name"]})

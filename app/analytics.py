@@ -3,7 +3,8 @@ import datetime as dt
 import math
 import re
 import threading
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
+from itertools import groupby
 
 import numpy as np
 import pandas as pd
@@ -36,9 +37,48 @@ def assets():
     return db.rows("SELECT * FROM assets ORDER BY name")
 
 
-def transactions():
+def recorded():
     return db.rows("SELECT * FROM transactions ORDER BY date, "
                    "CASE source WHEN 'opening' THEN 0 WHEN 'adjust' THEN 2 ELSE 1 END, id")
+
+
+def transactions():
+    """In the order they happened. A sale of more than was held waits for the purchases of the same day: files with
+    the newest rows first, and rows typed in any order, have no time that says which came first."""
+    held, out = defaultdict(float), []
+    for _, day in groupby(recorded(), key=lambda t: (t["date"], t["source"] == "adjust")):
+        wait = []
+        for t in day:
+            aid, q = t["asset_id"], t["quantity"] or 0
+            if t["kind"] == "SELL" and q > held[aid] + 1e-9:
+                wait.append(t)
+                continue
+            held[aid] += {"BUY": q, "SELL": -q}.get(t["kind"], 0)
+            out.append(t)
+        for t in wait:
+            held[t["asset_id"]] = max(0.0, held[t["asset_id"]] - (t["quantity"] or 0))
+        out += wait
+    return out
+
+
+def covered(txs):
+    """The same rows, where a sale of more than was held sells only what there was, as in compute_positions."""
+    held, out = defaultdict(float), []
+    for t in txs:
+        if t["kind"] == "BUY":
+            held[t["asset_id"]] += t["quantity"] or 0
+        elif t["kind"] == "SELL":
+            q = min(t["quantity"] or 0, held[t["asset_id"]])
+            held[t["asset_id"]] -= q
+            t = {**t, "quantity": q}
+        out.append(t)
+    return out
+
+
+def oversold():
+    """Ids of the sales of more than was held."""
+    txs = transactions()
+    return {t["id"] for t, c in zip(txs, covered(txs)) if t["kind"] == "SELL" and t["quantity"] > c["quantity"] + 1e-6}
 
 
 def compute_positions(asset_list, txs):
@@ -95,7 +135,7 @@ def portfolio(force=False):
         elif a["price_source"] == "manual":
             hist = manual.get(a["id"], [])
             last = hist[-1]["price"] if hist else a["manual_price"]
-            prev = hist[-2]["price"] if len(hist) > 1 else last
+            prev = hist[-2]["price"] if len(hist) > 1 and hist[-1]["date"] == today() else last  # an older price did not move today
             qtime = hist[-1]["date"] if hist else None
         no_price = last is None and p["qty"] > 0
         if no_price:  # fallback: costo medio
@@ -174,7 +214,7 @@ def _bday_index(start, end):
 def real_history():
     """Daily value / invested / TWR index of the real portfolio, rebuilt from transactions."""
     al = {a["id"]: a for a in assets()}
-    txs = transactions()
+    txs = covered(transactions())
     if not txs:
         return None
     first = min(t["date"] for t in txs)

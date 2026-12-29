@@ -3,6 +3,8 @@
 The statement says how much is held on a given day. Walking back from it through the known transactions
 gives what was already there at the start of the history: that becomes the opening balance. When older
 transactions are added later the opening balance shrinks by itself, so nothing is counted twice."""
+from itertools import groupby
+
 from . import analytics, db
 from .lang import T
 
@@ -38,6 +40,21 @@ def _it(d):
     return f"{d[8:10]}/{d[5:7]}/{d[:4]}"
 
 
+def _back(txs, held):
+    """From the last to the first. A purchase of more than is held comes after the sales of the same day: see analytics.transactions."""
+    for _, day in groupby(reversed(txs), key=lambda t: t["date"]):
+        wait = []
+        for t in day:
+            if t["kind"] == "BUY" and t["quantity"] > held + EPS:
+                wait.append(t)
+                continue
+            held += t["quantity"] if t["kind"] == "SELL" else -t["quantity"]
+            yield t
+        for t in wait:
+            held -= t["quantity"]
+            yield t
+
+
 def rebuild():
     start = opening_date()
     for a in analytics.assets():
@@ -46,10 +63,10 @@ def rebuild():
             continue
         aid, m = a["id"], a["price_mult"] or 1.0
         db.execute("DELETE FROM transactions WHERE asset_id=? AND source IN ('opening','adjust')", (aid,))
-        real = [t for t in analytics.transactions() if t["asset_id"] == aid and t["kind"] != "DIV"]
+        real = [t for t in analytics.recorded() if t["asset_id"] == aid and t["kind"] != "DIV"]
         first = stm[0]
         qty, cost = first["qty"], first["cost"]
-        for t in reversed([t for t in real if t["date"] <= first["date"]]):
+        for t in _back([t for t in real if t["date"] <= first["date"]], qty):
             q, amount = t["quantity"], t["quantity"] * t["price"] * m
             if t["kind"] == "BUY":
                 qty, cost = qty - q, cost - amount - (t["fees"] or 0)

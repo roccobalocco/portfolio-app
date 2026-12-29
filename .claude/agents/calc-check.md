@@ -20,6 +20,7 @@ You check the numbers of a personal portfolio app. You report; you change no cod
 - Maximum drawdown includes the starting value. IRR uses actual/365. CAGR uses 365.25 days; volatility uses 252.
 - Sharpe and Sortino use the CAGR, not the arithmetic mean.
 - Contributions add up to gain / average capital, not to the TWR.
+- A sale of more than was held waits for the purchases of the same day, then sells only what there is. By hand it is refused; an import accepts it with a warning.
 - Taxes are Italian: 26%, 12.5% on government bonds; losses do not reduce them.
 
 **Areas and the cases that break them**
