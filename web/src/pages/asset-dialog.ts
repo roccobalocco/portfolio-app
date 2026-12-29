@@ -1,5 +1,5 @@
 // The dialog of one instrument
-import {$, confirmBtn, dialog, input, message, select, toast} from '../lib/dom';
+import {$, button, confirmBtn, dialog, input, message, select, toast} from '../lib/dom';
 import {esc, fmtDate, localISO, num} from '../lib/format';
 import {api, auth} from '../lib/api';
 import {label, stored, t} from '../lib/lang';
@@ -106,10 +106,12 @@ export function initAssetDialog() {
       asset_class: select('af-class').value, area: select('af-area').value, region: stored(input('af-region').value, editingAsset?.region ?? '', [...S.assets.map(a => a.region), ...S.strats.flatMap(s => Object.keys(s.targets))]), instrument: stored(input('af-instr').value, editingAsset?.instrument ?? '', S.assets.map(a => a.instrument)),
       currency: input('af-cur').value || 'EUR', notes: input('af-notes').value, replication: select('af-repl').value,
       ter: input('af-ter').value === '' ? null : +input('af-ter').value, tax_rate: input('af-tax').value === '' ? null : +input('af-tax').value, coupon: input('af-coupon').value.trim(), coupon_freq: +select('af-freq').value || 2};
+    const save = button('af-save'); save.disabled = true; // a double click would create it twice
     try {
       await api('/api/assets' + (editingAsset ? '/' + editingAsset.id : ''), {method: editingAsset ? 'PUT' : 'POST', body});
       dialog('dlg-asset').close(); toast(t('Titolo salvato')); app.changed();
     } catch (err) { toast(t('Errore: {0}', message(err))) }
+    finally { save.disabled = false }
   };
   $('af-del').onclick = () => confirmBtn($('af-del'), async () => {
     await api('/api/assets/' + editingAsset!.id, {method: 'DELETE'}); dialog('dlg-asset').close(); toast(t('Titolo eliminato con i suoi movimenti')); app.changed();

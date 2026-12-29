@@ -39,8 +39,10 @@ function block(v: HTMLElement) {
 export type Fact = [label: string, value: string | number, cls?: string, small?: string];
 export const facts = (id: string, list: Fact[]) => { $(id).innerHTML = list.map(([l, v, c, s]) => `<div><dt>${esc(l)}</dt><dd class="${c || ''}">${esc(v)}${s ? `<small>${esc(s)}</small>` : ''}</dd></div>`).join(''); mark($(id)) };
 // two-step confirm on the button itself (confirm() is not used)
+const armed = new WeakMap<HTMLElement, () => void>();
 export function confirmBtn(b: HTMLElement, fn: () => unknown) {
-  if (b.dataset.armed) { Promise.resolve(fn()).catch(e => toast(t('Errore: {0}', message(e)))); return }
-  const old = b.textContent; b.dataset.armed = '1'; b.textContent = t('Conferma?');
-  setTimeout(() => { delete b.dataset.armed; b.textContent = old }, 3000);
+  const disarm = armed.get(b);
+  if (disarm) { disarm(); Promise.resolve(fn()).catch(e => toast(t('Errore: {0}', message(e)))); return } // one more click must ask again
+  const old = b.textContent, clock = setTimeout(() => armed.get(b)?.(), 3000); b.textContent = t('Conferma?');
+  armed.set(b, () => { clearTimeout(clock); armed.delete(b); b.textContent = old });
 }

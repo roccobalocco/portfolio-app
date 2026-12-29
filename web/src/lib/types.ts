@@ -92,7 +92,7 @@ export interface Page { id: string; title: string; heading?: string; cards: Page
 export interface FileTable { name: string; names: string[]; sample: string[][]; kind: 'orders' | 'positions'; head: number; fields: Record<string, string>; cols: Record<string, number>; error: string | null }
 export interface ImportResult {
   preview: boolean; files: FileTable[]; positions: number;
-  orders: {state: 'new' | 'dup' | 'skip' | 'unmatched'; when: string | null; name: string; kind: string | null; qty: number; price: N; why?: string}[];
+  orders: {state: 'new' | 'dup' | 'skip' | 'unmatched'; when: string | null; name: string; kind: string | null; qty: number; price: N; fees: number; why?: string}[];
   derived: {name: string; date: string; source: string; kind: string; qty: number; price: number; final_qty: number}[];
   actions: {name: string; isin: string; action: string; symbol?: string}[];
 }

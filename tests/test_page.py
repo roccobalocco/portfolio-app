@@ -174,3 +174,72 @@ def test_only_a_translation_says_it_is_one(url, code, path):
         page = browser.new_page(locale=code)
         page.goto(url + path)
         sync.expect(page.locator(".translated")).to_be_visible(visible=code != "it")
+
+
+def test_what_is_saved_is_what_was_asked(url):  # a reload under a half-written form, a double click, one click too many
+    def call(method, path, body=None):
+        return httpx.request(method, url + path, json=body, headers={"Accept-Language": "it"}).raise_for_status().json()
+    ids = {n: call("POST", "/api/assets", {"name": n, "price_source": "manual", "manual_price": 10})["id"] for n in ("Alfa", "Beta")}
+    call("POST", "/api/transactions", {"asset_id": ids["Beta"], "date": "2024-01-02", "kind": "BUY", "quantity": 5, "price": 10})
+    with sync.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(locale="it-IT")
+        page.route(lambda u: not u.startswith(url), lambda r: r.abort())
+        page.goto(url + "/#movimenti")
+        page.locator("#tx-table [data-tx]").click()
+        with page.expect_response("**/api/transactions"):
+            page.click("#hide")
+        sync.expect(page.locator("#v-movimenti")).to_have_attribute("aria-busy", "false")
+        assert page.input_value("#tx-asset") == str(ids["Beta"])
+        page.fill("#tx-qty", "6")
+        page.click("#tx-save")
+        sync.expect(page.locator("#tx-save")).to_have_text("Aggiungi")
+        assert [(x["asset_id"], x["quantity"]) for x in call("GET", "/api/transactions")] == [(ids["Beta"], 6)]
+
+        def slow(r):
+            time.sleep(.3)
+            r.continue_()
+        page.route("**/api/transactions", slow)
+        page.route("**/api/assets", slow)
+        page.fill("#tx-qty", "1")
+        page.fill("#tx-price", "10")
+        page.dblclick("#tx-save")
+        sync.expect(page.locator("#tx-table tbody tr")).to_have_count(2)
+        page.click("#a-new")
+        page.fill("#af-name", "Gamma")
+        page.select_option("#af-source", "manual")
+        page.fill("#af-mprice", "12")
+        page.dblclick("#af-save")
+        sync.expect(page.locator("#a-table")).to_contain_text("Gamma")
+        assert len(call("GET", "/api/transactions")) == 2 and len(call("GET", "/api/assets")) == 3
+
+        call("PUT", "/api/strategies", [{"name": x, "targets": {"Zona": 100}} for x in "PQR"])
+        page.goto(url + "/#dashboard")
+        page.reload()
+        page.locator("#st-del").click(click_count=3)
+        sync.expect(page.locator("#st-pick option")).to_have_count(2)
+        page.wait_for_timeout(300)
+        assert [s["name"] for s in call("GET", "/api/settings")["strategies"]] == ["Q", "R"]
+
+
+def test_new_prices_and_new_transactions_reach_every_page(url):
+    i = httpx.post(url + "/api/assets", json={"name": "Alfa", "price_source": "manual", "manual_price": 10}).json()["id"]
+    httpx.post(url + "/api/transactions", json={"asset_id": i, "date": "2024-01-02", "kind": "BUY", "quantity": 5, "price": 10})
+    with sync.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(locale="it-IT")
+        page.route(lambda u: not u.startswith(url), lambda r: r.abort())
+        with page.expect_response("**/api/performance*"):
+            page.goto(url + "/#andamento")
+        with page.expect_response("**/api/performance*"):
+            page.click("#refresh")
+        page.evaluate("location.hash = 'movimenti'")
+        sync.expect(page.locator("#tx-table tbody tr")).to_have_count(1)
+        held = []
+        page.route("**/api/portfolio", lambda r: held.append(r))
+        page.fill("#tx-qty", "1")
+        page.fill("#tx-price", "10")
+        page.click("#tx-save")
+        sync.expect(page.locator("#tx-save")).to_be_enabled()
+        with page.expect_response("**/api/performance*"):  # the portfolio is still on its way
+            page.evaluate("location.hash = 'andamento'")
+        for r in held:
+            r.continue_()

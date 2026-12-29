@@ -60,10 +60,12 @@ function route() {
 const forgetPages = () => Object.keys(S.loaded).forEach(k => S.loaded[k] = false);
 app.resume = () => { forgetPages(); dashboard.loadPortfolio().then(route) };
 app.changed = async () => {
+  const from = S.view, here = from === 'movimenti';
+  const forget = () => { forgetPages(); if (here) S.loaded.movimenti = true; S.comps = [] };
+  forget(); try { localStorage.removeItem(LAB_KEY) } catch {} // at once: a page opened during the wait must not show the old numbers
   await dashboard.loadPortfolio();
-  const here = S.view === 'movimenti'; if (here) await open('movimenti');
-  forgetPages(); if (here) S.loaded.movimenti = true;
-  S.comps = []; try { localStorage.removeItem(LAB_KEY) } catch {}
+  if (here && S.view === from) await open('movimenti');
+  forget(); if (here && S.view !== from) S.loaded.movimenti = false;
 };
 async function reloadAll() { // the whole content changed: sample portfolio loaded or removed
   S.strats = (await api<Settings>('/api/settings')).strategies; useStrategy(0);
@@ -119,12 +121,15 @@ async function boot() {
   setInterval(async () => {
     if (!UI.p.auto || document.hidden || atLimit()) return;
     const old = S.pf; await dashboard.loadPortfolio();
-    if (S.pf !== old && location.hash === '#esposizione') code.esposizione?.load(online());
+    if (S.pf === old) return;
+    forgetPages(); S.comps = []; S.loaded[S.view] = true; // the other pages when they open; what is being read does not move
+    if (location.hash === '#esposizione') code.esposizione?.load(online());
   }, minutes * 60000);
   const refresh = $<HTMLButtonElement>('refresh');
   refresh.onclick = async () => {
     const box = $('v-' + S.view); refresh.disabled = true; busy(box, true); $('updated').textContent = t('Aggiornamento…');
     const e = await dashboard.loadPortfolio(api('/api/refresh', {method: 'POST'})); refresh.disabled = false; busy(box, false); toast(e ? t('Errore: {0}', message(e)) : t('Prezzi aggiornati'));
+    if (!e) { forgetPages(); S.comps = []; route() }
   };
   onboarding.welcome();
 }
