@@ -9,7 +9,11 @@ import * as UI from '../ui';
 import {renderDashboard} from './dashboard';
 import type {Due, Income} from '../lib/types';
 async function loadDue() { // payments that should have arrived: recorded only after the user's confirmation
-  try { S.due = await api<Due>('/api/income/due') } catch (e) { $('inc-due').innerHTML = `<p class="err">${esc(message(e))}</p>`; return }
+  let next: Due; try { next = await api<Due>('/api/income/due') } catch (e) { $('inc-due').innerHTML = `<p class="err">${esc(message(e))}</p>`; return }
+  const typed = new Map<string, string>(), fields = (f: (x: HTMLInputElement, key: string) => void) => $('inc-due').querySelectorAll<HTMLInputElement>('[data-dd],[data-dn]').forEach(x => {
+    const it = S.due.items[+(x.dataset.dd ?? x.dataset.dn)!]; if (it) f(x, `${it.asset_id}:${it.key}:${x.dataset.dd ? 'd' : 'n'}`) });
+  fields((x, key) => { if (x.value !== x.defaultValue) typed.set(key, x.value) }); // the corrections of the other payments survive
+  S.due = next;
   const n = S.due.items.length; if (S.pf) renderDashboard();
   const again = S.due.skipped ? `<button type="button" class="ghost" id="due-again">${t('Riproponi gli scartati ({0})', S.due.skipped)}</button>` : '';
   $('inc-due').innerHTML = !n ? again : UI.p.hide ? `<h4>${t('Da confermare: {0}', n)}</h4><p class="note">${t('Mostra gli importi per confermarli.')}</p>` : `<h4>${t('Da confermare: {0}', n)}</h4>
@@ -18,6 +22,7 @@ async function loadDue() { // payments that should have arrived: recorded only a
       <label>${t('Data')}<input type="date" value="${x.date}" max="${localISO(new Date())}" data-dd="${i}"></label><label>${t('Netto €')}<input type="number" step="0.01" min="0.01" value="${x.net}" data-dn="${i}"></label>
       <span><button type="button" data-dok="${i}" aria-label="${esc(t('Conferma {0}, {1}', x.name, fmtDate(x.date)))}">${t('Conferma')}</button><button type="button" class="ghost" data-dno="${i}" aria-label="${esc(t('Scarta {0}, {1}', x.name, fmtDate(x.date)))}">${t('Scarta')}</button></span></li>`).join('')}</ul>
     ${n > 1 ? `<button type="button" class="primary" id="due-all">${t('Conferma tutti ({0})', n)}</button>` : ''} ${again}`; mark($('inc-due'));
+  fields((x, key) => { const v = typed.get(key); if (v !== undefined) x.value = v });
   const box = $('inc-due'), field = (k: string) => box.querySelector<HTMLInputElement>(`[data-${k}]`)!.value;
   const val = (i: number) => ({asset_id: S.due.items[i]!.asset_id, key: S.due.items[i]!.key, date: field(`dd="${i}"`), net: +field(`dn="${i}"`)});
   const send = async (path: string, body: ReturnType<typeof val>[] | {asset_id: number; key: string} | undefined, msg: string, method = 'POST') => {

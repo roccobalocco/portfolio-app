@@ -4,10 +4,11 @@ import threading
 import time
 
 import httpx
+import pandas as pd
 import pytest
 import uvicorn
 
-from app import db, lang, main
+from app import db, lang, main, prices
 
 sync = pytest.importorskip("playwright.sync_api")
 
@@ -243,3 +244,75 @@ def test_new_prices_and_new_transactions_reach_every_page(url):
             page.evaluate("location.hash = 'andamento'")
         for r in held:
             r.continue_()
+
+
+def test_an_old_answer_is_not_the_preview_of_the_new_file(url):
+    csv = lambda name: {"name": name + ".csv", "mimeType": "text/csv", "buffer": f"Titolo;Segno;Quantità;Prezzo;Data\n{name};Acquisto;1;10;18/12/2026".encode()}
+    with sync.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(locale="it-IT")
+        page.route(lambda u: not u.startswith(url), lambda r: r.abort())
+        page.goto(url + "/#movimenti")
+        sync.expect(page.locator("#v-movimenti")).to_have_attribute("aria-busy", "false")
+        page.keyboard.press("Escape")
+        held = []
+        page.route("**/api/import", lambda r: held.append(r) if not held else r.continue_())
+        page.set_input_files("#imp-files", csv("Primo"))
+        page.set_input_files("#imp-files", csv("Secondo"))
+        sync.expect(page.locator("#imp-out")).to_contain_text("Secondo")
+        with page.expect_response("**/api/import"):
+            held[0].continue_()
+        page.wait_for_timeout(200)
+        sync.expect(page.locator("#imp-out")).to_contain_text("Secondo")
+        assert "Primo" not in page.inner_text("#imp-out")
+
+
+def test_the_other_corrected_payments_stay(url):
+    due = [{"asset_id": 1, "key": f"2026-0{i}-01", "name": f"Fondo {i}", "kind": "dividendo", "date": f"2026-0{i}-01", "gross": 10, "net": 7.4} for i in (1, 2)]
+    with sync.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(locale="it-IT")
+        page.route(lambda u: not u.startswith(url), lambda r: r.abort())
+        page.route("**/api/income/due", lambda r: r.fulfill(json={"items": due, "skipped": 0}))
+        page.route("**/api/income/confirm", lambda r: (due.pop(0), r.fulfill(json={"added": 1})))
+        page.goto(url + "/#dashboard")
+        sync.expect(page.locator("[data-dn]")).to_have_count(2)
+        page.keyboard.press("Escape")
+        page.fill("[data-dn='1']", "6.66")
+        page.fill("[data-dd='1']", "2026-02-05")
+        page.click("[data-dok='0']")
+        sync.expect(page.locator("[data-dn]")).to_have_count(1)
+        assert [page.input_value("[data-dn]"), page.input_value("[data-dd]")] == ["6.66", "2026-02-05"]
+
+
+def test_the_laboratory_shows_the_weights_of_today(url):
+    ids = [httpx.post(url + "/api/assets", json={"name": n, "price_source": "fixed", "manual_price": 100}).json()["id"] for n in ("Alfa", "Beta")]
+    buy = lambda i, q: httpx.post(url + "/api/transactions", json={"asset_id": i, "date": "2024-01-02", "kind": "BUY", "quantity": q, "price": 100}).raise_for_status()
+    buy(ids[0], 10)
+    with sync.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(locale="it-IT")
+        page.route(lambda u: not u.startswith(url), lambda r: r.abort())
+        page.goto(url + "/#simulazioni")
+        page.fill("#lab-table input", "60")
+        buy(ids[1], 30)
+        page.reload()
+        sync.expect(page.locator("#lab-table tbody tr")).to_have_count(2)
+        rows = [r.split("\t") for r in page.locator("#lab-table tbody tr").all_inner_texts()]
+        assert ["25,0" in rows[0][1], "75,0" in rows[1][1]] == [True, True]
+        assert [x.input_value() for x in page.locator("#lab-table input").all()] == ["60", "0"]
+
+
+def test_the_grid_of_years_has_only_whole_years(url, monkeypatch):
+    days = [d.date().isoformat() for d in pd.bdate_range("2014-12-31", "2025-01-15")]
+    monkeypatch.setattr(prices, "_fetch_one", lambda s, start: ([(s, d, 100 + i / 100, 100 + i / 100) for i, d in enumerate(days)], "EUR"))
+    monkeypatch.setattr(prices, "_quote_one", lambda s: {"symbol": s, "last": 126.0, "prev": 126.0, "currency": "EUR", "time": 0})
+    i = httpx.post(url + "/api/assets", json={"name": "Fondo", "symbol": "GRIGLIA.MI"}).json()["id"]
+    httpx.post(url + "/api/transactions", json={"asset_id": i, "date": "2024-01-02", "kind": "BUY", "quantity": 5, "price": 10})
+    stub = "window.Plotly = {register() {}, purge() {}, relayout() {}, Plots: {resize() {}}, react(el, data) { el.on = () => {}; (window.drawn ??= {})[el.id] = data }}"
+    with sync.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(locale="it-IT")
+        page.add_init_script("Object.defineProperty(HTMLScriptElement.prototype, 'integrity', {set() {}})")  # for the chart library of this test
+        page.route(lambda u: not u.startswith(url), lambda r: r.fulfill(body=stub, content_type="text/javascript", headers={"Access-Control-Allow-Origin": "*"}) if "plotly" in r.request.url else r.abort())
+        page.route("**/api/benchmarks", lambda r: r.fulfill(json=[]))
+        page.goto(url + "/#analisi")
+        sync.expect(page.locator("#v-analisi")).to_have_attribute("aria-busy", "false", timeout=60_000)
+        page.wait_for_timeout(300)
+        assert page.evaluate("drawn['r-grid'][0].x") == [str(y) for y in range(2015, 2025)]

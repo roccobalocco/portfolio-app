@@ -8,7 +8,8 @@ import {bindReport, reportBox, unquoted, useSymbol} from './report';
 import type {FileTable, ImportResult} from '../lib/types';
 interface Choice { kind: FileTable['kind']; head: number; cols: Record<string, number> | null }
 let picked: File[] = [], tables: FileTable[] = [], manual: (Choice | null)[] = [];  // tables: columns of each file as read; manual: the user's choices, null = automatic
-const stale = () => { button('imp-go').disabled = true };
+let asked = 0; // grows at every change: an answer to an older question must not be shown as the preview of this one
+const stale = () => { asked++; button('imp-go').disabled = true };
 const pick = (files: Iterable<File> | null | undefined) => {
   picked = [...files ?? []]; tables = []; manual = []; stale(); if (!picked.length) return;
   $('imp-names').textContent = picked.map(f => f.name).join(', ');
@@ -25,9 +26,9 @@ const doImport = async (preview: boolean) => {
   const map: Record<string, string> = {}; $('imp-out').querySelectorAll<HTMLSelectElement>('[data-map]').forEach(x => { if (x.value) map[x.dataset.map!] = x.value });
   f.append('mapping', JSON.stringify(map)); f.append('columns', JSON.stringify(Array.from(manual, m => m ?? null)));
   const focus = document.activeElement?.id;
-  busy($('imp-out'), true); stale();
-  try { renderImport(await api<ImportResult>('/api/import', {method: 'POST', body: f}), map) }
-  catch (e) { $('imp-out').innerHTML = `<p class="err">${esc(message(e))}</p>` + tables.map(columnsHtml).join(''); bindColumns() }
+  busy($('imp-out'), true); stale(); const mine = asked, late = () => preview && mine !== asked;
+  try { const r = await api<ImportResult>('/api/import', {method: 'POST', body: f}); if (late()) return; renderImport(r, map) }
+  catch (e) { if (late()) return; $('imp-out').innerHTML = `<p class="err">${esc(message(e))}</p>` + tables.map(columnsHtml).join(''); bindColumns() }
   finally { busy($('imp-out'), false); if (focus?.startsWith('col-')) $(focus)?.focus() }
   if (!preview && !$('imp-out').querySelector('.err')) {
     picked = []; tables = []; manual = []; input('imp-files').value = ''; input('imp-text').value = ''; $('imp-names').textContent = t('Importazione completata. Puoi caricare altri file.');

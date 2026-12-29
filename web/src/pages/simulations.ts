@@ -11,7 +11,7 @@ import {limited, substitutes, ownOnly} from '../lib/substitutes';
 import {LAB_KEY, S} from '../lib/state';
 import {mark} from '../lib/terms';
 import {C, CUR, LAB, colorFor, series, shown, soft} from '../lib/theme';
-import type {Backtest, Component, Failed, LabRow, Metric, MonteCarlo} from '../lib/types';
+import type {Backtest, Component, Failed, LabRow, Metric, MonteCarlo, Owned} from '../lib/types';
 import * as frontier from './frontier';
 let lab: LabRow[] = [];
 const save = () => { try { localStorage.setItem(LAB_KEY, JSON.stringify(lab)) } catch {} };
@@ -29,7 +29,11 @@ export function init() {
 export async function load() {
   await loadComponents();
   let old: LabRow[] | null = null; try { old = JSON.parse(localStorage.getItem(LAB_KEY) || 'null') } catch {}
-  if (old) lab = old.map(r => ({...r, chain: S.comps.find(c => c.label === r.label)?.chain ?? r.chain})); else reset(); // the substitutes may have changed since
+  if (old) { // only the new weights are remembered: the current ones, the securities held and the substitutes may have changed since
+    const cur = (c: Owned) => Number((c.weight * 100).toFixed(2)), rows = old;
+    lab = rows.map(r => { const c = S.comps.find(c => c.label === r.label); return {...r, chain: c?.chain ?? r.chain, cur: c ? cur(c) : null} });
+    S.comps.filter(c => !rows.some(r => r.label === c.label)).forEach(c => lab.push({label: c.label, chain: c.chain, w: 0, cur: cur(c)}));
+  } else reset();
   render();
   if (S.pf) input('mc-init').value = String(Math.round(S.pf.totals.value));
   runLab(); runMC(); frontier.draw();
