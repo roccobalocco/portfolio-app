@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from . import lang, prices
-from .analytics import _f, extend, no_history, refused_substitutes, spliced, symbols, used_substitutes
+from .analytics import _f, extend, no_history, refused_substitutes, spliced, symbols, used_substitutes, whole_months
 
 MIN_MONTHS, SHORT_MONTHS = 24, 120
 CHUNK = 100     # resamples solved together: keeps the memory flat
@@ -206,9 +206,7 @@ def monthly_returns(components, start=None, own_only=False):
         if pd.Timestamp(start) < df.index[0]:
             warnings.append(lang.T("Storico comune disponibile solo dal {0} (limite: {1})", f"{df.index[0]:%d/%m/%Y}", components[late].get("label") or chains[late][0]))
         df = df[df.index >= pd.Timestamp(start)]
-    if len(df) and (df.index[-1] + pd.offsets.BDay()).month == df.index[-1].month:  # the current month is not over
-        df = df[df.index < df.index[-1].replace(day=1)]
-    m = df.resample("ME").last().pct_change().dropna()
+    m = whole_months(df).resample("ME").last().pct_change().dropna()
     if len(m) < MIN_MONTHS:
         raise ValueError(lang.T("Storico comune troppo breve: {0} mesi, ne servono almeno {1}", len(m), MIN_MONTHS))
     out = {}

@@ -621,11 +621,15 @@ def full_chain(a):
 
 def current_components():
     p = portfolio()
-    comps = []
+    comps, used = [], set()
     for r in p["positions"]:
         if r["qty"] > 0 and r["value"] > 0:
             ch = full_chain(r)
-            comps.append({"label": r["name"], "chain": ch, "weight": r["weight"], "asset_id": r["id"],
+            label, n = r["name"], 2
+            while label in used:  # the calculations tell the securities apart by their label
+                label, n = f"{r['name']} ({n})", n + 1
+            used.add(label)
+            comps.append({"label": label, "chain": ch, "weight": r["weight"], "asset_id": r["id"],
                           "symbol": r["symbol"], "class": r["asset_class"]})
     return comps
 
@@ -949,13 +953,22 @@ def correlation(components, start=None, own_only=False):
 
 
 # ====================================================================== Monte Carlo
+def whole_months(df):
+    """Without the current month, that is not over."""
+    if len(df) and (df.index[-1] + pd.offsets.BDay()).month == df.index[-1].month:
+        return df[df.index < df.index[-1].replace(day=1)]
+    return df
+
+
 def montecarlo(components, years=10, initial=None, monthly=0.0, n=5000, method="bootstrap",
                exp_return=None, exp_vol=None, inflation=0.0, block=6, start=None, rebalance="Y", seed=None, own_only=False):
     bt = backtest([{"name": T("Portafoglio"), "components": components}], start=start, rebalance=rebalance, only_series=True, own_only=own_only)
     if "error" in bt:
         return bt
     s = bt["series"]
-    mr = s.resample("ME").last().pct_change().dropna().values
+    returns = lambda x: x.resample("ME").last().pct_change().dropna().values
+    mr = returns(whole_months(s))
+    mr = mr if len(mr) else returns(s)
     H = int(years * 12)
     rng = np.random.default_rng(seed)
     if method == "normal" or len(mr) < 24:

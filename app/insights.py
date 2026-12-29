@@ -164,7 +164,8 @@ def skipped_payments():
 
 # ------------------------------------------------------------------ new money, no sales
 def buy_plan(positions, targets, cash, min_order=0.0):
-    """Whole shares to buy with new cash to get closer to the target weights by region, without selling."""
+    """Whole shares to buy with new cash to get closer to the target weights by region, without selling.
+    What is held in a region with target 0 is never bought, but it counts in the weights as on the page."""
     g = {k: {"value": 0.0, "items": []} for k, w in targets.items() if w > 0}
     for p in positions:
         k = p["region"] or "n/d"
@@ -176,11 +177,13 @@ def buy_plan(positions, targets, cash, min_order=0.0):
     w = {k: targets[k] / tot for k in g if k not in empty}
     if not w:
         return {"orders": [], "left": cash, "empty": empty, "full": None}
-    total = sum(g[k]["value"] for k in w)
-    unit = {}
+    rest = sum(p["value"] for p in positions if p["qty"] > 0 and targets.get(p["region"] or "n/d", 1) <= 0)
+    total = sum(g[k]["value"] for k in w) + rest
+    unit, lot = {}, {}
     for k in w:  # two ETFs in one region: buy the larger one
         p = max(g[k]["items"], key=lambda p: p["value"])
-        unit[k] = (p, p["last"] * (p["price_mult"] or 1))
+        lot[k] = 1000 if p["price_mult"] == .01 else 1  # government bonds are sold by 1,000 of nominal value
+        unit[k] = (p, p["last"] * (p["price_mult"] or 1) * lot[k])
     use = set(w)
     while True:
         gap = {k: w[k] * (total + cash) - g[k]["value"] for k in use}
@@ -200,8 +203,8 @@ def buy_plan(positions, targets, cash, min_order=0.0):
             break
         use.discard(min(small, key=lambda k: n[k] * unit[k][1]))
     after = total + cash - left
-    orders = [{"region": k, "name": unit[k][0]["name"], "symbol": unit[k][0]["symbol"], "qty": n.get(k, 0),
+    orders = [{"region": k, "name": unit[k][0]["name"], "symbol": unit[k][0]["symbol"], "qty": n.get(k, 0) * lot[k],
                "price": unit[k][0]["last"], "amount": n.get(k, 0) * unit[k][1], "before": g[k]["value"] / total,
                "after": (g[k]["value"] + n.get(k, 0) * unit[k][1]) / after, "target": w[k]} for k in w]
     orders.sort(key=lambda o: -o["amount"])
-    return {"orders": orders, "left": left, "empty": empty, "full": max(0, max(g[k]["value"] / w[k] for k in w) - total)}
+    return {"orders": orders, "left": left, "empty": empty, "full": None if rest else max(0, max(g[k]["value"] / w[k] for k in w) - total)}
