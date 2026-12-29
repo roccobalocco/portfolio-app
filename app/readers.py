@@ -108,6 +108,7 @@ def _xlsx(data, sheets=None):
     wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     cells = 0
     for sh in wb.worksheets[:sheets]:
+        sh.reset_dimensions()  # some programs write a wrong size, and the rows after it would be lost
         for i, r in enumerate(sh.iter_rows(values_only=True), 1):
             cells += len(r) or 1
             if cells > MAX_CELLS:
@@ -148,14 +149,16 @@ def _pdf(data):
     import pdfplumber
     rows, lines, loose = [], [], []
     with pdfplumber.open(io.BytesIO(data)) as pdf:
-        for page in pdf.pages[:60]:
+        if len(pdf.pages) > 60:
+            raise ReadError(T("il PDF ha più di 60 pagine: dividilo in più file, oppure usa l'Excel o il CSV"))
+        for page in pdf.pages:
             for t in page.extract_tables():
                 rows += [[re.sub(r"\s+", " ", c or "").strip() for c in r] for r in t]
             lines += (page.extract_text() or "").splitlines()
             page.close()  # frees what was read of the page
         if max(map(len, rows), default=0) < 3:  # no ruling lines: columns split where the text has wide gaps
             # shortcut: an empty cell shifts the rest of its row, align the cells to the header if such files turn up
-            for page in pdf.pages[:60]:
+            for page in pdf.pages:
                 words = page.extract_words(keep_blank_chars=True, x_tolerance_ratio=.5)
                 loose += [[w["text"].strip() for w in sorted(line, key=lambda w: w["x0"])]
                           for line in pdfplumber.utils.cluster_objects(words, "top", 3)]

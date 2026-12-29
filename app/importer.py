@@ -14,7 +14,7 @@ from .readers import ISIN_RE, norm
 #   {"<ISIN>": {"symbol": "...", "proxy": "A,B", "region": "...", "area": "..."}}
 OVERRIDES_PATH = os.path.join(db.BASE_DIR, "data", "symbols.json")
 
-MARKET_SUFFIX = {"XETRA": [".DE", ".F"], "FRA": [".F", ".DE"], "AFF": [".MI"], "ETF": [".MI"], "MTA": [".MI"],
+MARKET_SUFFIX = {"XETRA": [".DE", ".F"], "FRA": [".F", ".DE"], "AFF": [".MI"], "ETF": [".MI"], "MTA": [".MI"], "ETFPLUS": [".MI"], "EXM": [".MI"], "MIL": [".MI"],
                  "MI": [".MI"], "EURONEXT": [".PA", ".AS"], "LSE": [".L"]}
 
 
@@ -27,12 +27,13 @@ def overrides():
 
 
 def guess_symbol(isin, broker_symbol="", market=""):
-    """Try the broker's ticker on Yahoo suffixes matching the market, then an ISIN search."""
+    """Try the broker's ticker on Yahoo suffixes matching the market, then an ISIN search.
+    Without a known market the ticker alone may be another company: G is Genpact in New York and Generali in Milan."""
     base, _, bsuf = (broker_symbol or "").partition(".")
     tries = []
     if base:
         sufs = MARKET_SUFFIX.get((market or "").upper(), []) + MARKET_SUFFIX.get(bsuf.upper(), [])
-        tries = [base + s for s in dict.fromkeys(sufs + [".MI", ".DE"])]
+        tries = [base + s for s in dict.fromkeys(sufs)]
     for s in tries:
         q = prices._load_quote(s)
         if q and q["currency"] == "EUR":
@@ -199,6 +200,11 @@ def _same_time(a, b):
     return a.startswith(b) or b.startswith(a)
 
 
+def _clock(when):
+    """Does it have a time, and not only the midnight of a date cell?"""
+    return "T" in when and not when.endswith("T00:00:00")
+
+
 def _import_orders(files_orders, mapping, known):
     out = []
     al = analytics.assets()
@@ -210,6 +216,10 @@ def _import_orders(files_orders, mapping, known):
     seen = {t["ext_id"] for t in txs if t["ext_id"]}
     manual = Counter((t["asset_id"], t["date"], t["kind"], round(t["quantity"], 6), round(t["price"], 4))
                      for t in txs if not t["ext_id"] and not t["source"])
+    timed = {}  # (security, kind, moment) -> its orders: one that was executed in part comes back whole in a later file
+    for t in txs:
+        if len(x := (t["ext_id"] or "").split("|")) > 4 and _clock(x[0]) and x[3] == str(t["quantity"]):  # not one corrected by hand
+            timed.setdefault((t["asset_id"], t["kind"], x[0]), []).append((t["id"], t["quantity"], t["ext_id"]))
     imported = {}  # what other files already brought, to recognise an order written there with more or less of its time
     for t in txs:
         if t["ext_id"] and t["kind"] != "DIV":
@@ -225,6 +235,9 @@ def _import_orders(files_orders, mapping, known):
             base = "|".join(map(str, (o["when"], norm(o["name"]), o["kind"], o["qty"], o["price"])))
             todo.append({**o, "ext_id": f"{base}|{n[base]}", "file": file})
             n[base] += 1
+    together = {}  # rows of one file are different orders
+    for o in todo:
+        together.setdefault(o["file"], set()).add(o["ext_id"])
     for o in sorted(todo, key=lambda x: x["when"] or ""):
         row = {k: o[k] for k in ("name", "when", "kind", "qty", "price", "fees")}
         out.append(row)
@@ -276,8 +289,20 @@ def _import_orders(files_orders, mapping, known):
             row.update(state="dup", why=T("già importato da un altro file"))
             continue
         others.append((when, name, o["file"]))
-        db.execute("INSERT INTO transactions(asset_id,date,kind,quantity,price,fees,note,ext_id) VALUES (?,?,?,?,?,?,?,?)",
+        parts = timed.setdefault((aid, o["kind"], when), []) if _clock(when) else []
+        part = [x for x in parts if x[2] not in together[o["file"]]]
+        if len(part) == 1 and part[0][1] > o["qty"]:
+            row.update(state="dup", why=T("già importato da un altro file"))
+            continue
+        if len(part) == 1:
+            parts.remove(part[0])
+            parts.append((part[0][0], o["qty"], o["ext_id"]))
+            db.execute("UPDATE transactions SET quantity=?,price=?,fees=?,ext_id=? WHERE id=?", (o["qty"], o["price"], o["fees"], o["ext_id"], part[0][0]))
+            row.update(state="new", why=". ".join(filter(None, [T("completa un ordine già importato in parte"), o.get("warn")])))
+            continue
+        tid = db.execute("INSERT INTO transactions(asset_id,date,kind,quantity,price,fees,note,ext_id) VALUES (?,?,?,?,?,?,?,?)",
                    (aid, day, o["kind"], o["qty"], o["price"], o["fees"], "importato dal broker", o["ext_id"]))
+        parts.append((tid, o["qty"], o["ext_id"]))
         row.update(state="new", why=o.get("warn", ""))
     return out
 

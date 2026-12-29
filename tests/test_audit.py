@@ -209,3 +209,90 @@ def test_a_bond_called_etf_still_pays(cl):
                                      "price_mult": .01, "coupon": "3"}).json()["id"]
     cl.post("/api/transactions", json={"asset_id": a, "date": f"{y}-01-05", "kind": "BUY", "quantity": 10000, "price": 100})
     assert [e["gross"] for e in cl.get("/api/income?months=12").json()["events"]] == [150, 150]
+
+
+# ------------------------------------------------------------------ files, tickers and orders that come back
+def test_a_ticker_without_its_market_is_not_searched_in_milan(monkeypatch):
+    known = {"G.MI", "G", "ETF1.MI", "ETF1.DE"}
+    monkeypatch.setattr(prices, "_load_quote", lambda s, force=False: {"symbol": s, "currency": "EUR" if "." in s else "USD"} if s in known else None)
+    monkeypatch.setattr(prices, "resolve", lambda q, strict=False: [{"symbol": "G"}] if q == "BMG3922B1072" else [])
+    from app import importer
+    assert importer.guess_symbol("BMG3922B1072", "G", "NYSE") == importer.guess_symbol("BMG3922B1072", "G") == "G"
+    assert importer.guess_symbol("IE0000000018", "ETF1", "AFF") == "ETF1.MI" and importer.guess_symbol("IE0000000018", "ETF1", "XETRA") == "ETF1.DE"
+    assert importer.guess_symbol("IE0000000018", "ETF1.MI") == "ETF1.MI" and importer.guess_symbol("IE0000000018", "ETF1") == ""
+
+
+def test_a_wrong_size_written_in_the_excel_loses_nothing():
+    import io
+    import zipfile
+    data, out = xlsx(HEAD, *(order(q=i) for i in range(1, 6))), io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as a, zipfile.ZipFile(out, "w") as b:
+        for n in a.namelist():
+            x = a.read(n)
+            if n.endswith("sheet1.xml"):
+                assert b'<dimension ref="A1:I6"' in x
+                x = x.replace(b'<dimension ref="A1:I6"', b'<dimension ref="A1:I3"')
+            b.writestr(n, x)
+    assert [o["qty"] for o in readers.read_file("a.xlsx", out.getvalue())[0]] == [1, 2, 3, 4, 5]
+
+
+def test_a_long_pdf_is_refused_whole(monkeypatch):
+    import contextlib
+    from types import SimpleNamespace
+
+    import pdfplumber
+    monkeypatch.setattr(pdfplumber, "open", lambda f: contextlib.nullcontext(SimpleNamespace(pages=[None] * 61)))
+    with pytest.raises(readers.ReadError, match="60 pagine"):
+        readers.read_file("a.pdf", b"%PDF")
+
+
+def test_an_order_executed_in_part_and_then_whole(cl):
+    m, part, whole = '{"Fondo":"new"}', "Fondo;;Acquisto;50;110;15/12/2026 09:23:31", "Fondo;;Acquisto;100;110,5;15/12/2026 09:23:31"
+    state = lambda *r, **k: [(o["state"], o["why"]) for o in orders(cl, *r, **k)["orders"]]
+    state(part, mapping=m)
+    assert "completa" in state(whole)[0][1] and [(t[2], t[3]) for t in txs(cl)] == [(100, 110.5)]
+    assert [s for s, _ in state(part) + state(whole)] == ["dup", "dup"] and len(txs(cl)) == 1
+
+
+def test_two_orders_of_one_moment_in_one_file_are_two(cl):
+    a, b = "Fondo;;Acquisto;50;110;15/12/2026 09:23:31", "Fondo;;Acquisto;100;110;15/12/2026 09:23:31"
+    assert [o["state"] for o in orders(cl, a, b, mapping='{"Fondo":"new"}')["orders"]] == ["new", "new"]
+    assert [o["state"] for o in orders(cl, a, b)["orders"]] == ["dup", "dup"] and len(txs(cl)) == 2
+
+
+def test_a_part_corrected_by_hand_is_not_overwritten(cl):
+    orders(cl, "Fondo;;Acquisto;50;110;15/12/2026 09:23:31", mapping='{"Fondo":"new"}')
+    t = cl.get("/api/transactions").json()[0]
+    cl.put(f"/api/transactions/{t['id']}", json={**t, "quantity": 60})
+    orders(cl, "Fondo;;Acquisto;100;110;15/12/2026 09:23:31")
+    assert sorted(x[2] for x in txs(cl)) == [60, 100]
+
+
+# ------------------------------------------------------------------ plan, labels, months
+def test_the_plan_counts_what_has_target_zero():
+    p = lambda r, v: {"region": r, "value": v, "last": 10, "qty": v / 10, "price_mult": 1, "name": r, "symbol": r}
+    r = insights.buy_plan([p("A", 500), p("B", 500), p("C", 1000), p("Fuori", 999)], {"A": 50, "B": 50, "C": 0}, 100)
+    o = {x["region"]: x for x in r["orders"]}
+    assert set(o) == {"A", "B"} and o["A"]["before"] == .25 and o["A"]["after"] == pytest.approx(550 / 2100) and r["full"] is None
+
+
+@pytest.mark.parametrize("cash, qty, left", [(537, 0, 537), (2537, 2000, 537)])
+def test_government_bonds_are_bought_by_the_thousand(cash, qty, left):
+    b = {"region": "Italia", "value": 5000, "last": 100, "qty": 5000, "price_mult": .01, "name": "Stato", "symbol": "BIT:X"}
+    r = insights.buy_plan([b], {"Italia": 100}, cash)
+    assert (r["orders"][0]["qty"], r["left"]) == (qty, left)
+
+
+def test_two_securities_with_one_name_stay_two(cl):
+    for _ in range(3):
+        a = cl.post("/api/assets", json={"name": "Uguale", "price_source": "fixed", "manual_price": 100}).json()["id"]
+        cl.post("/api/transactions", json={"asset_id": a, "date": "2026-01-05", "kind": "BUY", "quantity": 1, "price": 100})
+    assert [c["label"] for c in cl.get("/api/components").json()] == ["Uguale", "Uguale (2)", "Uguale (3)"]
+
+
+def test_the_current_month_is_not_a_whole_one(monkeypatch):
+    days = pd.bdate_range("2024-10-31", "2026-12-02")
+    growth = pd.Series(1.1 ** ((days - days[0]).days / 365.25), index=days)
+    monkeypatch.setattr(analytics, "backtest", lambda *a, **k: {"series": growth, "start": "2024-10-31", "history": {}})
+    r = analytics.montecarlo([], years=1, n=10, seed=1)
+    assert r["hist_cagr"] == pytest.approx(.1, abs=.001) and r["history_months"] == 25
