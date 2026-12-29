@@ -1,7 +1,10 @@
 """Import broker files: executed orders become transactions, portfolio statements set the opening balance."""
 import json
 import os
+import re
 from collections import Counter
+
+import pandas as pd
 
 from . import analytics, db, ledger, prices
 from .lang import T
@@ -44,8 +47,85 @@ def find_symbol(isin):
     return bond if prices._load_quote(bond) else guess_symbol(isin)
 
 
+BOND = dict(asset_class="Obbligazionario", area="Obbligazioni", region="Italia (governativo)", price_mult=0.01)
+
+
+def _is_bond(isin, name="", instrument=""):
+    """Quoted in % of the nominal value? A wrong answer is a value 100 times too big or too small.
+    IT000 alone does not tell: it starts the ISIN of government bonds and also of Italian shares."""
+    kind = instrument.lower()
+    if re.search(r"\b(et[fcnp]s?|fond[oi]|funds?|sicav)\b", kind):
+        return False
+    if re.search(r"obblig|bond|btp|titol\w* di stato", kind) or re.match(r"(btp|bot|cct|ctz)\b", name, re.I):
+        return True
+    if "azion" in kind or not isin.startswith("IT000"):
+        return False
+    return bool(prices.bond_info(isin)) or not guess_symbol(isin)
+
+
+def _currency(v):
+    """Code of a foreign currency, "" for the euro and for a cell that is not a currency ("valuta" is also the value date)."""
+    v = str(v or "").strip()
+    if v == "GBp" or v.upper() == "GBX":
+        return "GBp"
+    v = {"ZAC": "ZAc"}.get(v.upper(), v.upper())
+    return v if re.fullmatch(r"[A-Z]{3}|ZAc", v) and v != "EUR" else ""
+
+
+def _rate(currency, day):
+    """Euro for one unit on that day, None if unknown."""
+    symbol, mult = prices._fx_symbol(currency)
+    fx = prices.closes([symbol], adjusted=False, eur=False)
+    s = [] if fx.empty else fx[symbol].dropna()[:day]
+    return float(s.iloc[-1]) * mult if len(s) and (pd.Timestamp(day) - s.index[-1]).days <= 10 else None
+
+
+def _no_rate(currency):
+    return T("prezzi in {0} e cambio di quel giorno non disponibile: riprova più tardi, oppure scrivi i prezzi in euro", currency)
+
+
+def _in_euro(currency):
+    return T("prezzi in {0} convertiti con il cambio di quel giorno", currency)
+
+
+def _also(r, why):
+    return {**r, "warn": ". ".join(filter(None, [r.get("warn"), why]))}
+
+
+def _prepare(positions, date):
+    """Prices in euro, and one row for each ISIN: a statement may have more, one for each account or market."""
+    out, at = [], {}
+    for r in positions:
+        cur = "" if r.get("skip") else _currency(r["currency"])
+        if cur:
+            k = _rate(cur, date)
+            if k:
+                r = {**r, "avg_price": r["avg_price"] and r["avg_price"] * k, "price": r["price"] and r["price"] * k}
+                r = r if r["cost_value"] else _also(r, _in_euro(cur))
+            elif r["cost_value"]:  # already in euro
+                r = {**r, "price": None}
+            else:
+                r = {**r, "skip": _no_rate(cur)}
+        i = None if r.get("skip") else at.get(r["isin"])
+        if i is None:
+            if not r.get("skip"):
+                at[r["isin"]] = len(out)
+            out.append(r)
+            continue
+        old = out[i]
+        if all(old[f] == r[f] for f in ("qty", "avg_price", "cost_value")):  # e.g. the same table in two sheets
+            out[i] = _also(old, T("due righe uguali nell'estratto: contata una volta sola"))
+            continue
+        qty = old["qty"] + r["qty"]
+        out[i] = _also({**old, "qty": qty, "avg_price": ((old["avg_price"] or 0) * old["qty"] + (r["avg_price"] or 0) * r["qty"]) / qty if qty else 0,
+                        "cost_value": old["cost_value"] + r["cost_value"] if old["cost_value"] and r["cost_value"] else None,
+                        "price": old["price"] or r["price"], "accrued": old["accrued"] + r["accrued"]},
+                       T("più righe nell'estratto: quantità e costi sommati"))
+    return out
+
+
 def _guess_asset(r, known):
-    bond = "obblig" in r["instrument"].lower() or r["isin"].startswith("IT000")
+    bond = _is_bond(r["isin"], r["name"], r["instrument"])
     base = dict(isin=r["isin"], name=r["name"], instrument=r["instrument"], currency=r["currency"] or "EUR",
                 notes="")
     if bond:
@@ -54,10 +134,9 @@ def _guess_asset(r, known):
     else:
         sym = overrides().get(r["isin"], {}).get("symbol") or guess_symbol(r["isin"], r.get("broker_symbol"), r.get("market"))
     if not sym and (sym := known(r["isin"])):  # the symbol says better than the ISIN if it is a bond
-        bond = sym.startswith("BIT:") or "obblig" in r["instrument"].lower()
+        bond = sym.startswith("BIT:") or bond and "obblig" in r["instrument"].lower()
     if bond:
-        base.update(symbol=sym, proxy_symbol="", asset_class="Obbligazionario", area="Obbligazioni",
-                    region="Italia (governativo)", price_source="yahoo" if sym else "manual", price_mult=0.01,
+        base.update(**BOND, symbol=sym, proxy_symbol="", price_source="yahoo" if sym else "manual",
                     manual_price=r["price"], accrued=r["accrued"] or 0)
         k = overrides().get(r["isin"], {})
         if k.get("proxy"):
@@ -114,6 +193,12 @@ def _import_positions(positions, date, known):
     return out
 
 
+def _same_time(a, b):
+    """The same moment, written in one of the two without the seconds or without the time."""
+    a, b = (x.removesuffix("T00:00:00").removesuffix(":00") for x in (a, b))
+    return a.startswith(b) or b.startswith(a)
+
+
 def _import_orders(files_orders, mapping, known):
     out = []
     al = analytics.assets()
@@ -125,15 +210,20 @@ def _import_orders(files_orders, mapping, known):
     seen = {t["ext_id"] for t in txs if t["ext_id"]}
     manual = Counter((t["asset_id"], t["date"], t["kind"], round(t["quantity"], 6), round(t["price"], 4))
                      for t in txs if not t["ext_id"] and not t["source"])
+    imported = {}  # what other files already brought, to recognise an order written there with more or less of its time
+    for t in txs:
+        if t["ext_id"] and t["kind"] != "DIV":
+            when, name = (t["ext_id"] + "|").split("|")[:2]
+            imported.setdefault((t["asset_id"], t["date"], t["kind"], round(t["quantity"], 6), round(t["price"], 4)), []).append((when, name, None))
     held = {r["asset_id"] for r in db.rows("SELECT DISTINCT asset_id FROM statements")}
     start = ledger.opening_date()
     todo = []
-    for orders in files_orders:
+    for file, orders in enumerate(files_orders):
         # two identical orders inside one file are two orders; the same order in two files is one
         n = Counter()
         for o in orders:
             base = "|".join(map(str, (o["when"], norm(o["name"]), o["kind"], o["qty"], o["price"])))
-            todo.append({**o, "ext_id": f"{base}|{n[base]}"})
+            todo.append({**o, "ext_id": f"{base}|{n[base]}", "file": file})
             n[base] += 1
     for o in sorted(todo, key=lambda x: x["when"] or ""):
         row = {k: o[k] for k in ("name", "when", "kind", "qty", "price", "fees")}
@@ -145,12 +235,23 @@ def _import_orders(files_orders, mapping, known):
             row.update(state="dup", why=T("già importato"))
             continue
         seen.add(o["ext_id"])
+        day = o["when"][:10]
+        if cur := _currency(o.get("currency")):
+            k = _rate(cur, day)
+            if k is None:
+                row.update(state="skip", why=_no_rate(cur))
+                continue
+            o = _also({**o, "price": o["price"] * k}, _in_euro(cur))
+            row["price"] = o["price"]
         aid = by_isin.get(o["isin"]) or by_name.get(norm(o["name"]))
         if aid is None:
             choice = str(mapping.get(o["name"], ""))
             if choice == "new":
                 sym = known(o["isin"]) if o["isin"] else ""
-                bond = dict(price_mult=0.01, asset_class="Obbligazionario", area="Obbligazioni") if sym.startswith("BIT:") else {}
+                bond = sym.startswith("BIT:") or not sym and _is_bond(o["isin"], o["name"])
+                if bond and not sym and prices.bond_info(o["isin"]):
+                    sym = "BIT:" + o["isin"]
+                bond = {**BOND, "instrument": "Obbligazione"} if bond else {}
                 aid = _insert_asset({**dict(name=o["name"], isin=o["isin"], symbol=sym, price_source="yahoo" if sym else "manual",
                                             price_mult=1.0, manual_price=o["price"]), **bond})
                 ids.add(aid)
@@ -160,7 +261,6 @@ def _import_orders(files_orders, mapping, known):
             else:
                 row.update(state="unmatched", why=T("titolo da abbinare"))
                 continue
-        day = o["when"][:10]
         if aid in held and day < start:
             row.update(state="skip", why=T("precede l'inizio dello storico: è già nel saldo iniziale"))
             continue
@@ -169,6 +269,13 @@ def _import_orders(files_orders, mapping, known):
             manual[key] -= 1
             row.update(state="dup", why=T("uguale a un movimento inserito a mano"))
             continue
+        when, name, others = o["when"], norm(o["name"]), imported.setdefault(key, [])
+        same = next((x for x in others if x[2] != o["file"] and (x[1] != name if x[0] == when else _same_time(x[0], when))), None)
+        if same:
+            others.remove(same)
+            row.update(state="dup", why=T("già importato da un altro file"))
+            continue
+        others.append((when, name, o["file"]))
         db.execute("INSERT INTO transactions(asset_id,date,kind,quantity,price,fees,note,ext_id) VALUES (?,?,?,?,?,?,?,?)",
                    (aid, day, o["kind"], o["qty"], o["price"], o["fees"], "importato dal broker", o["ext_id"]))
         row.update(state="new", why=o.get("warn", ""))
@@ -182,6 +289,7 @@ def run(files_orders, positions, date, mapping=None, opening=None, known=lambda 
         ledger.set_opening_date(opening)
     elif not db.one("SELECT 1 AS x FROM settings WHERE key='opening_date'"):
         ledger.set_opening_date(date[:4] + "-01-01")
+    positions = _prepare(positions, date)
     actions = _import_positions(positions, date, known)
     orders = _import_orders(files_orders, mapping or {}, known)
     try:
@@ -191,6 +299,10 @@ def run(files_orders, positions, date, mapping=None, opening=None, known=lambda 
         raise ledger.LedgerError(" ".join([str(e), ". ".join([x["warn"] for x in doubts[:10]]
                                                              + ([T("Altre righe da controllare: {0}", len(doubts) - 10)] if len(doubts) > 10 else []))]).strip())
     names = {a["id"]: a for a in analytics.assets()}
+    short = analytics.oversold()
+    for aid in dict.fromkeys(t["asset_id"] for t in analytics.transactions() if t["id"] in short):
+        actions.append({"isin": names[aid]["isin"], "name": names[aid]["name"],
+                        "action": T("venduti più pezzi di quelli registrati: manca un acquisto, aggiungilo o carica un estratto")})
     pos = analytics.compute_positions(list(names.values()), analytics.transactions())
     derived = [{"name": names[t["asset_id"]]["name"], "date": t["date"], "source": t["source"], "kind": t["kind"],
                 "qty": t["quantity"], "price": t["price"], "final_qty": pos[t["asset_id"]]["qty"]}

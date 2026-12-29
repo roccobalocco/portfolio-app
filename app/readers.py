@@ -213,7 +213,8 @@ COLS = {  # field: accepted headers, best first
     "qty": ["qtaeseguita", "quantitaeseguita", "quantita", "qta", "quantity", "menge", "cantidad"],
     "price": ["pzomedio", "prezzomedio", "prezzodieseguito", "prezzo", "pzo", "price", "kurs", "precio"],
     "when": ["dataeora", "dataoperazione", "dataesecuzione", "data", "date", "datum", "fecha"],
-    "fees": ["commissioni", "commissione", "fees", "gebuhren", "comisiones"],
+    "fees": ["commissioni", "commissione", "commissionieur", "commissioneeur", "commissionieuro", "commissioniespese", "speseecommissioni", "totalecommissioni",
+             "spese", "comm", "commission", "commissions", "fee", "fees", "gebuhren", "comisiones"],
     "market": ["mercato"],
     # positions
     "avg_price": ["pzomediodicarico", "prezzomediodicarico", "pzomedcarico", "averagepurchaseprice", "durchschnittlicherkaufkurs", "preciomediodecompra"],
@@ -230,7 +231,7 @@ COLS = {  # field: accepted headers, best first
 def fields(kind):
     if kind == "orders":
         return {"name": T("Titolo"), "isin": "ISIN", "side": T("Segno (acquisto/vendita)"), "qty": T("Quantità"), "price": T("Prezzo"),
-                "when": T("Data"), "fees": T("Commissioni"), "status": T("Stato")}
+                "when": T("Data"), "fees": T("Commissioni"), "status": T("Stato"), "currency": T("Valuta")}
     return {"name": T("Titolo"), "isin": "ISIN", "qty": T("Quantità"), "avg_price": T("Prezzo medio di carico"),
             "cost": T("Valore di carico"), "last": T("Prezzo di mercato"), "accrued": T("Rateo"), "instrument": T("Strumento"),
             "currency": T("Valuta"), "market": T("Mercato"), "broker_symbol": T("Simbolo")}
@@ -267,14 +268,18 @@ NUMBERS = {"orders": ("qty", "price", "fees"), "positions": ("qty", "avg_price",
 TOTAL = re.compile(r"\W*((sub|grand)[\s-]*)?(tot(al|ale|ali|ales|als)?|gesamt|summe|suma|saldo|controvalore)\b|.*\btotal[ei]\b", re.I)
 
 
+DONE = re.compile(r"(parz\w*?)?(eseguit|execut|filled|complet|conclus|ausgefuhrt|ejecutad)")
+
+
 def _refused(why):
     return {"skip": why, "warn": why}
 
 
-def _order(get, value, bad, missing, unclear, signed=False):
-    """signed: there is no buy/sell column, a negative quantity is a sale. bad: what `value` could not read."""
+def _order(get, value, bad, missing, unclear, signed=False, executed=False):
+    """signed: there is no buy/sell column, a negative quantity is a sale. bad: what `value` could not read.
+    executed: the quantity is the executed one, so it says more than the status."""
     raw = {"name": str(get("name") or get("isin") or "").strip(), "isin": str(get("isin") or "").strip().upper(),
-           "status": str(get("status") or "").strip()}
+           "status": str(get("status") or "").strip(), "currency": str(get("currency") or "").strip()}
     side = norm(get("side"))
     kind = "BUY" if side[:3] in ("acq", "buy", "kau") or side in ("a", "compra") else "SELL" if side[:3] in ("ven", "sel", "ver") or side == "v" else None
     d, qty = when(get("when")), value("qty")
@@ -294,6 +299,8 @@ def _order(get, value, bad, missing, unclear, signed=False):
         out.update(_refused(missing("qty")))
     elif not qty and not unread and d and kind:
         out["skip"] = T("non eseguito ({0})", raw["status"] or T("quantità zero"))
+    elif not executed and d and kind and not blank(raw["status"]) and not DONE.match(norm(raw["status"])):
+        out["skip"] = T("non eseguito ({0})", raw["status"])
     elif bad:
         out.update(_refused(". ".join(bad)))
     elif not raw["name"]:
@@ -411,7 +418,7 @@ def extract(rows, manual=None, name="", pdf=False):
             return T("{0}, riga {1}: riga non leggibile. Controlla {2}", file, line, ", ".join(map(title, missing)))
         if month_first and kind == "orders" and "/" in str(get("when")):
             bad.append(T('{0}, riga {1}, colonna "{2}": in questo file le date sembrano scritte con il mese prima del giorno ("{3}"). Scrivile come giorno/mese/anno oppure anno-mese-giorno', file, line, title("when"), _cell(get("when"))))
-        x = _order(get, value, bad, missing, unclear, "side" not in col) if kind == "orders" else _position(get, value, bad, missing, no_isin, headed or sure)
+        x = _order(get, value, bad, missing, unclear, "side" not in col, "eseguit" in norm(title("qty"))) if kind == "orders" else _position(get, value, bad, missing, no_isin, headed or sure)
         if x and doubt and "skip" not in x:
             x["warn"] = ". ".join(doubt)
         return x
